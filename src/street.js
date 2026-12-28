@@ -1,16 +1,15 @@
+import { bikeRack, crossing, warehouse, advertising, garbage } from './streetDetails.js'
+import { car, streetcar } from './vehicles.js'
+import { finish } from './surfaces.js'
 import * as T from 'three'
 import { group, batch, box, cyl, oval, panel, rod, flat, glow, cloud, canvasMap, decal, PI } from './art.js'
-import { cars, racks, stop, tram } from './game.js'
-import { firearm } from './actors.js'
+import { cars, racks, stop, tram, kiosk } from './game.js'
+import { firearm } from './gear.js'
 
-const dark = 0x191b27,
-  metal = 0x48505b,
-  glass = 0x131622,
-  white = 0xece6d8,
-  red = 0x871823
+const dark = finish('steel', 0x1d1e26),
+  metal = finish('steel', 0x494e58)
 const warm = flat(0xffda95),
-  lamp = flat(0xfff5d9),
-  tail = flat(0xe53b26)
+  lamp = flat(0xfff5d9)
 function sign(g, x, y, z, width, h, text, bg = '#1a1d28', fg = '#eee5d5', font = 'Arial') {
   const map = canvasMap(768, 128, (ctx, w, h) => {
     ctx.fillStyle = bg
@@ -30,14 +29,19 @@ function store(parent, tex, x, z, angle, len, name, label) {
   const g = group(parent, x, 0, z)
   g.rotation.y = angle
   const h = 9.7
-  box(g, 0x191822, 0, h / 2, -1.22, len, h, 2.4)
-  box(g, 0x211e23, 0, 5.88, -0.12, len, 0.64, 0.3)
+  box(g, finish('brick', 0x27232a), 0, h / 2, -1.22, len, h, 2.4)
+  box(g, finish('brick', 0x29252d), 0, 5.88, -0.12, len, 0.64, 0.3)
   for (const y of [0.08, 3.8, 6.38, 9.44]) box(g, 0x34313a, 0, y, 0.064, len, 0.115, 0.25)
   panel(g, new T.MeshBasicMaterial({ map: tex[name] }), 0, 1.87, 0.026, len - 0.16, 3.52)
-  if (label) sign(g, 0, 3.34, 0.061, len - 0.15, 0.77, label)
+  box(g, finish('steel', 0x262533), 0, 3.725, 0.134, len, 0.097, 0.429)
+  if (name === 'west') {
+    box(g, lamp, 0, 0.105, 0.064, len * 0.84, 0.09, 0.076)
+    for (let i = -12; i <= 12; i++) box(g, dark, (i * len) / 28, 2.921, 0.082, 0.027, 0.256, 0.103)
+  }
+  if (label) sign(g, 0, 3.202, 0.222, len - 0.15, 0.638, label)
   for (let i = 0; i <= 4; i++) box(g, dark, -len / 2 + (i * len) / 4, 1.55, 0.064, 0.054, 3.1, 0.075)
   for (const x of [-len / 2 + 0.08, len / 2 - 0.08]) {
-    box(g, 0x2a2833, x, 4.74, 0, 0.23, 9.47, 0.44)
+    box(g, finish('masonry', 0x36333e), x, 4.74, 0, 0.23, 9.47, 0.44)
     cyl(g, metal, x, 1.895, 0.22, 0.105, 3.79)
     for (const y of [0.28, 3.54]) cyl(g, 0x55505a, x, y, 0.22, 0.142, 0.13)
   }
@@ -48,7 +52,7 @@ function store(parent, tex, x, z, angle, len, name, label) {
       box(g, 0x2d2b36, x, y, 0, len * 0.383, 2.14, 0.126)
       panel(
         g,
-        new T.MeshBasicMaterial({ map: tex.window, color: on ? 0xd5d0c8 : 0x29293a }),
+        new T.MeshBasicMaterial({ map: on ? tex.loft : tex.basement, color: on ? 0xb8b2ac : 0x77788a }),
         x,
         y,
         0.082,
@@ -88,7 +92,7 @@ function patio(g) {
       z = 15.47
     shade(g, x, z, 2.75, 1.63)
     cyl(g, 0x2c2426, x, 0.36, z, 0.044, 0.72)
-    cyl(g, i ? 0xa65d34 : 0x763027, x, 0.76, z, 0.47, 0.077)
+    cyl(g, finish('wood', i ? 0x854329 : 0x763027), x, 0.76, z, 0.47, 0.077)
     if (i % 2) cyl(g, dark, x, 1.52, z, 0.021, 1.72)
     if (i === 3) cyl(g, 0x863b2b, x, 2.34, z, 1.185, 0.43, 0.046)
     for (const s of [-1, 1]) {
@@ -97,95 +101,11 @@ function patio(g) {
       for (const a of [-0.18, 0.18])
         for (const b of [-0.18, 0.18])
           cyl(chair, metal, a, b > 0 ? 0.41 : 0.214, b, 0.014, b > 0 ? 0.82 : 0.44)
-      box(chair, 0x9b513c, 0, 0.439, 0, 0.44, 0.049, 0.44)
-      for (const y of [0.654, 0.76, 0.865]) box(chair, 0x9b4934, 0, y, 0.196, 0.427, 0.08, 0.041)
+      box(chair, 0x7b513c, 0, 0.439, 0, 0.44, 0.049, 0.44)
+      for (const y of [0.654, 0.76, 0.865]) box(chair, 0x7b4934, 0, y, 0.196, 0.427, 0.08, 0.041)
     }
   }
 }
-function streetcar(parent, x, z, angle, length) {
-  const g = group(parent, x, 0, z)
-  g.rotation.y = angle
-  const count = length > 15 ? 4 : 1
-  for (let i = 0; i < count; i++) {
-    const w = length / count
-    const body = group(g, i * w + w / 2, 0, 0)
-    shade(body, 0, 0, w * 1.59, 4.8)
-    box(body, 0x24232d, 0, 0.47, 0, w - 0.1, 0.55, 2.42, 0.26)
-    box(body, 0x787b87, 0, 1.34, 0, w - 0.08, 2.17, 2.57, 0.44)
-    box(body, 0x181923, 0, 1.77, 0, w - 0.022, 1.63, 2.596, 0.248)
-    box(body, red, 0, 2.74, 0, w, 1.239, 2.591, 0.564)
-    for (const side of [-1, 1]) {
-      box(body, 0x98202a, 0, 0.81, 1.273 * side, w - 0.55, 0.168, 0.033)
-      box(body, 0x434551, 0, 1.211, 1.299 * side, w - 0.4, 0.025, 0.018)
-      for (let j = 0; j < 5; j++) {
-        const u = (j - 2) * w * 0.174
-        box(body, 0x2e3643, u, 1.794, side * 1.299, w * 0.152, 1.16, 0.018)
-        box(body, metal, u, 2.296, side * 1.313, w * 0.145, 0.017, 0.019)
-      }
-    }
-    box(body, 0x2e313b, 0.26, 3.36, 0, w - 1.65, 0.159, 1.86, 0.074)
-    box(body, metal, 0.81, 3.452, 0, w * 0.48, 0.04, 1.591)
-    for (const s of [-1, 1]) {
-      cyl(body, metal, -w * 0.21, 3.46, s * 0.424, 0.36, 0.052)
-      cyl(body, dark, -w * 0.21, 3.49, s * 0.424, 0.31, 0.033)
-      for (let k = 0; k < 4; k++)
-        box(body, metal, -w * 0.21, 3.514, s * 0.424, 0.593, 0.018, 0.038).rotation.y = (k * PI) / 4
-    }
-    if (i) box(body, 0x17161f, -w * 0.5, 1.69, 0, 0.27, 2.83, 2.62, 0.11)
-  }
-  box(g, 0x23232c, -0.064, 1.65, 0, 0.42, 1.93, 2.249, 0.204)
-  box(g, 0x151827, -0.14, 1.79, 0, 0.318, 1.46, 2.156, 0.155)
-  box(g, 0x414351, -0.066, 0.62, 0, 0.55, 0.38, 2.247, 0.188)
-  box(g, 0x671823, 0.037, 2.775, 0, 0.561, 0.839, 2.145, 0.277)
-  for (const s of [-1, 1]) {
-    rod(g, dark, [-0.319, 1.16, s * 0.475], [-0.325, 1.99, s * 0.39], 0.018)
-    box(g, metal, -0.22, 2.19, s * 0.998, 0.115, 0.251, 0.071)
-  }
-  box(g, 0x88232b, -0.303, 0.88, 0, 0.051, 0.098, 2.074)
-  sign(
-    g,
-    -0.316,
-    2.35,
-    0,
-    1.98,
-    0.251,
-    length > 15 ? '504 KING TO DUNDAS WEST' : '310  SPADINA',
-    '#09070a',
-    '#ffc476',
-  ).rotation.y = -PI / 2
-  for (const s of [-1, 1]) box(g, length > 15 ? tail : lamp, -0.309, 0.96, 0.896 * s, 0.043, 0.124, 0.255)
-}
-function car(parent, x, z, angle, i) {
-  const g = group(parent, x, 0, z)
-  g.rotation.y = angle
-  const c = [0x413842, 0x3d4351, 0x645453, 0x2c2f32, 0x373441][i]
-  box(g, c, 0, 0.62, 0, 4.18, 0.841, 1.92, 0.267)
-  box(g, glass, 0.195, 1.11, 0, 2.73, 0.72, 1.766, 0.255)
-  box(g, c, 0.22, 1.465, 0, 2, 0.13, 1.7, 0.062)
-  for (const s of [-1, 1]) {
-    box(g, tail, 2.066, 0.74, s * 0.588, 0.08, 0.14, 0.451)
-    box(g, white, -2.069, 0.76, s * 0.58, 0.06, 0.153, 0.413)
-    for (const u of [-1.307, 1.307]) cyl(g, 0x16141a, u, 0.36, s * 0.924, 0.36, 0.19).rotation.x = PI / 2
-  }
-  shade(g, 0, 0, 6.36, 3.19)
-}
-function bikeRack(g) {
-  for (let i = 0; i < 9; i++) {
-    const x = 45.23 + i * 0.633
-    box(g, metal, x, 0.434, 20.09, 0.26, 0.87, 0.49)
-    box(g, tail, x, 0.63, 20.34, 0.047, 0.13, 0.029)
-    if (i % 3 === 0 || i === 4) {
-      for (const z of [20.62, 21.53]) {
-        cyl(g, dark, x, 0.34, z, 0.338, 0.048).rotation.z = PI / 2
-        cyl(g, 0x6f3735, x, 0.34, z, 0.295, 0.052).rotation.z = PI / 2
-        rod(g, 0x8a3130, [x, 0.34, z], [x, 0.94, 20.74], 0.045)
-      }
-      box(g, black, x, 0.891, 21.35, 0.162, 0.074, 0.241)
-    }
-  }
-}
-const black = 0x18161a
-
 export function streets(root, tex) {
   const props = group(root)
   store(props, tex, 25, 0.1, -PI / 2, 8.3, 'west')
@@ -195,8 +115,9 @@ export function streets(root, tex) {
   store(props, tex, 39.89, 13.8, 0, 5.78, 'pub')
   store(props, tex, 45.01, 13.8, 0, 4.46, 'west')
   const corner = group(root)
-  store(corner, tex, 50.21, 13.8, 0, 5.94, 'bottles', 'SPADINA     →')
-  store(corner, tex, 56.59, 13.8, 0, 6.82, 'market', 'QUEEN ST W     ↖')
+  warehouse(corner, tex)
+  advertising(props, tex, kiosk.x, kiosk.z)
+  crossing(props)
   for (let i = 0; i < 5; i++)
     store(props, tex, 71.6, 9.8 - i * 8, -PI / 2, 8, ['west', 'bottles', 'market', 'window', 'pub'][i])
   store(props, tex, 71.6, 17.8, -PI / 2, 8, 'market')
@@ -206,7 +127,7 @@ export function streets(root, tex) {
   box(props, metal, 59.7, 0.94, -5.1, 0.68, 0.08, 37.8)
   box(props, dark, 43, 0.32, 31, 58, 0.65, 0.51)
   box(props, metal, 43, 0.66, 31, 58, 0.025, 0.53)
-  for (let j = 0; j < 8; j++) car(props, 18 + j * 6.65, 32.72, 0, j % 5)
+  for (let j = 0; j < 8; j++) car(props, 18 + j * 6.65, 32.72, 0, j % 5, true)
   // Cutaway rooftops on the near side keep the player visible.
   for (const [x, z, w, d] of [
     [7, 14.38, 13.9, 11.98],
@@ -226,7 +147,7 @@ export function streets(root, tex) {
     [15.2, 1.62, 1.57],
     [25.06, 19.46, 0],
     [38.9, 19.8, 0, true],
-    [55.8, 19.65, 0],
+    [59.89, 19.65, 0],
     [61.25, 14, 1.57, true],
     [69.7, 6, -1.57],
     [61, -2, 1.57, true],
@@ -245,14 +166,23 @@ export function streets(root, tex) {
     glow(props, x, y, z, 5.35, 5.35, c, 0.4, cloud)
     glow(props, x, y, z, 2.12, 2.12, c, 0.48)
   }
+  // Moisture catching the shop light and the red glow above the tram.
+  for (const [x, y, z, w, h, c, k] of [
+    [47, 2.62, 21.47, 6.28, 4.7, 0xc8daf5, 0.192],
+    [51, 0.82, 16.93, 12.76, 3.87, 0x8a97b7, 0.103],
+    [56.19, 1.33, 23.2, 6.5, 4.63, 0xffaf66, 0.092],
+    [37, 1.35, 23.49, 9.2, 3.912, 0xba7d63, 0.127],
+    [64, 0.95, 0.53, 9, 4.83, 0x97a2cc, 0.132],
+  ])
+    glow(props, x, y, z, w, h, c, k, cloud)
   patio(props)
   bikeRack(props)
-  streetcar(props, tram.x, tram.z, 0, tram.length)
-  streetcar(props, 68.4, -16.15, PI / 2, 7.34)
+  streetcar(props, tram.x, tram.z, 0, tram.length, sign)
+  streetcar(props, 68.4, -16.15, PI / 2, 7.34, sign)
   cars.forEach(([x, z], i) => car(props, x, z, i < 2 ? 0 : PI / 2, i))
   for (const z of [24.55, 27.92]) {
     rod(props, 0x100e15, [15, 5.2, z], [61, 5.2, z], 0.014)
-    for (const x of [25, 39, 56]) rod(props, 0x16121b, [x, 5.18, 19.39], [x, 5.18, 31], 0.013)
+    for (const x of [25, 39, 59.09]) rod(props, 0x16121b, [x, 5.18, 19.39], [x, 5.18, 31], 0.013)
   }
   // Service alley, trash bags, shipping cases, bins and pavement litter
   for (const [x, z] of [
@@ -261,16 +191,20 @@ export function streets(root, tex) {
     [24.28, 5.16],
     [24, -1.25],
   ]) {
-    box(props, 0x2a3435, x, 0.68, z, 1.21, 1.26, 1.27, 0.052)
+    box(props, finish('enamel', 0x263536), x, 0.68, z, 1.21, 1.26, 1.27, 0.052)
     box(props, 0x181720, x, 1.34, z, 1.24, 0.124, 1.32)
     for (const y of [0.19, 1.05]) box(props, metal, x, y, z, 1.246, 0.036, 1.3)
+    for (let i = -3; i <= 3; i++) {
+      box(props, finish('rubber', 0x26242b), x + i * 0.156, 1.421, z, 0.054, 0.048, 1.227)
+      box(props, finish('steel', 0x364143), x + i * 0.158, 0.644, z + 0.633, 0.024, 0.738, 0.026)
+    }
+    box(props, metal, x, 0.964, z + 0.66, 0.27, 0.106, 0.014)
     shade(props, x, z, 2.97, 2)
   }
   for (let i = 0; i < 7; i++) {
     const x = 21.25 + Math.sin(i) * 0.683,
       z = 0.03 + Math.cos(i) * 0.55
-    oval(props, dark, x, 0.29, z, 0.296, 0.303, 0.309)
-    cyl(props, metal, x, 0.592, z, 0.046, 0.105, 0.083)
+    garbage(props, x, z, i)
   }
   for (let i = 0; i < 190; i++) {
     const x = 23.57 + Math.random() * 34,
@@ -287,7 +221,17 @@ export function streets(root, tex) {
     ).rotation.y = i
   }
   for (const { x, z } of racks.slice(4)) {
-    box(props, 0x494635, x, 0.374, z, 1.08, 0.748, 0.724)
+    const crate = finish('enamel', 0x4c493b)
+    box(props, crate, x, 0.352, z, 1.08, 0.689, 0.724, 0.048)
+    box(props, dark, x, 0.665, z, 1.089, 0.026, 0.73)
+    box(props, crate, x, 0.715, z, 1.096, 0.099, 0.741, 0.024)
+    for (const s of [-1, 1]) {
+      for (const y of [0.123, 0.667]) box(props, metal, x + 0.487 * s, y, z, 0.108, 0.084, 0.758)
+      box(props, finish('brass', 0x827a54), x + 0.314 * s, 0.645, z + 0.378, 0.099, 0.142, 0.052)
+      box(props, dark, x + 0.314 * s, 0.638, z + 0.411, 0.064, 0.064, 0.016)
+    }
+    box(props, dark, x, 0.425, z + 0.386, 0.35, 0.048, 0.056)
+    shade(props, x, z, 2.42, 1.67)
     for (const s of [-1, 1]) box(props, 0x212124, x + 0.34 * s, 0.378, z, 0.083, 0.76, 0.734)
     box(props, 0xcfa96b, x, 0.54, z + 0.369, 0.21, 0.092, 0.014)
     glow(props, x, 0.961, z, 1.8, 1.21, 0xffcc89, 0.24)
@@ -302,8 +246,9 @@ export function streets(root, tex) {
   batch(corner, true)
   const loot = racks.slice(4).map((r) => {
     const m = firearm(root, r.name)
-    m.position.set(r.x, 0.897, r.z)
-    m.rotation.set(0, PI / 2, -PI / 2)
+    const axe = r.name === 'Fire axe'
+    m.position.set(r.x - (axe ? 0.36 : 0.121), r.name === 'LMG' ? 0.872 : 0.831, r.z)
+    m.rotation.set(0, axe ? -0.085 : PI / 2 + 0.12, -PI / 2, 'YXZ')
     return { m, r }
   })
   return (players) => {

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { build } from 'vite'
 
-// Inline Vite's single entry, its stylesheet and the seven texture URLs.
+// Inline Vite's single entry, its stylesheet and the texture URLs.
 // This copy can be opened via file:// without running an HTTP server.
 const result = await build({
   base: './',

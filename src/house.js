@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { group, glow, mesh, PI, flat } from './art.js'
+import { group, glow, mesh, PI, flat, rod, cyl, batch, decal, cloud } from './art.js'
+import { firearm } from './gear.js'
+import { finish } from './surfaces.js'
 import { door } from './game.js'
 
 // Camera calibration from the four roof corners in the reference footage.
@@ -77,8 +79,8 @@ export function house(scene, textures) {
   const doorMesh = section(13.66, 0, 3.3, 13.78, 2.61, 5.2)
   doorMesh.geometry.translate(-door.x, 0, -3.3)
   doorMesh.position.set(door.x, 0, 3.3)
-  const smg = section(8.75, 0.941, 0.59, 9.95, 0.946, 1.408, empty)
-  const shot = section(6.32, 0.941, 0.5, 7.88, 0.946, 1.48, empty)
+  section(8.75, 0.941, 0.59, 9.95, 0.946, 1.408, empty)
+  section(6.32, 0.941, 0.5, 7.88, 0.946, 1.48, empty)
   const bat = mesh(
     root,
     new T.PlaneGeometry(1.51, 0.432).rotateX(-PI / 2),
@@ -97,6 +99,45 @@ export function house(scene, textures) {
     5.971,
   )
   revolver.rotation.y = -0.551
+  const props = group(root)
+  const brass = finish('brass', 0xc68e4d),
+    iron = finish('steel', 0x35333a)
+  // Loose shells, lantern and the power cable over the tool bench.
+  for (let i = 0; i < 4; i++) {
+    const x = 8.131 + 0.046 * i,
+      z = 1.12 + 0.047 * Math.sin(i * 4)
+    cyl(props, brass, x, 0.973, z, 0.017, 0.062)
+    cyl(props, iron, x, 1.005, z, 0.014, 0.011, 0.005)
+  }
+  for (const [x, z] of [
+    [4.165, 6.506],
+    [2.896, 1.166],
+  ]) {
+    cyl(props, iron, x, 0.975, z, 0.093, 0.064, 0.083)
+    cyl(props, flat(0xffde99), x, 1.101, z, 0.054, 0.181, 0.049)
+    cyl(props, iron, x, 1.202, z, 0.077, 0.062, 0.057)
+    for (const s of [-1, 1]) rod(props, iron, [x + s * 0.074, 1, z], [x + s * 0.063, 1.198, z], 0.009)
+    glow(props, x, 1.089, z, 0.683, 0.749, 0xffc46b, 0.279)
+  }
+  batch(props)
+  // Align the actual pick-ups with the light-baked mats. The weapon, together
+  // with its contact shadow, leaves the bench when a player takes it.
+  const tools = [
+    ['SMG', 9.239, 1.032, 0.567, 0.228],
+    ['Shotgun', 6.954, 0.998, 1.123, -0.133],
+    ['Bat', 3.693, 0.907, 1.022, 0.116],
+    ['Revolver', 4.747, 5.91, 0.414, -0.55],
+  ].map(([name, x, z, len, angle]) => {
+    const anchor = group(root, x, 0.956, z)
+    anchor.rotation.y = angle
+    const m = firearm(anchor, name)
+    const bat = name === 'Bat'
+    m.position.y = bat ? 0.043 : 0.056
+    m.rotation.set(0, bat ? 0 : PI / 2, -PI / 2, 'YXZ')
+    if (name === 'SMG') m.scale.setScalar(1.1)
+    decal(anchor, cloud, 0x221914, bat ? 0.365 : 0.091, 0, 0.041, len * 1.469, 0.311, 0.69)
+    return { anchor, name }
+  })
   const light = glow(root, 13.4, 2.7, 5.48, 2.4, 2.4, 0xffb45b, 0.13)
   const candle = glow(root, 4.15, 1.12, 6.51, 1.3, 1.3, 0xff9642, 0.1)
   return (game, dt) => {
@@ -105,10 +146,7 @@ export function house(scene, textures) {
     doorMesh.rotation.y += (target - doorMesh.rotation.y) * (1 - Math.exp(-dt * 11))
     wall.opacity = game.players.every((p) => p.x > 13.35) ? 0.14 : 1
     wall.depthWrite = wall.opacity === 1
-    bat.visible = game.players.some((p) => p.weapon === 'Bat')
-    revolver.visible = game.players.some((p) => p.weapon === 'Revolver')
-    smg.visible = game.players.some((p) => p.weapon === 'SMG')
-    shot.visible = game.players.some((p) => p.weapon === 'Shotgun')
+    for (const { anchor, name } of tools) anchor.visible = !game.players.some((p) => p.weapon === name)
     light.material.opacity = 0.14 + 0.013 * Math.sin(game.elapsed * 18)
     candle.material.opacity = 0.074 + 0.023 * Math.sin(game.elapsed * 12)
     root.visible = game.players.some((p) => p.x < 35)

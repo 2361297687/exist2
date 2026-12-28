@@ -93,12 +93,13 @@ export class View {
       if (!active.has(a)) {
         scene.remove(obj.root)
         obj.shadow.material.dispose()
+        obj.cast.material.dispose()
         actors.delete(a)
       }
     for (const a of active) {
       if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1]))
       const actor = actors.get(a)
-      actor.root.visible = !a.monster || game.players.some((k) => distance(a, k) < 22)
+      actor.root.visible = !a.monster || game.players.some((k) => distance(a, k) < 18)
       if (actor.root.visible) actor.update(a, game.elapsed)
     }
     this.house(game, dt)

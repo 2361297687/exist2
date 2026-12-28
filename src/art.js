@@ -1,3 +1,4 @@
+import { lit, surfaceData } from './surfaces.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -37,7 +38,7 @@ export function box(g, c, x, y, z, w, h, d, r = 0) {
   if (r)
     return mesh(
       g,
-      shape([w, h, d, r].join(), () => new RoundedBoxGeometry(w, h, d, 2, r)),
+      shape([w, h, d, r].join(), () => new RoundedBoxGeometry(w, h, d, 1, r)),
       c,
       x,
       y,
@@ -61,7 +62,7 @@ export function oval(g, c, x, y, z, w, h, d) {
   return sized(
     mesh(
       g,
-      shape('oval', () => new T.SphereGeometry(1, 12, 9)),
+      shape('oval', () => new T.SphereGeometry(1, 10, 7)),
       c,
       x,
       y,
@@ -76,7 +77,7 @@ export function cyl(g, c, x, y, z, r, h, rt = r) {
   return sized(
     mesh(
       g,
-      shape('c' + rt / r, () => new T.CylinderGeometry(rt / r, 1, 1, 14)),
+      shape('c' + rt / r, () => new T.CylinderGeometry(rt / r, 1, 1, 10)),
       c,
       x,
       y,
@@ -167,48 +168,7 @@ export function decal(g, map, color, x, y, z, w, d, opacity = 1) {
 }
 
 // Bake rigid parts once, preserving the articulation points on moving characters.
-const paint = new T.MeshPhongMaterial({ vertexColors: true, shininess: 17, specular: 0x101118 })
 const solid = new T.MeshBasicMaterial({ vertexColors: true })
-// Local pools of streetlight, wet highlights and a grazing light on character silhouettes.
-const exterior = paint.clone()
-exterior.onBeforeCompile = (shader) => {
-  shader.vertexShader =
-    'varying vec3 vStreet;\n' +
-    shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `
-    #include <project_vertex>
-    vStreet=(modelMatrix*vec4(position,1.)).xyz;`,
-    )
-  shader.fragmentShader =
-    'varying vec3 vStreet;\n' +
-    shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-    vec2 p=vStreet.xz;
-    float amber=min(min(distance(p,vec2(25.,21.)),distance(p,vec2(33.,15.))),
-                min(distance(p,vec2(56.,21.)),distance(p,vec2(67.,-20.))));
-    float white=min(min(distance(p,vec2(39.,21.)),distance(p,vec2(44.6,16.))),
-                min(distance(p,vec2(22.,6.)),distance(p,vec2(61.,14.))));
-    vec3 pool=vec3(1.,.55,.21)*max(0.,1.-amber*.17)+vec3(.91,.95,1.)*max(0.,1.-white*.175);
-    float rim=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
-    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))));
-    vec3 shade=vec3(.31,.35,.44)+pool*1.29;
-    float beam=pow(max(0.,dot(normal,normalize(vec3(-.44,.78,.58)))),16.);
-    outgoingLight*=shade*(.86+.28*grain)*(.79+.21*smoothstep(.0,1.1,abs(vStreet.y)));
-    outgoingLight+=rim*(.015+pool*.15)*(.43+.8*grain)+beam*(.01+.24*pool);
-    #include <opaque_fragment>`,
-    )
-}
-paint.onBeforeCompile = (shader) => {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <opaque_fragment>',
-    `
-    float rim=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),2.4);
-    outgoingLight+=vec3(.31,.34,.41)*rim*smoothstep(-.21,.89,normal.y);
-    #include <opaque_fragment>`,
-  )
-}
 export function batch(root, street = false) {
   root.updateWorldMatrix(true, true)
   const inv = root.matrixWorld.clone().invert(),
@@ -216,18 +176,76 @@ export function batch(root, street = false) {
     remove = []
   root.traverse((o) => {
     if (!o.isMesh || o.material.transparent || o.material.map || o.material.isShaderMaterial) return
-    const key = o.material.isMeshBasicMaterial ? solid : street ? exterior : paint
-    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
+    const key = o.material.isMeshBasicMaterial ? solid : lit
+    const geo = o.geometry.clone()
+    if (!geo.index) geo.setIndex(Array.from({ length: geo.attributes.position.count }, (_, i) => i))
     geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld))
     const count = geo.attributes.position.count
     const colors = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) o.material.color.toArray(colors, i * 3)
+    if (key === lit) {
+      const data = surfaceData(o.material, street)
+      const props = new Float32Array(count * 3)
+      for (let i = 0; i < count; i++) props.set(data, i * 3)
+      geo.setAttribute('surface', new T.BufferAttribute(props, 3))
+    }
     geo.setAttribute('color', new T.BufferAttribute(colors, 3))
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(geo)
+    // Merge within a few metres so offscreen blocks can still be culled.
+    const e = o.matrixWorld.elements
+    const id = street ? [key.id, Math.floor(e[12] / 7), Math.floor(e[14] / 7)].join() : key.id
+    if (!groups.has(id)) groups.set(id, { key, geometries: [] })
+    groups.get(id).geometries.push(geo)
     remove.push(o)
   })
   for (const o of remove) o.removeFromParent()
-  for (const [m, all] of groups) mesh(root, mergeGeometries(all), m)
+  for (const { key, geometries } of groups.values()) mesh(root, mergeGeometries(geometries), key)
   return root
+}
+
+// Swept cross-sections for garments, bodies and formed sheet metal.
+// Each section describes height, half-width, half-depth, z offset and x offset.
+export function loft(g, material, sections, { sides = 16, power = 1, fold = 0, phase = 0 } = {}) {
+  const positions = [],
+    uv = [],
+    indices = []
+  const signedPow = (x) => Math.sign(x) * Math.abs(x) ** power
+  for (let k = 0; k < sections.length; k++) {
+    const [h, w, d, z = 0, x = 0] = sections[k]
+    for (let i = 0; i < sides; i++) {
+      const t = (2 * PI * i) / sides
+      const a = phase + k * 1.83
+      const wrinkle =
+        fold * (0.53 * Math.sin(5 * t + a) + 0.39 * Math.cos(3 * t - a * 0.7) + 0.4 * Math.sin(8 * t + phase))
+      const seam = fold * Math.sin(t * 2 + a * 0.21) * Math.min(w, d) * 1.25
+      positions.push(
+        x + signedPow(Math.sin(t)) * w * (1 + wrinkle),
+        h + seam,
+        z + signedPow(Math.cos(t)) * d * (1 + wrinkle),
+      )
+      uv.push(i / sides, k / sections.length)
+      if (k) {
+        const b = (k - 1) * sides + i,
+          c = (k - 1) * sides + ((i + 1) % sides)
+        indices.push(b, c, b + sides, c, c + sides, b + sides)
+      }
+    }
+  }
+  const top = (sections.length - 1) * sides
+  for (let i = 1; i < sides - 1; i++) indices.push(0, i + 1, i, top, top + i, top + i + 1)
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return mesh(g, geo, material)
+}
+export function ring(g, c, x, y, z, r, thick, segments = 24) {
+  return mesh(
+    g,
+    shape('ring' + r + ':' + thick + ':' + segments, () => new T.TorusGeometry(r, thick, 5, segments)),
+    c,
+    x,
+    y,
+    z,
+  )
 }

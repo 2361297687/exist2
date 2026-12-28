@@ -1,3 +1,4 @@
+import { grain, lamps, lampCount } from './surfaces.js'
 import * as T from 'three'
 import { mesh } from './art.js'
 
@@ -6,35 +7,11 @@ import { mesh } from './art.js'
 export function pavement(scene, mirrored) {
   const target = new T.WebGLRenderTarget(768, 512)
   target.texture.colorSpace = T.SRGBColorSpace
-  const data = new Uint8Array(512 * 512)
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 256
-  const noise = new T.DataTexture(data, 512, 512, T.RedFormat)
-  noise.wrapS = noise.wrapT = T.RepeatWrapping
-  noise.magFilter = T.LinearFilter
-  noise.minFilter = T.LinearMipmapLinearFilter
-  noise.generateMipmaps = true
-  noise.needsUpdate = true
-  const lights = [
-    [16.5, 1.3, 3, 1],
-    [23, 1, 4, 0],
-    [23, 9.2, 3, 0],
-    [25.2, 20, 4, 1],
-    [33.4, 15.3, 4, 1],
-    [39, 21.6, 4, 0],
-    [44.5, 15.8, 5, 0],
-    [55.8, 19, 4.5, 1],
-    [61, 14, 4.5, 0],
-    [69, 6, 4.8, 1],
-    [61, -2, 4, 0],
-    [70, -10, 4, 0],
-    [66, -19, 5, 1],
-    [31, 29, 4, 0],
-  ]
   const uniforms = {
     reflected: { value: target.texture },
-    grain: { value: noise },
+    grain: { value: grain },
     time: { value: 0 },
-    lamps: { value: lights.map((l) => new T.Vector4(...l)) },
+    lamps: { value: lamps },
     flash: { value: new T.Vector3() },
   }
   const material = new T.ShaderMaterial({
@@ -49,13 +26,13 @@ export function pavement(scene, mirrored) {
     }`,
     fragmentShader: `
     uniform sampler2D reflected,grain;
-    uniform vec4 lamps[14];
+    uniform vec4 lamps[${lampCount}];
     uniform float time;
     uniform vec3 flash;
     varying vec3 world;
     varying vec4 clip;
-    float n(vec2 p){return texture2D(grain,p/512.).r;}
-    float square(float a){return a*a;}
+    float n(vec2 p){return texture2D(grain,p/512.).a;}
+
     float stripe(float v,float width){return 1.-smoothstep(width,width+.022,abs(v));}
     void main(){
       vec2 p=world.xz;
@@ -66,53 +43,76 @@ export function pavement(scene, mirrored) {
       float fine=n(p*41.);
       float grit=n(p*22.);
       float mid=n(p*5.);
-      float h=.43*n(p*.57)+.28*n(p*1.4)+.19*mid+.1*n(p*12.);
-      float water=smoothstep(.385,.545,h);
+      vec4 detail=texture2D(grain,p*.094);
+      float h=.46*detail.r+.29*n(p*.54)+.13*n(p*1.2)+.09*mid+.03*grit;
+      float water=smoothstep(.418,.505,h);
       float ripple=n(3.5*p+vec2(0.,time*.49));
       float rough=(.018+grit*.078+.057*fine)*(1.-water*.92);
-      vec2 off=vec2(fine-.5,grit-.5)*rough*.24+
-           (vec2(mid,ripple)-.5)*(.0008+.004*(1.-water));
+      vec2 off=vec2(fine-.5,grit-.5)*rough*.193+
+           (vec2(mid,ripple)-.5)*(.0008+.006*(1.-water));
       vec3 image=texture2D(reflected,clip.xy/clip.w*.5+.5+off).rgb;
       image=pow(image,vec3(.455));
       bool walk=(x>23.35&&x<62.4&&z>13.72&&z<20.38)||(x>=60.&&x<62.4&&z<20.38)||x>69.94;
       vec3 base=vec3(.089,.094,.124);
+      float railLight=0.;
       if(walk){
         vec2 tile=(p-vec2(23.35,13.8))/1.65;
         vec2 edge=abs(fract(tile+.5)-.5);
         float seam=min(edge.x,edge.y);
-        base=vec3(.161,.155,.18)*(.84+.31*n(floor(tile)));
+        base=vec3(.121,.117,.139)*(.84+.31*n(floor(tile)));
         base*=.44+.56*smoothstep(.002,.015,seam);
         base+=.041*stripe(seam-.018,.002);
-        base+=.085*stripe(z-20.29,.08);
+        base+=.061*stripe(z-20.29,.08);
+        water*=.71;
       }else if(z>20.38||x>60.){
         float road=x>60.&&z<20.38?x-41.8:z;
-        base+=vec3(.021,.019,.026);
-        base+=.21*stripe(road-22.83,.046)*step(.38,fract((x+z)*.25));
+        base+=vec3(.004,.003,.006);
+        base+=.29*stripe(road-22.83,.053)*step(.38,fract((x+z)*.25));
+        base+=.21*stripe(road-29.42,.052)*step(.52,fract((x+z)*.24));
         base+=.16*stripe(road-26.29,.058);
         float rail=abs(abs(abs(road-26.25)-1.65)-.76);
-        base*=.51+.49*smoothstep(.028,.119,rail);
-        base+=vec3(.25,.26,.29)*stripe(rail,.024);
+        base*=.33+.67*smoothstep(.069,.142,rail);
+        railLight=stripe(rail-.042,.012)*.68+stripe(rail,.016)*.37;
+        if(z>20.4 && z<30.8 && abs(x-61.3)<1.28)base+=.195*step(.41,fract(z*.97));
+        if(z>20.4 && z<30.8)base+=.25*stripe(x-59.63,.075);
         if(x>60.&&x<69.9&&abs(z-18.46)<1.26)base+=.18*step(.45,fract(x*.85));
       }
-      float crack=stripe(n(p*.69+.11*vec2(grit,mid))-.47,.006)*step(.41,h);
+      float crack=stripe(n(p*.68+.066*vec2(grit,mid)+.125*detail.r)-.47,.004)*step(.48,h);
+      float mud=texture2D(grain,p*.231).r;
+      base*=.72+.54*mud;
       base*=.86+.26*grit+.13*(fine-.5)+.3*(h-.5)-crack*.33;
       vec3 diffuse=vec3(0.),spec=vec3(0.);
-      for(int i=0;i<14;i++){
+      for(int i=0;i<${lampCount};i++){
         vec4 l=lamps[i];
         vec2 d=(p-l.xy)/l.z;
-        vec3 color=mix(vec3(.94,.88,.8),vec3(1.,.579,.25),l.w);
-        float f=max(0.,1.-.63*dot(d,d));
-        diffuse+=color*f*f*.32;
-        d+=vec2(.31,-.31)+off*5.;
-        float fall=1./(1.+dot(d,d)*9.5);
-        spec+=color*fall*fall;
+        vec3 color=mix(vec3(.98,.91,.86),vec3(1.,.64,.323),step(0.,l.w));
+        float f=max(0.,1.-.79*dot(d,d));
+        float power=abs(l.w);
+        diffuse+=color*f*f*power*(i==6?.438:.231);
+        bool headlights=i==14||i==15;
+        d+=vec2(.285,-.285)*(headlights?.62:1.)+off*5.;
+        // A long streak toward the camera, broken into wet and dry patches.
+        vec2 axis=vec2(d.x+d.y,d.x-d.y)*.7071;
+        axis*=headlights?vec2(1.23,.674):vec2(1.22,.753);
+        float fall=1./(1.+dot(axis,axis)*(i==6?6.1:11.));
+        if(headlights)color=vec3(1.,.608,.129)*1.84;
+        if(i==6)color*=.59;
+        spec+=color*power*fall*fall;
       }
       float shade=1.-.55*exp(-abs(x-25.)*1.4)*step(z,13.9)
                  -.48*exp(-abs(z-13.8))*step(25.,x)*step(x,60.);
       float flashLight=flash.z*max(0.,1.-distance(flash.xy,p)*.45);
-      vec3 col=(base+diffuse*(.77+fine*.32))*shade;
-      col=mix(col,col*.46+image*.48,water*.78);
-      col+=spec*(.29+fine*.66+grit*.33)+.13*image;
+      vec3 col=(base+diffuse*(.821+fine*.27))*shade;
+      float fresnel=.36+.64*water;
+      col=mix(col,col*.58+image*.44,water*.82);
+      col+=spec*(.53+fine*.47+grit*.36)*fresnel+.073*image;
+      // Rounded highlight rolloff on the lit pavement outside 620 King.
+      vec3 hot=max(vec3(0.),col-.744);
+      col+=hot/(1.+hot*3.7)-hot;
+      col+=railLight*(vec3(.36,.38,.48)+spec*.84+diffuse*.79);
+      col+=.046*smoothstep(.73,.87,mud)*water;
+      col+=vec3(.025,.031,.044)*smoothstep(.24,.68,detail.r);
+
       col+=vec3(1.,.59,.26)*flashLight*.76;
       col+=.025*pow(grit,4.);
       col*=1.-.5*smoothstep(29.,33.,z);
@@ -142,7 +142,7 @@ export function pavement(scene, mirrored) {
 }
 
 export function rain(scene) {
-  const count = 1380,
+  const count = 1590,
     points = new Float32Array(count * 6),
     drops = []
   const geo = new T.BufferGeometry()
@@ -153,12 +153,20 @@ export function rain(scene) {
       Math.random() * 31 - 15.5,
       0.06 + Math.random() * 0.23,
     ])
+  const tint = new Float32Array(count * 6)
+  for (let i = 0; i < count; i++) {
+    const value = 0.31 + 0.96 * Math.random()
+    tint.fill(value, i * 6, i * 6 + 3)
+    tint.fill(0.048, i * 6 + 3, i * 6 + 6)
+  }
+  geo.setAttribute('color', new T.BufferAttribute(tint, 3))
   geo.setAttribute('position', new T.BufferAttribute(points, 3).setUsage(T.DynamicDrawUsage))
   const lines = new T.LineSegments(
     geo,
     new T.LineBasicMaterial({
       color: 0xe2eafa,
-      opacity: 0.34,
+      opacity: 0.46,
+      vertexColors: true,
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
@@ -185,9 +193,9 @@ export function rain(scene) {
       points[j] = a
       points[j + 1] = d[1]
       points[j + 2] = b
-      points[j + 3] = a + 0.26 * len
+      points[j + 3] = a + 0.174 * len
       points[j + 4] = d[1] + len
-      points[j + 5] = b + 0.045 * len
+      points[j + 5] = b + 0.005 * len
     }
     geo.attributes.position.needsUpdate = true
   }

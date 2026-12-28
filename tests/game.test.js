@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Game, racks, stop, weapons, distance } from '../src/game.js'
+import { Game, racks, stop, weapons, distance, tram, kiosk, cars } from '../src/game.js'
 
 function session() {
   let seed = 310
@@ -154,4 +154,15 @@ test('traverse the complete route with live pursuers, then board the streetcar',
   go(stop.x, stop.z)
   g.use(p)
   assert.equal(g.end, 'escaped')
+})
+
+test('King Street has cover at the kiosk and car and a clear route past the tram nose', () => {
+  const g = session()
+  const [carX, carZ] = cars[0]
+  assert.ok(g.solid(kiosk.x, kiosk.z))
+  assert.ok(g.solid(carX, carZ))
+  const nose = tram.x + tram.length
+  assert.ok(g.solid(nose - 0.1, tram.z))
+  const gap = (nose + carX - 2) / 2
+  for (let z = 16; z <= 27; z += 0.1) assert.ok(!g.solid(gap, z), 'passage blocked at ' + z)
 })

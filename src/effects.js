@@ -2,20 +2,30 @@ import * as T from 'three'
 import { box, group, halo, glow, decal, canvasMap, cloud, flat, PI } from './art.js'
 import { weapons } from './game.js'
 
-const paint = canvasMap(256, 256, (c) => {
-  c.fillStyle = '#fff'
-  for (let i = 0; i < 260; i++) {
+// Long spray and little satellite drops share a single transparent decal.
+const paint = canvasMap(256, 384, (c) => {
+  for (let i = 0; i < 432; i++) {
     const a = Math.random() * 2 * PI,
-      t = Math.random(),
-      r = 118 * t
+      spread = Math.random() ** 0.7
+    const x = 128 + Math.sin(a) * spread * 119,
+      y = 196 + Math.cos(a) * spread * 171
+    const r = 0.66 + Math.random() ** 3 * (1 - spread) ** 1.7 * 41
+    c.fillStyle = i % 3 ? '#390814' : '#490b17'
     c.beginPath()
-    c.arc(128 + Math.sin(a) * r, 128 + Math.cos(a) * r, 0.59 + Math.random() ** 3 * (1 - t) * 34, 0, 2 * PI)
+    c.ellipse(x, y, r * 0.74, r * (0.74 + Math.random() * 0.96), -0.44 * Math.sin(a), 0, 2 * PI)
     c.fill()
+    if (r > 5) {
+      c.strokeStyle = 'rgba(205,178,162,.39)'
+      c.lineWidth = 1.25
+      c.beginPath()
+      c.arc(x, y, r * 0.687, -1.74, -1.4 + Math.random() * 0.89)
+      c.stroke()
+    }
   }
 })
 const brass = flat(0xd7924e),
   spark = flat(0xffcf8c),
-  gore = flat(0x870c15)
+  gore = flat(0x500a14)
 export class Effects {
   constructor(scene, ground) {
     this.root = group(scene)
@@ -47,18 +57,19 @@ export class Effects {
     if (e.type === 'shot' && !weapons[e.weapon].melee) {
       const dx = Math.sin(e.angle),
         dz = Math.cos(e.angle),
-        x = e.x + dx,
-        z = e.z + dz
+        reach = e.weapon === 'Shotgun' ? 1.26 : e.weapon === 'Pistol' || e.weapon === 'SMG' ? 0.79 : 0.926,
+        x = e.x + dx * reach,
+        z = e.z + dz * reach
       this.shake = e.weapon === 'Shotgun' ? 0.121 : 0.057
-      this.light.position.set(x, 1.31, z)
-      this.light.intensity = 6
+      this.light.position.set(x, 1.49, z)
+      this.light.intensity = 11
       this.ground.uniforms.flash.value.set(x, z, 1)
       for (const [w, h, c] of [
         [3.3, 2.63, 0xff8727],
         [1.62, 0.921, 0xffc861],
         [0.712, 0.331, 0xfff7bd],
       ]) {
-        const o = glow(g, x, 1.352, z, w, h, c, 1.7, halo)
+        const o = glow(g, x, 1.487, z, w, h, c, 1.7, halo)
         o.material.rotation = Math.atan2((dx - dz) * 0.74, dx + dz)
         this.add(o, 0.103, (t) => (o.material.opacity = 2.2 * t))
       }
@@ -79,7 +90,7 @@ export class Effects {
         this.add(smoke, 0.33 + Math.random() * 0.33, (t, s) => {
           const w = (1 - t) * 0.926 + 0.234
           smoke.scale.set(w, w, 1)
-          smoke.position.set(x + dx * s * (1 + i * 0.5), 1.33 + s * 0.8, z + dz * s * (1 + i * 0.5))
+          smoke.position.set(x + dx * s * (1 + i * 0.5), 1.468 + s * 0.8, z + dz * s * (1 + i * 0.5))
           smoke.material.opacity = 0.17 * t
         })
       }
@@ -90,7 +101,7 @@ export class Effects {
         g,
         new T.MeshBasicMaterial({ color: 0xffde99, transparent: true, depthWrite: false }),
         e.x + (e.dx * len) / 2,
-        1.33,
+        1.461,
         e.z + (e.dz * len) / 2,
         0.013,
         0.013,
@@ -102,15 +113,15 @@ export class Effects {
     }
     if (e.type === 'blood') {
       this.particles(e.x, e.z, e.angle, true)
-      const size = e.kill ? 2.3 : 1.1
+      const size = e.kill ? 3.23 : 1.49
       const stain = decal(
         g,
         paint,
-        0x540311,
+        0xffffff,
         e.x + Math.sin(e.angle) * 0.48,
         0.023,
         e.z + Math.cos(e.angle) * 0.48,
-        size * 0.67,
+        size * 0.56,
         size,
         0.92,
       )
@@ -124,7 +135,7 @@ export class Effects {
     for (let i = 0; i < (blood ? 20 : 8); i++) {
       const v = Math.random() * 4 + 1.2,
         a = angle + (Math.random() - 0.5) * (blood ? 1.49 : 6.28)
-      const r = (blood ? 0.079 : 0.031) * Math.random() + 0.009
+      const r = (blood ? 0.056 : 0.031) * Math.random() + 0.009
       const o = new T.Object3D()
       o.position.set(x, 1.33, z)
       o.scale.set(r, r, 2.1 * r)
