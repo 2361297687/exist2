@@ -1,0 +1,467 @@
+// World coordinates are metres. The camera looks toward +X and -Z.
+export const weapons = {
+  SMG: { capacity: 32, delay: 0.085, spread: 0.061, damage: 37, reload: 1.5, auto: true },
+  Shotgun: { capacity: 6, delay: 0.59, spread: 0.17, damage: 39, reload: 1.9, pellets: 9 },
+  Revolver: { capacity: 6, delay: 0.31, spread: 0.009, damage: 140, reload: 1.14 },
+  Bat: { capacity: Infinity, delay: 0.46, spread: 0.86, damage: 115, melee: 2.15 },
+  Pistol: { capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.1 },
+  Rifle: { capacity: 30, delay: 0.115, spread: 0.03, damage: 62, reload: 1.7, auto: true },
+  'Fire axe': { capacity: Infinity, delay: 0.65, spread: 1.04, damage: 210, melee: 2.4 },
+  Carbine: { capacity: 10, delay: 0.32, spread: 0.004, damage: 174, reload: 1.4 },
+  LMG: { capacity: 60, delay: 0.081, spread: 0.064, damage: 51, reload: 3, auto: true },
+}
+export const door = { x: 13.65, z: 4.25 }
+export const stop = { x: 66.2, z: -20 }
+export const racks = [
+  ['SMG', 9.32, 1.06, 0.95],
+  ['Shotgun', 7.14, 1.02, 0.95],
+  ['Revolver', 4.86, 5.82, 0.96],
+  ['Bat', 4.16, 1, 0.95],
+  ['Pistol', 14.8, 7.6, 0.78],
+  ['Rifle', 32, 18.8, 0.78],
+  ['Fire axe', 47.1, 15.25, 0.78],
+  ['Carbine', 58.8, 19.6, 0.78],
+  ['LMG', 68.8, 0.1, 0.78],
+].map(([name, x, z, y]) => ({ name, x, z, y }))
+export const cars = [
+  [52, 21.86],
+  [58.8, 27.6],
+  [63.6, 6],
+  [68.7, -8],
+  [63.6, -14],
+]
+export const tram = { x: 28, z: 24.6, length: 29 }
+export const closed = [13.53, 3.29, 13.89, 5.21]
+export const walls = [
+  [-1, -1, 0.3, 8.5],
+  [0, -1, 14, 0.3],
+  [0, 8.02, 14, 9],
+  [13.5, -8, 14, 3.3],
+  [13.5, 5.2, 14, 13.8],
+  [0.4, 0, 5.28, 1.57],
+  [6.06, 0, 10.1, 1.52],
+  [3.69, 5.56, 5.55, 6.69],
+  [0, 5, 1.7, 8.1],
+  [12.6, 0, 13.8, 2.5],
+  [7.6, 7.15, 10.45, 8.3],
+  [11.6, 7, 13.8, 8.32],
+  // The alley, restaurant patio and two intersecting streets
+  [-1, 8.3, 14, 20.4],
+  [-1, -9, 25, -7.4],
+  [25, -24, 60, 13.8],
+  [25.8, 13.7, 42.8, 17.25],
+  [45.1, 19.84, 50.6, 20.37],
+  [14.1, -4, 16.9, -2.6],
+  [22.9, -2, 25, -0.65],
+  [23.5, 4.6, 25, 5.9],
+  [27.95, 23.3, 57.12, 25.9],
+  [13.3, 30.7, 75, 33],
+  [12, 13, 13.3, 31],
+  [71.6, -27, 75, 31],
+  [60, -26, 72, -24],
+  [67.1, -24, 69.7, -16],
+  ...cars.map(([x, z], i) =>
+    i < 2 ? [x - 2, z - 0.94, x + 2, z + 0.94] : [x - 0.94, z - 2, x + 0.94, z + 2],
+  ),
+  ...racks.slice(4).map(({ x, z }) => [x - 0.54, z - 0.36, x + 0.54, z + 0.36]),
+]
+const TAU = 2 * Math.PI
+
+export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const angleTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
+
+function person(x, z) {
+  return {
+    x,
+    z,
+    hp: 100,
+    angle: 1.83,
+    step: 0,
+    speed: 0,
+    hit: 0,
+    kick: 0,
+    cool: 0,
+    weapon: null,
+    ammo: 0,
+    loading: 0,
+    kills: 0,
+    dead: 0,
+    invincible: 0,
+  }
+}
+
+function overlap(x, z, r, [x0, z0, x1, z1]) {
+  return x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r
+}
+
+// Slab intersection for walls, used for both bullets and monster visibility.
+function ray(x, z, dx, dz, limit, blocks, r = 0) {
+  const ix = 1 / (dx || 1e-10),
+    iz = 1 / (dz || 1e-10)
+  for (const [x0, z0, x1, z1] of blocks) {
+    const a = (x0 - x - r) * ix,
+      b = (x1 - x + r) * ix,
+      c = (z0 - z - r) * iz,
+      d = (z1 - z + r) * iz
+    const near = Math.max(0, Math.min(a, b), Math.min(c, d))
+    if (near <= Math.min(Math.max(a, b), Math.max(c, d))) limit = Math.min(limit, near)
+  }
+  return limit
+}
+
+// Waypoints for a breadth-first search are shared by all pursuers of a player.
+const stride = 154,
+  size = stride * 124
+const cell = (x, z) => Math.round(x * 2) + (Math.round(z * 2) + 56) * stride
+const center = (i) => ({ x: (i % stride) / 2, z: (Math.floor(i / stride) - 56) / 2 })
+function field(player, blocked) {
+  const next = new Int32Array(size),
+    q = new Int32Array(size)
+  let start = cell(player.x, player.z)
+  if (blocked[start]) {
+    let best = Infinity
+    for (let i = 0; i < size; i++)
+      if (!blocked[i]) {
+        const d = distance(center(i), player)
+        if (d < best) {
+          best = d
+          start = i
+        }
+      }
+  }
+  next[start] = start
+  let count = 1
+  q[0] = start
+  for (let j = 0; j < count; j++) {
+    const i = q[j]
+    for (const n of [i + 1, i - 1, i + stride, i - stride]) {
+      if (!blocked[n] && !next[n]) {
+        next[n] = i
+        q[count++] = n
+      }
+    }
+  }
+  return next
+}
+
+export class Game {
+  constructor(random = Math.random) {
+    this.random = random
+    this.players = [person(8.76, 2.56)]
+    this.enemies = []
+    this.events = []
+    this.time = 900
+    this.elapsed = 0
+    this.nextWave = 6
+    this.started = false
+    this.end = ''
+    this.setDoor(false)
+  }
+
+  setDoor(open) {
+    this.open = open
+    this.blocks = open ? walls : [...walls, closed]
+    this.blocked = new Uint8Array(size)
+    for (let i = 0; i < size; i++) {
+      const { x, z } = center(i)
+      this.blocked[i] = x < 0.5 || x > 71.5 || z < -24 || z > 31 || this.solid(x, z, 0.31)
+    }
+    this.players.forEach((p) => (p.path = null))
+  }
+
+  solid(x, z, r = 0.29) {
+    return this.blocks.some((b) => overlap(x, z, r, b))
+  }
+
+  join() {
+    if (this.players.length !== 1 || this.end) return
+    const p = this.players[0]
+    for (let k = 0; k < 16; k++) {
+      const x = p.x + Math.sin(k) * 1.2,
+        z = p.z + Math.cos(k) * 1.2
+      if (this.solid(x, z) || (!this.open && x > 14 !== p.x > 14)) continue
+      const ally = person(x, z)
+      if (this.started) {
+        ally.weapon = 'Pistol'
+        ally.ammo = 15
+      }
+      this.players.push(ally)
+      break
+    }
+  }
+
+  interaction(p) {
+    if (p.hp <= 0) return
+    const down = this.players.find((a) => a.hp <= 0 && distance(a, p) < 1.55)
+    if (down) return { ...down, name: 'Revive', target: down, y: 1 }
+    if (distance(p, door) < 2.05 && (p.weapon || this.started))
+      return { ...door, name: this.open ? 'Close door' : 'Open door', y: 2.65 }
+    if (this.started && distance(p, stop) < 2.5) return { ...stop, name: 'Board 310', y: 2 }
+    return racks
+      .filter((r) => distance(r, p) < 2.12 && !this.players.some((a) => a.weapon === r.name))
+      .sort((a, b) => distance(p, a) - distance(p, b))[0]
+  }
+
+  use(p) {
+    const item = this.interaction(p)
+    if (!item) return
+    if (item.target) {
+      item.target.hp = 55
+      item.target.invincible = 2
+      item.target.dead = 0
+    } else if (item.name === 'Board 310') {
+      this.end = 'escaped'
+    } else if (weapons[item.name]) {
+      p.weapon = item.name
+      p.ammo = weapons[p.weapon].capacity
+      p.loading = 0
+      p.cool = 0.17
+      this.events.push({ type: 'equip' })
+    } else {
+      if (
+        this.open &&
+        [...this.players, ...this.enemies].some((a) => a.hp > 0 && overlap(a.x, a.z, 0.3, closed))
+      )
+        return
+      this.setDoor(!this.open)
+      this.events.push({ type: 'door' })
+      if (!this.started) {
+        this.started = true
+        for (const [x, z] of [
+          [20.7, 8.7],
+          [24.8, 15.5],
+          [26, 18.9],
+          [31, 19.3],
+          [37, 20],
+          [38, 18.4],
+          [43, 19],
+          [43.9, 15],
+          [47, 18],
+          [48, 22],
+          [51.8, 17],
+          [54, 19],
+          [55.5, 21],
+          [53, 26.5],
+          [59, 17],
+          [60, 20.5],
+          [62, 14],
+          [67, 14],
+          [63, 9],
+          [66, 8],
+          [66, 2],
+          [62, 1],
+          [68, -4],
+          [65, -7],
+          [62, -9],
+          [65, -15],
+          [70, -19],
+        ])
+          this.spawn(x, z)
+      }
+    }
+  }
+
+  spawn(x, z, alert = false) {
+    if (this.solid(x, z, 0.32)) return
+    const a = person(x, z)
+    a.monster = true
+    a.angle = this.random() * TAU
+    a.variant = Math.floor(this.random() * 6)
+    a.pace = 1.05 + this.random() * 0.88
+    a.alert = alert
+    this.enemies.push(a)
+  }
+
+  move(a, dx, dz, dt) {
+    const x = a.x,
+      z = a.z
+    if (!a.monster && this.players.length === 2) {
+      const partner = this.players.find((p) => p !== a)
+      const gap = distance(a, partner)
+      // Keep the shared camera close enough to aim, even when one partner is down.
+      if (gap > 13 && distance({ x: x + dx, z: z + dz }, partner) > gap) {
+        dx = 0
+        dz = 0
+      }
+    }
+    if (!this.solid(x + dx, z)) a.x += dx
+    if (!this.solid(a.x, z + dz)) a.z += dz
+    const moved = Math.hypot(a.x - x, a.z - z)
+    a.step += moved * (a.monster ? 4.7 : 4.05)
+    a.speed += (moved / dt - a.speed) * Math.min(1, dt * 16)
+  }
+
+  shoot(p, w) {
+    p.cool = w.delay
+    p.ammo--
+    p.kick = 1
+    this.events.push({ type: 'shot', x: p.x, z: p.z, angle: p.angle, weapon: p.weapon })
+    const victims = new Set()
+    for (let i = 0; i < (w.pellets || 1); i++) {
+      const angle = p.angle + w.spread * (this.random() * 2 - 1)
+      const dx = Math.sin(angle),
+        dz = Math.cos(angle)
+      let reach = ray(p.x, p.z, dx, dz, w.melee || 23, this.blocks)
+      let victim
+      for (const a of this.enemies) {
+        if (a.hp <= 0) continue
+        const x = a.x - p.x,
+          z = a.z - p.z
+        const depth = x * dx + z * dz
+        if (Math.hypot(x, z) < 10) a.alert = true
+        if (w.melee) {
+          if (
+            Math.hypot(x, z) < w.melee &&
+            Math.cos(angleTo(p, a) - p.angle) > 0.48 &&
+            ray(p.x, p.z, x, z, 1, this.blocks) >= 1
+          )
+            victims.add(a)
+        } else if (depth > 0 && depth < reach && Math.abs(dz * x - dx * z) < 0.43) {
+          reach = depth
+          victim = a
+        }
+      }
+      if (!w.melee)
+        this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, reach, wall: !victim && reach < 23 })
+      if (victim) this.damage(victim, w.damage, p)
+    }
+    for (const a of victims) this.damage(a, w.damage, p)
+  }
+
+  damage(a, amount, p) {
+    a.hp -= amount
+    a.hit = 0.19
+    a.fall = angleTo(p, a)
+    if (a.hp <= 0) p.kills++
+    this.events.push({ type: 'blood', x: a.x, z: a.z, angle: a.fall, kill: a.hp <= 0 })
+  }
+
+  player(p, input, dt) {
+    if (p.hp <= 0) {
+      p.dead += dt
+      return
+    }
+    if (input.use) this.use(p)
+    p.cool = Math.max(0, p.cool - dt)
+    p.hit = Math.max(0, p.hit - dt)
+    p.invincible = Math.max(0, p.invincible - dt)
+    p.kick = Math.max(0, p.kick - dt * 6)
+    const speed = input.run ? 5.45 : 3.82
+    const dx = input.dx || 0,
+      dz = input.dz || 0
+    this.move(p, dx * dt * speed, dz * dt * speed, dt)
+    if (input.angle != null) p.angle = input.angle
+    else if (dx || dz) p.angle = Math.atan2(dx, dz)
+    const w = weapons[p.weapon]
+    if (!w) return
+    if (p.loading > 0) {
+      p.loading = Math.max(0, p.loading - dt)
+      p.ammo = Math.ceil(w.capacity * (1 - p.loading / w.reload) - 0.0001)
+      if (!p.loading) p.ammo = w.capacity
+    } else if ((input.reload || (!p.ammo && !p.cool)) && p.ammo < w.capacity) {
+      p.loading = w.reload * (1 - p.ammo / w.capacity)
+      this.events.push({ type: 'equip' })
+    } else if (!p.cool && p.ammo > 0 && (input.pressed || (input.fire && w.auto))) this.shoot(p, w)
+  }
+
+  pursue(a, alive, dt) {
+    if (a.hp <= 0) {
+      a.dead += dt
+      if (a.dead < 0.3) this.move(a, Math.sin(a.fall) * dt * 2, Math.cos(a.fall) * dt * 2, dt)
+      return
+    }
+    const p = alive.reduce((u, v) => (distance(a, u) < distance(a, v) ? u : v))
+    const d = distance(a, p)
+    if (d > 32) return
+    a.cool = Math.max(0, a.cool - dt)
+    a.hit = Math.max(0, a.hit - dt)
+    a.kick = Math.max(0, a.kick - dt * 3)
+    if (!a.alert && (d > 8 || ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks) < 1)) return
+    a.alert = true
+    let target = p
+    const clear = ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks, 0.28) >= 1
+    if (!clear) {
+      if (!p.path || p.pathAt <= this.elapsed) {
+        p.path = field(p, this.blocked)
+        p.pathAt = this.elapsed + 0.28
+      }
+      let idx = cell(a.x, a.z)
+      if (!p.path[idx]) {
+        idx = [idx + 1, idx - 1, idx - stride, idx + stride].find((i) => p.path[i])
+      }
+      if (!idx) return
+      const first = p.path[idx]
+      target = center(first)
+      for (let i = first, k = 0; k < 5 && p.path[i] !== i; k++) {
+        i = p.path[i]
+        const n = center(i)
+        if (ray(a.x, a.z, n.x - a.x, n.z - a.z, 1, this.blocks, 0.29) < 1) break
+        target = n
+      }
+    }
+    a.angle = angleTo(a, target)
+    const pace = d < 0.78 || a.hit > 0 ? 0 : a.pace * (d < 4 ? 1.28 : 1)
+    let dx = Math.sin(a.angle) * pace,
+      dz = Math.cos(a.angle) * pace
+    for (const b of this.enemies) {
+      if (a === b || b.hp <= 0) continue
+      const gap = distance(a, b)
+      if (gap < 0.76) {
+        const push = ((0.76 - gap) * 4) / (gap || 1)
+        dx += (a.x - b.x) * push
+        dz += (a.z - b.z) * push
+      }
+    }
+    this.move(a, dt * dx, dt * dz, dt)
+    if (d < 1.02 && clear && !a.cool && !a.hit) {
+      a.cool = 1.28
+      a.kick = 1
+      if (!p.invincible) {
+        p.hp -= 20
+        p.hit = 0.55
+        p.invincible = 0.82
+        p.fall = a.angle
+        this.events.push({ type: 'hurt' })
+      }
+    }
+  }
+
+  tick(dt, inputs = []) {
+    if (this.end || dt <= 0) return
+    this.elapsed += dt
+    this.players.forEach((p, i) => this.player(p, inputs[i] || {}, dt))
+    if (!this.started || this.end) return
+    this.time = Math.max(0, this.time - dt)
+    if (!this.time) {
+      this.end = 'missed'
+      return
+    }
+    const alive = this.players.filter((p) => p.hp > 0)
+    for (const a of this.enemies) if (alive.length) this.pursue(a, alive, dt)
+    if (this.players.every((p) => p.hp <= 0)) this.end = 'fallen'
+    this.enemies = this.enemies.filter((a) => a.dead < 30)
+    this.nextWave -= dt
+    if (this.nextWave <= 0 && alive.length) {
+      this.nextWave = Math.max(3.5, 7 - this.elapsed * 0.009)
+      for (const p of alive) {
+        if (p.x < 14 || this.enemies.length > 50) continue
+        for (let i = 0; i < 18; i++) {
+          const angle = this.random() * TAU,
+            x = p.x + Math.sin(angle) * 13,
+            z = p.z + Math.cos(angle) * 13
+          if (
+            x > 14 &&
+            x < 71 &&
+            z > -23 &&
+            z < 30 &&
+            !this.solid(x, z, 0.33) &&
+            alive.every((a) => distance(a, { x, z }) > 11)
+          ) {
+            this.spawn(x, z, true)
+            break
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,157 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Game, racks, stop, weapons, distance } from '../src/game.js'
+
+function session() {
+  let seed = 310
+  return new Game(() => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+}
+
+function tick(g, seconds, input) {
+  for (let i = 0; i < Math.round(90 * seconds); i++) g.tick(1 / 90, [input])
+}
+function arm(g) {
+  const p = g.players[0]
+  assert.equal(g.interaction(p).name, 'SMG')
+  g.use(p)
+  assert.equal(p.ammo, 32)
+  tick(g, 0.3)
+  return p
+}
+function start(g) {
+  const p = arm(g)
+  Object.assign(p, { x: 12.7, z: 4.24 })
+  g.use(p)
+  assert.equal(g.started, true)
+  return p
+}
+
+test('safe house waits for first open, weapon swaps return the old gun', () => {
+  const g = session(),
+    p = arm(g)
+  tick(g, 1, { fire: true, angle: -1 })
+  assert.ok(p.ammo > 17 && p.ammo < 24)
+  tick(g, 2, { reload: true })
+  assert.equal(p.ammo, 32)
+  assert.equal(g.time, 900)
+  assert.equal(g.enemies.length, 0)
+  p.x = 7
+  assert.equal(g.interaction(p).name, 'Shotgun')
+  g.use(p)
+  assert.equal(p.ammo, 6)
+  p.x = 9
+  assert.equal(g.interaction(p).name, 'SMG')
+  p.x = 4.9
+  p.z = 4.88
+  g.use(p)
+  assert.equal(p.weapon, 'Revolver')
+  assert.equal(p.ammo, 6)
+  p.x = 12.68
+  p.z = 4.25
+  tick(g, 0.48, { dx: 1 })
+  assert.ok(p.x < 13.3)
+  g.use(p)
+  tick(g, 0.35, { dx: 1 })
+  assert.ok(p.x > 14)
+  tick(g, 0.12, { dx: 1 })
+  g.use(p)
+  assert.equal(g.open, false)
+  assert.ok(g.time < 900)
+  const before = g.time
+  g.use(p)
+  assert.equal(g.time, before)
+})
+
+test('every weapon has an accessible rack and can be used', () => {
+  assert.equal(racks.length, 9)
+  for (const r of racks) {
+    const g = session(),
+      p = g.players[0]
+    for (let i = 0; i < 8; i++) {
+      p.x = r.x + Math.sin((i * Math.PI) / 4) * 1.39
+      p.z = r.z + Math.cos((i * Math.PI) / 4) * 1.39
+      if (!g.solid(p.x, p.z) && g.interaction(p)?.name === r.name) break
+    }
+    g.use(p)
+    assert.equal(p.weapon, r.name)
+    tick(g, 0.25)
+    g.tick(0.01, [{ pressed: true }])
+    assert.ok(g.events.some((e) => e.type === 'shot' && e.weapon === r.name))
+    if (!weapons[r.name].melee) assert.equal(p.ammo, weapons[r.name].capacity - 1)
+  }
+})
+
+test('line of fire respects the door, kills leave blood, empty guns refill', () => {
+  const g = session(),
+    p = start(g)
+  g.enemies = []
+  g.spawn(15, 4.24)
+  g.use(p)
+  p.weapon = 'Revolver'
+  p.ammo = 1
+  tick(g, 0.01, { angle: Math.PI / 2, pressed: true })
+  assert.equal(g.enemies[0].hp, 100)
+  tick(g, 0.5)
+  assert.ok(p.loading > 0)
+  tick(g, 1.2)
+  assert.equal(p.ammo, 6)
+  g.use(p)
+  tick(g, 0.01, { angle: Math.PI / 2, pressed: true })
+  assert.equal(p.kills, 1)
+  assert.ok(g.events.some((e) => e.type === 'blood' && e.kill))
+})
+
+test('zombies go around obstacles and can kill the player', () => {
+  const g = session(),
+    p = start(g)
+  g.enemies = []
+  g.nextWave = 60
+  Object.assign(p, { x: 48, z: 18 })
+  g.spawn(48, 21.8, true)
+  tick(g, 22)
+  assert.equal(g.end, 'fallen')
+})
+
+test('two players, revival and timeout', () => {
+  const g = session(),
+    p = start(g)
+  g.join()
+  const q = g.players[1]
+  assert.equal(q.weapon, 'Pistol')
+  q.hp = 0
+  g.use(p)
+  assert.ok(q.hp > 0)
+  g.time = 0.01
+  tick(g, 0.05)
+  assert.equal(g.end, 'missed')
+})
+
+test('traverse the complete route with live pursuers, then board the streetcar', () => {
+  const g = session(),
+    p = arm(g)
+  function go(x, z) {
+    for (let i = 0; i < 1200 && distance(p, { x, z }) > 0.095 && !g.end; i++) {
+      const d = distance(p, { x, z })
+      const enemy = g.enemies
+        .filter((a) => a.hp > 0 && distance(p, a) < 6)
+        .sort((a, b) => distance(p, a) - distance(p, b))[0]
+      const angle = enemy ? Math.atan2(enemy.x - p.x, enemy.z - p.z) : undefined
+      g.tick(1 / 90, [{ dx: (x - p.x) / d, dz: (z - p.z) / d, run: true, angle, fire: !!enemy }])
+    }
+    assert.ok(distance(p, { x, z }) < 0.1, JSON.stringify({ x, z, at: [p.x, p.z], hp: p.hp, end: g.end }))
+  }
+  go(12.7, 4.25)
+  g.use(p)
+  go(18, 4.25)
+  go(21.5, 18.1)
+  go(26, 21.68)
+  go(43.8, 21.68)
+  go(43.8, 18.61)
+  go(50.15, 18.61)
+  go(61.3, 18.61)
+  go(65.8, 12)
+  go(65.8, -11)
+  go(stop.x, stop.z)
+  g.use(p)
+  assert.equal(g.end, 'escaped')
+})

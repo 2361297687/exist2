@@ -1,0 +1,136 @@
+import * as T from 'three'
+import { Actor } from './actors.js'
+import { house, setLens, frameCamera } from './house.js'
+import { streets } from './street.js'
+import { rain, pavement } from './rain.js'
+import { Effects } from './effects.js'
+import { distance } from './game.js'
+
+export async function loadAssets() {
+  const loader = new T.TextureLoader()
+  const files = import.meta.glob('../assets/*.webp', { eager: true, query: '?url', import: 'default' })
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(files).map(async ([path, url]) => {
+        const file = path.split('/').pop().split('.')[0]
+        const tex = await loader.loadAsync(url)
+        tex.colorSpace = T.SRGBColorSpace
+        tex.anisotropy = 4
+        return [file, tex]
+      }),
+    ),
+  )
+}
+export class View {
+  constructor(canvas, textures) {
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    this.camera = new T.PerspectiveCamera(20, 1, 1, 145)
+    const scene = (this.scene = new T.Scene())
+    scene.background = new T.Color(0x0b0b13)
+    const street = (this.street = new T.Scene())
+    scene.add(street)
+    const ground = (this.ground = pavement(scene, street))
+    this.house = house(scene, textures)
+    this.loot = streets(street, textures)
+    this.rain = rain(scene)
+    this.fx = new Effects(scene, ground)
+    this.actors = new Map()
+    this.focus = new T.Vector3()
+    this.ray = new T.Raycaster()
+    this.plane = new T.Plane(new T.Vector3(0, 1, 0), -1.19)
+    scene.add(new T.HemisphereLight(0xfff4ea, 0x655c70, 1.22))
+    const key = new T.DirectionalLight(0xffddbb, 1.25)
+    key.position.set(1, 5, -3)
+    scene.add(key)
+    const rim = new T.DirectionalLight(0xbccfff, 2.75)
+    rim.position.set(3, 1, -1)
+    scene.add(rim)
+    street.add(new T.HemisphereLight(0xd3ddff, 0x8b8399, 0.86))
+    const hero = (this.hero = new T.PointLight(0xffd3a2, 2.2, 4, 1.4))
+    scene.add(hero)
+    this.quality = 1
+    this.slowFrames = 0
+    this.resize()
+    window.addEventListener('resize', () => this.resize())
+  }
+  resize() {
+    this.renderer.setPixelRatio(
+      Math.min(devicePixelRatio * this.quality, 1.75, Math.sqrt(3200000 / innerWidth / innerHeight)),
+    )
+    this.renderer.setSize(innerWidth, innerHeight, false)
+    this.reflectionAt = null
+    setLens(this.camera, innerWidth / innerHeight)
+  }
+  screen({ x, y, z }, offset = 0) {
+    const v = new T.Vector3(x, (y || 0) + offset, z).project(this.camera)
+    return { x: (0.5 + v.x * 0.5) * innerWidth, y: (0.5 - v.y * 0.5) * innerHeight }
+  }
+  aim(p, pointer) {
+    this.ray.setFromCamera(
+      { x: (pointer.x * 2) / innerWidth - 1, y: 1 - (pointer.y * 2) / innerHeight },
+      this.camera,
+    )
+    const v = this.ray.ray.intersectPlane(this.plane, new T.Vector3())
+    return Math.atan2(v.x - p.x, v.z - p.z)
+  }
+
+  draw(game, dt, events = []) {
+    const { scene, street, actors, camera, renderer, ground } = this
+    const p = game.players[0],
+      q = game.players[1] || p
+    const outside = game.started
+    // Lower the drawing buffer only when a device consistently misses 30 FPS.
+    if (outside && dt > 0.034 && this.quality > 0.61) {
+      this.slowFrames++
+      if (this.slowFrames > 36) {
+        this.quality -= 0.2
+        this.slowFrames = 0
+        this.resize()
+      }
+    } else if (dt < 0.029) this.slowFrames = Math.max(0, this.slowFrames - 2)
+    const active = new Set([...game.players, ...game.enemies])
+    for (const [a, obj] of actors)
+      if (!active.has(a)) {
+        scene.remove(obj.root)
+        obj.shadow.material.dispose()
+        actors.delete(a)
+      }
+    for (const a of active) {
+      if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1]))
+      const actor = actors.get(a)
+      actor.root.visible = !a.monster || game.players.some((k) => distance(a, k) < 22)
+      if (actor.root.visible) actor.update(a, game.elapsed)
+    }
+    this.house(game, dt)
+    this.fx.update(dt)
+    for (const e of events) this.fx.event(e)
+    const k = this.fx.shake
+    const target = new T.Vector3((p.x + q.x) / 2 + (outside ? 0.24 : 0.44), 0, (p.z + q.z) / 2 + 0.1)
+    if (game.elapsed === 0) {
+      this.focus.copy(target)
+      this.zoom = 1
+    }
+    this.focus.lerp(target, 1 - Math.exp(-dt * 9))
+    const zoom = Math.max(1, 0.72 + distance(p, q) / 13)
+    this.zoom += (zoom - this.zoom) * (1 - Math.exp(-dt * 6))
+    const x = this.focus.x,
+      z = this.focus.z
+    frameCamera(camera, x + k * (Math.random() - 0.5), z + k * (Math.random() - 0.5), this.zoom)
+    this.hero.position.set(p.x - 0.3, 2.7, p.z - 0.86)
+    street.visible = outside
+    ground.floor.visible = outside
+    if (outside) {
+      this.loot(game.players)
+      ground.uniforms.time.value = game.elapsed
+      if (!this.reflectionAt || this.reflectionAt.distanceTo(camera.position) > 0.017) {
+        ground.reflect(renderer, camera)
+        this.reflectionAt = camera.position.clone()
+      }
+      this.rain(x, z, dt)
+    } else this.rain(0, 0, 0)
+    renderer.render(scene, camera)
+  }
+  reset() {
+    this.fx.update(100)
+  }
+}

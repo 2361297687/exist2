@@ -1,0 +1,276 @@
+import { Game, weapons, distance, stop } from './game.js'
+import { View, loadAssets } from './render.js'
+import { Sound } from './effects.js'
+
+const $ = (id) => document.getElementById(id)
+const audio = new Sound()
+const keys = new Set(),
+  pressed = new Set()
+const pointer = { x: innerWidth * 0.61, y: innerHeight * 0.46, active: false, down: false }
+let game = new Game(),
+  view,
+  paused = false,
+  muted = false,
+  previous = 0
+let move = [0, 0],
+  look = [0, 0]
+
+function resetInputs() {
+  keys.clear()
+  pressed.clear()
+  pointer.down = false
+  move = look = [0, 0]
+  document.querySelectorAll('.stick i').forEach((el) => (el.style.transform = ''))
+}
+function showOverlay(value) {
+  paused = value
+  resetInputs()
+  $('overlay').hidden = !value
+  const end = game.end
+  $('title').textContent =
+    { escaped: 'Last ride home', fallen: 'You fell', missed: 'Last car missed' }[end] || 'Night Service'
+  $('instructions').hidden = !!end
+  $('resume').hidden = !!end
+  $('join').hidden = !!end || game.players.length === 2
+  $('summary').textContent = end
+    ? game.players.reduce((n, p) => n + p.kills, 0) +
+      ' infected down  ·  ' +
+      timer(900 - game.time) +
+      ' elapsed'
+    : ''
+  audio.update(muted || paused, game.started)
+  document.body.style.cursor = value ? 'auto' : 'none'
+}
+function restart() {
+  game = new Game()
+  view.reset()
+  pointer.active = false
+  showOverlay(false)
+  view.draw(game, 0)
+}
+function mute() {
+  muted = !muted
+  $('mute').textContent = muted ? 'Sound off' : 'Sound on'
+  audio.update(muted || paused, game.started)
+}
+$('pause').onclick = () => showOverlay(true)
+$('resume').onclick = () => showOverlay(false)
+$('restart').onclick = restart
+$('join').onclick = () => {
+  game.join()
+  showOverlay(false)
+}
+$('mute').onclick = mute
+window.addEventListener('blur', () => {
+  if (view && !paused) showOverlay(true)
+})
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab') e.preventDefault()
+  if (e.repeat || !view) return
+  audio.start()
+  if (e.code === 'Enter' && game.end) {
+    restart()
+    return
+  }
+  if (e.code === 'Escape' && !game.end) showOverlay(!paused)
+  if (e.code === 'KeyM') mute()
+  if (paused) return
+  if (e.code === 'KeyJ') game.join()
+  keys.add(e.code)
+  pressed.add(e.code)
+})
+window.addEventListener('keyup', (e) => keys.delete(e.code))
+function mouse(e) {
+  if (e.pointerType === 'touch') return
+  Object.assign(pointer, { x: e.clientX, y: e.clientY, active: true })
+}
+window.addEventListener('pointermove', mouse)
+$('game').onpointerdown = (e) => {
+  audio.start()
+  if (e.pointerType !== 'touch' && e.button === 0) {
+    mouse(e)
+    pointer.down = true
+    pressed.add('fire')
+  }
+}
+window.addEventListener('pointerup', (e) => {
+  if (e.pointerType !== 'touch') pointer.down = false
+})
+$('use').onpointerdown = () => {
+  audio.start()
+  pressed.add('KeyE')
+}
+$('reload').onpointerdown = () => pressed.add('KeyR')
+for (const id of ['move', 'aim']) {
+  const el = $(id)
+  function moveStick(e, released = false) {
+    if (!el.hasPointerCapture(e.pointerId) && !released) return
+    const r = el.getBoundingClientRect()
+    const x = e.clientX - r.x - r.width / 2,
+      y = e.clientY - r.y - r.height / 2
+    const size = Math.max(32, Math.hypot(x, y))
+    const value = released ? [0, 0] : [x / size, y / size]
+    el.firstElementChild.style.transform = 'translate(' + value[0] * 32 + 'px,' + value[1] * 32 + 'px)'
+    if (id === 'aim') look = value
+    else move = value
+  }
+  el.onpointerdown = (e) => {
+    audio.start()
+    el.setPointerCapture(e.pointerId)
+    moveStick(e)
+  }
+  el.onpointermove = (e) => moveStick(e)
+  el.onlostpointercapture = (e) => moveStick(e, true)
+}
+const axis = (positive, negative) => Number(keys.has(positive)) - Number(keys.has(negative))
+function worldDirection(x, y) {
+  const scale = Math.SQRT1_2 / Math.max(1, Math.hypot(x, y))
+  return { dx: (x - y) * scale, dz: (x + y) * scale }
+}
+function inputs(p, i) {
+  const two = i === 1
+  let dir, angle
+  if (two) {
+    dir = worldDirection(axis('ArrowRight', 'ArrowLeft'), axis('ArrowDown', 'ArrowUp'))
+    const target = game.enemies
+      .filter((a) => a.hp > 0 && distance(a, p) < 11)
+      .sort((a, b) => distance(a, p) - distance(b, p))[0]
+    if (target) angle = Math.atan2(target.x - p.x, target.z - p.z)
+  } else {
+    dir = worldDirection(axis('KeyD', 'KeyA') + move[0], axis('KeyS', 'KeyW') + move[1])
+    if (pointer.active) angle = view.aim(p, pointer)
+    if (look[0] || look[1]) {
+      const { dx, dz } = worldDirection(look[0], look[1] / 0.74)
+      angle = Math.atan2(dx, dz)
+    }
+  }
+  const fire = two ? keys.has('Period') : pointer.down
+  return {
+    ...dir,
+    angle,
+    fire,
+    pressed: two ? keys.has('Period') : pressed.has('fire') || Math.hypot(...look) > 0.4,
+    run: keys.has(two ? 'ShiftRight' : 'ShiftLeft') || (!two && Math.hypot(...move) > 0.97),
+    use: pressed.has(two ? 'Slash' : 'KeyE'),
+    reload: pressed.has(two ? 'Comma' : 'KeyR'),
+  }
+}
+
+const pad = (n) => String(n).padStart(2, '0')
+const timer = (s) => pad(Math.floor(Math.ceil(s) / 60)) + ':' + pad(Math.ceil(s) % 60)
+function ammo(el, p) {
+  const w = weapons[p?.weapon]
+  el.hidden = !w || !!w.melee
+  if (el.hidden) return
+  const id = p.weapon + p.ammo + !!p.loading
+  if (el.dataset.state === id) return
+  el.dataset.state = id
+  const n = Math.min(16, w.capacity)
+  el.style.color = p.ammo <= 2 ? '#d6a86f' : ''
+  el.innerHTML =
+    '<span>' +
+    pad(p.ammo) +
+    '</span><span class="rounds ' +
+    (n > 8 ? 'many' : '') +
+    (p.weapon === 'Shotgun' ? ' shotgun' : '') +
+    '">' +
+    Array.from(
+      { length: n },
+      (_, i) => '<i class="' + ((i * w.capacity) / n >= p.ammo ? 'spent' : '') + '"></i>',
+    ).join('') +
+    '</span><small>' +
+    (p.loading ? 'Reloading' : p.ammo ? '' : 'Empty') +
+    '</small>'
+}
+function prompt(el, p) {
+  const item = p && game.interaction(p)
+  el.hidden = !item
+  if (!item) return
+  const pos = view.screen(item, 0.47)
+  el.style.left = pos.x + 'px'
+  el.style.top = pos.y + 'px'
+  el.lastElementChild.textContent = item.name
+}
+function hud() {
+  const [p, q] = game.players
+  const armed = p.weapon || q?.weapon
+  const district =
+    p.x < 14 ? 'Safe house' : p.x >= 60 ? 'Spadina Ave' : p.z < 17 && p.x < 25 ? 'Waterloo Ter' : 'King ST W'
+  $('task').textContent = !armed
+    ? 'Take a weapon from the tables'
+    : !game.started
+      ? 'Open the door when you are ready'
+      : distance(p, stop) < 5
+        ? 'Board the 310 streetcar'
+        : 'Get to the streetcar stop at Queen and Spadina'
+  $('clock').hidden = !game.started
+  $('clock').textContent = timer(game.time)
+  $('district').textContent = district
+  $('reticle').hidden = !pointer.active || !p.weapon
+  $('reticle').style.left = pointer.x + 'px'
+  $('reticle').style.top = pointer.y + 'px'
+  $('reticle').classList.toggle('loading', p.loading > 0)
+  $('damage').style.opacity = Math.min(1, p.hit * 1.75 + Math.max(0, (55 - p.hp) / 120))
+  prompt($('action'), p)
+  prompt($('partner'), q)
+  ammo($('ammo'), p)
+  ammo($('ammo2'), q)
+  const compass = $('compass')
+  compass.hidden = !game.started || distance(p, stop) < 2.5 || !(keys.has('Tab') || p.x > 45)
+  if (!compass.hidden) {
+    const target =
+      p.x < 14
+        ? { x: 14, z: 4.25 }
+        : p.z < 17.9 && p.x < 25
+          ? { x: 22, z: 19 }
+          : p.x < 42 && p.z > 20.4
+            ? { x: 43.9, z: 21.6 }
+            : p.x < 51 && p.z > 20.35
+              ? { x: 43.9, z: 18.8 }
+              : p.x < 60
+                ? { x: 63, z: 18.9 }
+                : stop
+    const a = view.screen(p),
+      b = view.screen(target)
+    compass.style.transform =
+      'translate(-50%,-50%) rotate(' + Math.atan2(b.x - a.x, a.y - b.y) + 'rad) translateY(-95px)'
+  }
+  document.body.style.cursor = pointer.active && !p.weapon ? 'default' : 'none'
+}
+function loop(now) {
+  const dt = Math.max(0, Math.min((now - previous) / 1000, 0.105))
+  previous = now
+  if (!paused && dt > 0) {
+    const steps = Math.max(1, Math.ceil(dt * 90))
+    for (let i = 0; i < steps; i++) {
+      game.tick(dt / steps, game.players.map(inputs))
+      pressed.clear()
+    }
+    const events = game.events.splice(0)
+    audio.update(muted, game.started)
+    events.forEach((e) => audio.play(e))
+    view.draw(game, dt, events)
+    hud()
+    if (game.end) showOverlay(true)
+  }
+  requestAnimationFrame(loop)
+}
+
+try {
+  view = new View($('game'), await loadAssets())
+  view.draw(game, 0)
+  $('loading').hidden = true
+  $('hud').hidden = false
+  requestAnimationFrame(loop)
+  if (import.meta.env.DEV)
+    window.nightService = {
+      get game() {
+        return game
+      },
+      view,
+      restart,
+    }
+} catch (error) {
+  $('loading').textContent = 'Unable to load Night Service. Check WebGL 2 and reload.'
+  throw error
+}

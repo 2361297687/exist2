@@ -1,0 +1,236 @@
+import * as T from 'three'
+import { box, group, halo, glow, decal, canvasMap, cloud, flat, PI } from './art.js'
+import { weapons } from './game.js'
+
+const paint = canvasMap(256, 256, (c) => {
+  c.fillStyle = '#fff'
+  for (let i = 0; i < 260; i++) {
+    const a = Math.random() * 2 * PI,
+      t = Math.random(),
+      r = 118 * t
+    c.beginPath()
+    c.arc(128 + Math.sin(a) * r, 128 + Math.cos(a) * r, 0.59 + Math.random() ** 3 * (1 - t) * 34, 0, 2 * PI)
+    c.fill()
+  }
+})
+const brass = flat(0xd7924e),
+  spark = flat(0xffcf8c),
+  gore = flat(0x870c15)
+export class Effects {
+  constructor(scene, ground) {
+    this.root = group(scene)
+    this.ground = ground
+    this.light = new T.PointLight(0xffb35f, 0, 4, 1.8)
+    scene.add(this.light)
+    this.active = []
+    this.bits = []
+    // Share one draw call across casings, sparks and blood droplets.
+    this.debris = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 1400)
+    this.debris.frustumCulled = false
+    this.debris.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    this.debris.count = 0
+    this.root.add(this.debris)
+    this.shake = 0
+  }
+
+  add(o, life, animate) {
+    this.active.push({ o, life, animate, left: life })
+  }
+
+  bit(o, material, life, animate) {
+    if (this.bits.length >= this.debris.instanceMatrix.count) this.bits.shift()
+    this.bits.push({ o, material, life, age: 0, animate })
+  }
+
+  event(e) {
+    const g = this.root
+    if (e.type === 'shot' && !weapons[e.weapon].melee) {
+      const dx = Math.sin(e.angle),
+        dz = Math.cos(e.angle),
+        x = e.x + dx,
+        z = e.z + dz
+      this.shake = e.weapon === 'Shotgun' ? 0.121 : 0.057
+      this.light.position.set(x, 1.31, z)
+      this.light.intensity = 6
+      this.ground.uniforms.flash.value.set(x, z, 1)
+      for (const [w, h, c] of [
+        [3.3, 2.63, 0xff8727],
+        [1.62, 0.921, 0xffc861],
+        [0.712, 0.331, 0xfff7bd],
+      ]) {
+        const o = glow(g, x, 1.352, z, w, h, c, 1.7, halo)
+        o.material.rotation = Math.atan2((dx - dz) * 0.74, dx + dz)
+        this.add(o, 0.103, (t) => (o.material.opacity = 2.2 * t))
+      }
+      const shell = new T.Object3D()
+      shell.scale.set(0.027, 0.09, 0.027)
+      this.bit(shell, brass, 6, (s) => {
+        const a = Math.min(0.61, s)
+        shell.position.set(
+          e.x - dz * a * 1.69,
+          Math.max(0.026, 1.28 + a * 2.71 - a * a * 8.38),
+          e.z + dx * a * 1.69,
+        )
+        shell.rotation.z = a >= 0.61 ? PI / 2 : a * 21
+        shell.rotation.y = e.angle + a * 13
+      })
+      for (let i = 0; i < 5; i++) {
+        const smoke = glow(g, x, 1.32, z, 0.5, 0.5, 0xb5bdcc, 0.19, cloud)
+        this.add(smoke, 0.33 + Math.random() * 0.33, (t, s) => {
+          const w = (1 - t) * 0.926 + 0.234
+          smoke.scale.set(w, w, 1)
+          smoke.position.set(x + dx * s * (1 + i * 0.5), 1.33 + s * 0.8, z + dz * s * (1 + i * 0.5))
+          smoke.material.opacity = 0.17 * t
+        })
+      }
+    }
+    if (e.type === 'trail') {
+      const len = Math.min(8, e.reach)
+      const tracer = box(
+        g,
+        new T.MeshBasicMaterial({ color: 0xffde99, transparent: true, depthWrite: false }),
+        e.x + (e.dx * len) / 2,
+        1.33,
+        e.z + (e.dz * len) / 2,
+        0.013,
+        0.013,
+        len,
+      )
+      tracer.rotation.y = Math.atan2(e.dx, e.dz)
+      this.add(tracer, 0.05, (t) => (tracer.material.opacity = 0.53 * t))
+      if (e.wall) this.particles(e.x + e.dx * (e.reach - 0.12), e.z + e.dz * (e.reach - 0.12), 0, false)
+    }
+    if (e.type === 'blood') {
+      this.particles(e.x, e.z, e.angle, true)
+      const size = e.kill ? 2.3 : 1.1
+      const stain = decal(
+        g,
+        paint,
+        0x540311,
+        e.x + Math.sin(e.angle) * 0.48,
+        0.023,
+        e.z + Math.cos(e.angle) * 0.48,
+        size * 0.67,
+        size,
+        0.92,
+      )
+      stain.rotation.order = 'YXZ'
+      stain.rotation.y = e.angle
+      this.add(stain, 44, (t) => (stain.material.opacity = Math.min(0.96, t * 7)))
+    }
+  }
+
+  particles(x, z, angle, blood) {
+    for (let i = 0; i < (blood ? 20 : 8); i++) {
+      const v = Math.random() * 4 + 1.2,
+        a = angle + (Math.random() - 0.5) * (blood ? 1.49 : 6.28)
+      const r = (blood ? 0.079 : 0.031) * Math.random() + 0.009
+      const o = new T.Object3D()
+      o.position.set(x, 1.33, z)
+      o.scale.set(r, r, 2.1 * r)
+      o.rotation.y = a
+      const dy = Math.random() * 3
+      this.bit(o, blood ? gore : spark, blood ? 6 : 0.2, (s) => {
+        if (o.position.y > 0.031) {
+          o.position.set(
+            x + v * s * Math.sin(a),
+            Math.max(0.029, 1.33 + dy * s - 11 * s * s),
+            z + v * s * Math.cos(a),
+          )
+          if (o.position.y < 0.031) o.scale.y = 0.012
+          else o.rotation.x = s * 7
+        }
+      })
+    }
+  }
+
+  update(dt) {
+    this.shake *= Math.exp(-dt * 29)
+    this.light.intensity *= Math.exp(-dt * 34)
+    this.ground.uniforms.flash.value.z *= Math.exp(-dt * 28)
+    this.bits = this.bits.filter((b) => (b.age += dt) < b.life)
+    this.debris.count = this.bits.length
+    this.bits.forEach(({ o, material, age, animate }, i) => {
+      animate(age)
+      o.updateMatrix()
+      this.debris.setMatrixAt(i, o.matrix)
+      this.debris.setColorAt(i, material.color)
+    })
+    if (this.bits.length) {
+      this.debris.instanceMatrix.needsUpdate = true
+      this.debris.instanceColor.needsUpdate = true
+    }
+    this.active = this.active.filter((item) => {
+      item.left -= dt
+      if (item.left <= 0) {
+        item.o.removeFromParent()
+        if (item.o.material.transparent) item.o.material.dispose()
+        return false
+      }
+      item.animate(item.left / item.life, item.life - item.left)
+      return true
+    })
+  }
+}
+
+// Game sound effects use filtered noise, including the outdoor rain bed.
+export class Sound {
+  start() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume()
+      return
+    }
+    if (!window.AudioContext) return
+    const c = (this.ctx = new AudioContext())
+    this.master = c.createGain()
+    this.master.connect(c.destination)
+    const buf = (this.buffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate))
+    const values = buf.getChannelData(0)
+    for (let i = 0; i < values.length; i++) values[i] = Math.random() * 2 - 1
+    const src = c.createBufferSource()
+    src.buffer = buf
+    src.loop = true
+    this.rain = c.createGain()
+    this.rain.gain.value = 0
+    const filter = c.createBiquadFilter()
+    filter.frequency.value = 1800
+    src.connect(filter).connect(this.rain).connect(this.master)
+    src.start()
+  }
+  noise(freq, level, duration, delay = 0) {
+    const c = this.ctx
+    if (!c) return
+    const t = c.currentTime + delay
+    const src = c.createBufferSource(),
+      filter = c.createBiquadFilter(),
+      vol = c.createGain()
+    src.buffer = this.buffer
+    filter.frequency.value = freq
+    filter.frequency.exponentialRampToValueAtTime(65, t + duration)
+    vol.gain.setValueAtTime(level, t)
+    vol.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+    src.connect(filter).connect(vol).connect(this.master)
+    src.start(t, Math.random())
+    src.stop(t + duration)
+  }
+  play({ type, weapon }) {
+    if (type === 'shot') {
+      if (weapons[weapon].melee) return this.noise(950, 0.31, 0.4)
+      this.noise(4800, 0.56, 0.19)
+      this.noise(340, 1.9, weapon === 'Shotgun' ? 0.72 : 0.49)
+      this.noise(1500, 0.13, 0.45, 0.076)
+      if (weapon === 'Shotgun') this.noise(4100, 0.27, 0.135, 0.37)
+    }
+    if (type === 'door' || type === 'hurt') this.noise(375, 0.85, 0.64)
+    if (type === 'equip') {
+      this.noise(3200, 0.27, 0.122)
+      this.noise(4700, 0.25, 0.153, 0.25)
+    }
+    if (type === 'blood') this.noise(980, 0.2, 0.31)
+  }
+  update(muted, outdoor) {
+    if (!this.ctx) return
+    this.master.gain.setTargetAtTime(muted ? 0 : 0.68, this.ctx.currentTime, 0.04)
+    this.rain.gain.setTargetAtTime(outdoor ? 0.068 : 0.009, this.ctx.currentTime, 0.2)
+  }
+}
