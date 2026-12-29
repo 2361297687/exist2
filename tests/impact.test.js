@@ -43,7 +43,7 @@ test('all guns impart progressively less knockback as muzzle distance increases'
       const h = shoot(name, range)
       assert.ok(Math.abs(h.range - range) < 1e-8, name)
       assert.equal(a.hp, 1 - w.damage)
-      assert.ok(h.travel > 0 && h.travel < last && h.travel < 1.5, name)
+      assert.ok(h.travel > 0 && h.travel < last && h.travel < 3.4, name)
       if (range === 0) assert.ok(Math.abs(h.travel - inside.travel) < 1e-8)
       last = h.travel
       for (let i = 0; i < 120; i++) g.pursue(a, [p], 1 / 120)
@@ -58,7 +58,7 @@ test('point blank shotgun pellets produce one bounded knockback, while melee ign
   const shotgun = shoot('Shotgun', 0, 100)
   assert.equal(p.kills, 1)
   assert.equal(a.hp, 100 - 3 * weapons.Shotgun.damage)
-  assert.ok(shotgun.travel > 1.3 && shotgun.travel < 1.5)
+  assert.ok(shotgun.travel > 3 && shotgun.travel < 3.4)
   assert.ok(shotgun.travel > shoot('Revolver', 0).travel)
   for (const weapon of ['Bat', 'Fire axe']) {
     const near = shoot(weapon, 0.72)
@@ -258,6 +258,77 @@ test('a culled enemy gets a fresh skeleton when it enters the draw range', () =>
 function momentum(rag) {
   return rag.nodes.reduce((sum, n) => sum.addScaledVector(n.v, 1 / n.inv), new Vector3())
 }
+
+// Start the measurement on the killing round, with no prior stagger,
+// walking velocity or follow-ups to inflate the distance.
+function lethalTravel(weapon, distance, slope = 0) {
+  const range = weapons[weapon].muzzle + distance
+  const { g, a, p, advance } = setupTarget(range, weapon)
+  p.angle = Math.PI
+  a.hp = 1
+  g.damage(a, weapons[weapon].damage, p, p.angle, 0, range, {
+    part: slope ? 'leg' : 'chest',
+    point: slope ? a.rig.shin1 : a.rig.sternum,
+    side: slope ? 1 : 0,
+    slope,
+  })
+  const rag = a.ragdoll
+  const offset = () => rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
+  let clearance = 0,
+    last = 0,
+    touchdown
+  for (let i = 0; i < 200 && !rag.settled; i++) {
+    advance(1 / 120)
+    const travel = offset()
+    assert.ok(travel >= last - 1e-7, 'the centre of mass reversed')
+    last = travel
+    if (!rag.landed) clearance = Math.max(clearance, Math.min(...rag.nodes.map((n) => n.p.y - n.radius)))
+    else touchdown ??= travel
+  }
+  assert.ok(rag.settled && rag.landed && !rag.sliding)
+  assert.ok(Math.abs(momentum(rag).z / rag.mass) < 0.02)
+  const marks = g.events.filter((e) => e.type === 'skid')
+  assert.equal(marks.length, 1)
+  assert.equal(marks[0].waist.z, a.z)
+  return { travel: last, slide: last - touchdown, hips: 6 - a.z, clearance }
+}
+
+test('an isolated fatal bullet carries the whole body past touchdown with range-dependent travel', () => {
+  const [near, mid, far] = [0, 4, 10].map((distance) => lethalTravel('SMG', distance))
+  assert.ok(near.hips > 0.8 && near.slide > 0.2)
+  assert.ok(near.travel > mid.travel + 0.3 && mid.travel > far.travel + 0.2)
+  assert.ok(near.slide > mid.slide && mid.slide > far.slide)
+  assert.ok(far.travel > 0.2 && far.hips > 0.05)
+})
+
+test('a hard upper-body hit can lift both feet while a downward leg hit keeps the slide low', () => {
+  const high = lethalTravel('Shotgun', 0)
+  const low = lethalTravel('Shotgun', 0, -1)
+  const far = lethalTravel('Shotgun', 10)
+  assert.ok(high.clearance > 0.15 && low.clearance < 0.12 && far.clearance < 0.12)
+  assert.ok(high.travel > low.travel && low.travel > far.travel)
+  assert.ok(high.slide > 1 && low.slide > 0.55)
+})
+
+test('a body driven into a wall keeps sliding along it and stops without penetrating', () => {
+  const { g, a, p, advance } = setupTarget(1.3, 'Shotgun')
+  g.blocks = [[20.5, -8, 21, 22]]
+  p.angle = Math.PI * 0.75
+  g.damage(a, 140, p, p.angle, 0, 1.3, { part: 'chest', point: a.rig.sternum, slope: 0 })
+  const rag = a.ragdoll
+  let first
+  for (let i = 0; i < 200 && !rag.settled; i++) {
+    advance(1 / 120)
+    for (const n of rag.nodes) {
+      const gap = 20.5 - n.radius - n.p.x
+      assert.ok(gap >= -1e-8)
+      if (gap < 1e-5) first ??= a.z
+    }
+  }
+  assert.ok(rag.settled && first - a.z > 0.65)
+  assert.ok(a.x > 19.5 && a.x < 20.5)
+  assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
+})
 
 function burst(range, rounds) {
   const { g, a, p, advance } = setupTarget(range, 'SMG')

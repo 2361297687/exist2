@@ -480,8 +480,14 @@ export class Game {
       weapon?.muzzle == null
         ? null
         : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle)) * Math.hypot(1, slope)
-    const hit = reaction(a, (weapon?.impulse ?? 0.74) * share, range, angle, offset, (x, z, dir, limit) =>
-      ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
+    const hit = reaction(
+      a,
+      (weapon?.impulse ?? 0.74) * share,
+      range,
+      angle,
+      offset,
+      (x, z, dir, limit) => ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
+      slope,
     )
     hit.part = contact?.part ?? 'chest'
     hit.limb = contact?.side ?? 0
@@ -522,6 +528,7 @@ export class Game {
       angle: a.fall,
       kill: a.hp <= 0,
       travel: a.impact.travel,
+      skid: hit.lethal && range != null && !!a.ragdoll,
       deflect: a.impact.deflect,
     })
   }
@@ -576,8 +583,18 @@ export class Game {
           right = rag.points.hip1
         a.x = (left.x + right.x) * 0.5
         a.z = (left.z + right.z) * 0.5
-        if (!landed && rag.landed && alive.some((p) => distance(a, p) < 10))
-          this.events.push({ type: 'land', strength: a.impact.strength })
+        if (!landed && rag.landed) {
+          if (a.impact.range != null)
+            this.events.push({
+              type: 'skid',
+              x: a.x,
+              z: a.z,
+              angle: a.impact.angle,
+              waist: rag.targets.waist,
+            })
+          if (alive.some((p) => distance(a, p) < 10))
+            this.events.push({ type: 'land', strength: a.impact.strength })
+        }
         return
       }
       const ground = a.impact?.duration * landingTime

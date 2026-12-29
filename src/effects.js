@@ -112,9 +112,26 @@ export class Effects {
       this.add(tracer, 0.05, (t) => (tracer.material.opacity = 0.53 * t))
       if (e.wall) this.particles(e.x + e.dx * (e.reach - 0.12), e.z + e.dz * (e.reach - 0.12), 0, false)
     }
+    if (e.type === 'skid') {
+      // Grow the mark from the actual touchdown to the moving waist.
+      // The live endpoint includes wall contacts and follow-up shots.
+      const mark = decal(g, paint, 0xffffff, e.x, 0.023, e.z, 1.48, 2.1, 0.92)
+      mark.rotation.order = 'YXZ'
+      mark.rotation.y = e.angle
+      this.add(mark, 44, (t, age) => {
+        mark.material.opacity = Math.min(0.96, t * 7)
+        if (age >= 2) return
+        const dx = e.waist.x - e.x,
+          dz = e.waist.z - e.z
+        const length = Math.hypot(dx, dz)
+        mark.position.set(e.x + dx * 0.5, 0.023, e.z + dz * 0.5)
+        if (length > 0.1) mark.rotation.y = Math.atan2(dx, dz)
+        mark.scale.y = 2.1 + length
+      })
+    }
     if (e.type === 'blood') {
       this.particles(e.point.x, e.point.z, e.angle, true, e.point.y)
-      if (e.followup) return
+      if (e.followup || e.skid) return
       const size = e.kill ? 3.23 : 1.49
       // Anchor the stain along the slide, even when a wall turns the landing.
       const slide = e.kill ? 0.72 * e.travel : 0

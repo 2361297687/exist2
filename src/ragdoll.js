@@ -25,6 +25,47 @@ const particles = [
 ]
 export const bodyMass = particles.reduce((total, [, mass]) => total + mass, 0)
 
+const drift = new Vector3()
+const supportTime = 0.48
+const fallRate = (strength) => 1.48 + 0.37 * strength
+
+// Air resistance during the fall, then sliding friction and drag on the road.
+function brake(speed, supported) {
+  const decel = supported ? 2.2 + 0.36 * speed ** 2 : 0.22 * speed
+  return Math.max(0, speed - decel * step)
+}
+
+// Culled enemies have no joints to detect ground contact. Use the same
+// momentum loss and fixed steps with an estimated time to touch down.
+export function slidePath(speed, strength, contactTime) {
+  const dt = step / fallRate(strength)
+  const path = [0]
+  for (let i = 0; i < maxTicks && speed > 0; i++) {
+    path.push(path[i] + speed * step)
+    speed = brake(speed, i * dt >= contactTime || i * step >= supportTime)
+  }
+  return { dt, path, duration: (path.length - 1) * dt }
+}
+
+function meanVelocity(nodes, out) {
+  out.set(0, 0, 0)
+  for (const n of nodes) out.addScaledVector(n.v, 1 / n.inv)
+  return out.divideScalar(bodyMass)
+}
+
+// A planted foot can turn some horizontal speed into lift at the instant
+// support is lost. Limit the rise for downward shots and never re-launch.
+function pushOff(nodes, hit, drift) {
+  const speed = Math.hypot(drift.x, drift.z)
+  const lift = clamp((speed - 2.3) * 1.05, 0, 1.65) * clamp(1 - 2 * Math.abs(hit.slope), 0, 1)
+  if (!lift) return
+  const loss = 1 - Math.sqrt(1 - (lift / speed) ** 2)
+  const rise = Math.hypot(drift.y, lift) - Math.abs(drift.y)
+  const change = tmp.copy(drift).multiplyScalar(-loss).setY(rise)
+  for (const n of nodes) n.v.add(change)
+  drift.add(change)
+}
+
 // Limits rotate with the chest, including when the body rolls onto its side.
 // Distribute corrections by inverse mass to preserve the centre of mass.
 function limitSpan(a, b, dir, low, high, k) {
@@ -57,7 +98,7 @@ export class Ragdoll {
     this.hit = hit
     // Keep the solver's 120 Hz step and impulse budget. Spend less game
     // time per step on hard hits, without speeding up the rest of the game.
-    this.rate = 1.48 + 0.37 * hit.strength
+    this.rate = fallRate(hit.strength)
     this.ticks = 0
     this.elapsed = 0
     this.landed = false
@@ -263,6 +304,7 @@ export class Ragdoll {
       if (
         this.ticks >= 192 &&
         this.landed &&
+        !this.sliding &&
         this.nodes.every((n) => n.p.distanceToSquared(n.prev) < 0.006 ** 2)
       ) {
         this.settled = true
@@ -277,6 +319,15 @@ export class Ragdoll {
     const { nodes, links, points, hit } = this
     const t = this.ticks * step
     const drag = this.landed && t > 0.69 ? 0.952 : 0.993
+    meanVelocity(nodes, drift)
+    if (
+      this.ticks === 0 &&
+      hit.range != null &&
+      hit.part !== 'leg' &&
+      this.limbs.some(({ ankle }) => ankle.p.y <= ankle.radius + 0.015)
+    )
+      pushOff(nodes, hit, drift)
+    drift.y = 0
     let budget = 0
     for (const n of nodes) {
       n.prev.copy(n.p)
@@ -364,14 +415,18 @@ export class Ragdoll {
           else if (prev.x >= r || d === r - p.x) p.x = r
           else if (prev.z <= b || d === p.z - b) p.z = b
           else p.z = f
+          if ((p.x === l && drift.x > 0) || (p.x === r && drift.x < 0)) drift.x = 0
+          if ((p.z === b && drift.z > 0) || (p.z === f && drift.z < 0)) drift.z = 0
         }
       }
     }
+    let touching = false
     let energy = 0
     for (const { p, prev, v, radius, inv } of nodes) {
       const vy = v.y
       v.subVectors(p, prev).multiplyScalar(drag / step)
       if (p.y <= radius + 0.001) {
+        touching = true
         if (radius > 0.12 && !this.landed) {
           this.landed = true
           this.contactTick = this.ticks
@@ -385,12 +440,24 @@ export class Ragdoll {
       v.clampLength(0, 11)
       energy += v.lengthSq() / inv
     }
-    // Friction and joint stops are passive. A collision correction may
-    // change direction but cannot add energy and launch a grounded limb.
-    if (energy > budget) {
-      const scale = Math.sqrt(budget / energy)
-      for (const n of nodes) n.v.multiplyScalar(scale)
-    }
+    // Contact damping settles each limb, but should brake the whole body
+    // only once. Preserve the ray's horizontal momentum until the torso
+    // lands or the knees and hands start supporting its weight.
+    if (hit.range != null) {
+      const speed = drift.length()
+      const supported = this.landed || (touching && t >= supportTime)
+      if (speed) drift.multiplyScalar(brake(speed, supported) / speed)
+      this.sliding = drift.lengthSq() > 0.0004
+      meanVelocity(nodes, tmp).y = 0
+      // Replace the solver's average, without adding a second impulse.
+      // Reserve its kinetic energy before limiting the remaining motion.
+      energy = Math.max(0, energy - this.mass * tmp.lengthSq())
+      budget = Math.max(0, budget - this.mass * drift.lengthSq())
+      for (const n of nodes) n.v.sub(tmp)
+    } else drift.set(0, 0, 0)
+    const scale = energy > budget ? Math.sqrt(budget / energy) : 1
+    for (const n of nodes) n.v.multiplyScalar(scale).add(drift)
+
     // Dissipate motion relative to the parent bone, not overall recoil.
     const resistance = this.landed ? 0.254 : 0.079
     for (const { hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {

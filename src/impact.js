@@ -1,4 +1,4 @@
-import { bodyMass } from './ragdoll.js'
+import { bodyMass, slidePath } from './ragdoll.js'
 
 const sat = (x) => Math.max(0, Math.min(1, x))
 const smooth = (x) => {
@@ -48,7 +48,7 @@ function landingOffset(a, angle, travel, spin, clearance) {
   }
   return 0
 }
-export function reaction(a, impulse, range, angle, offset, clearance) {
+export function reaction(a, impulse, range, angle, offset, clearance, slope = 0) {
   // Attenuate the impulse over the muzzle-to-hit range in metres. Damage
   // stays independent of this curve, including for multi-pellet shots.
   const power = range == null ? impulse : 1.64 * impulse * Math.exp(-range / falloffLength)
@@ -58,7 +58,13 @@ export function reaction(a, impulse, range, angle, offset, clearance) {
     front = Math.cos(angle - a.pose.hips)
   const spin = Math.max(-0.58, Math.min(0.58, offset * 1.28 + side * 0.13))
   const lethal = a.hp <= 0
-  const distance = lethal ? 0.07 + 0.72 * power : 0
+  const duration = lethal ? 0.52 - 0.24 * strength : 0.245
+  const momentum = impulseScale * power
+  const glide =
+    lethal && !a.rig && range != null
+      ? slidePath(momentum / (bodyMass * Math.hypot(1, slope)), strength, duration * landingTime)
+      : null
+  const distance = glide ? glide.path.at(-1) : lethal ? 0.07 + 0.72 * power : 0
   const room = lethal ? clearance(a.x, a.z, angle, distance + 0.06) : 0
   const travel = Math.max(0, Math.min(distance, room - 0.06))
   const deflect = lethal ? landingOffset(a, angle, travel, spin, clearance) : 0
@@ -70,14 +76,13 @@ export function reaction(a, impulse, range, angle, offset, clearance) {
     side,
     front,
     power,
-    momentum: impulseScale * power,
+    momentum,
+    glide,
     spin,
     travel,
     time: 0,
     lethal,
-    // Off-screen enemies without a captured rig use the same fast onset
-    // and an estimated ground contact between 0.22 and 0.40 seconds.
-    duration: lethal ? 0.52 - 0.24 * strength : 0.245,
+    duration,
     x: a.x,
     z: a.z,
   }
@@ -159,9 +164,19 @@ function displacement(t, hit) {
     (1 - burst) * smooth((t - 0.26) / 0.72)
   )
 }
+function travelAt(hit, time) {
+  if (!hit.glide) return displacement(time / hit.duration, hit) * hit.travel
+  const { dt, path } = hit.glide
+  const t = Math.min(time / dt, path.length - 1)
+  const i = Math.floor(t)
+  return Math.min(hit.travel, path[i] + (t - i) * (path[Math.ceil(t)] - path[i]))
+}
+
 export function displace(a, dt, move) {
   const hit = a.impact
-  if (!hit || hit.time >= hit.duration) return
+  if (!hit) return
+  const duration = Math.max(hit.duration, hit.glide?.duration ?? 0)
+  if (hit.time >= duration) return
   if (!hit.lethal) {
     // The feet regain balance over the stagger. Integrate the linearly
     // decreasing velocity exactly, including a partial last step.
@@ -179,8 +194,8 @@ export function displace(a, dt, move) {
     hit.pushZ = Math.abs(a.z - z - dz) < 1e-7 ? hit.pushZ * remaining : 0
     return
   }
-  const prev = displacement(hit.time / hit.duration, hit)
-  hit.time = Math.min(hit.duration, hit.time + dt)
-  const delta = (displacement(hit.time / hit.duration, hit) - prev) * hit.travel
+  const prev = travelAt(hit, hit.time)
+  hit.time = Math.min(duration, hit.time + dt)
+  const delta = travelAt(hit, hit.time) - prev
   move(delta * Math.sin(hit.angle), delta * Math.cos(hit.angle))
 }

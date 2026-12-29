@@ -147,13 +147,14 @@ test('knockback follows the shot in all four directions at different time steps'
   const { game, a, p } = duel()
   for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
     for (const rate of [30, 90, 144]) {
-      Object.assign(a, { x: 19, z: 7, hp: 100, dead: 0 })
+      // Leave room for both the slide and a full body length away from the pistol rack.
+      Object.assign(a, { x: 19, z: 10, hp: 100, dead: 0 })
       game.damage(a, 140, p, angle)
       const hit = a.impact
       assert.equal(hit.deflect, 0)
       for (let i = 0; i < rate; i++) game.pursue(a, [p], 1 / rate)
       assert.ok(Math.abs(a.x - 19 - Math.sin(angle) * hit.travel) < 1e-9)
-      assert.ok(Math.abs(a.z - 7 - Math.cos(angle) * hit.travel) < 1e-9)
+      assert.ok(Math.abs(a.z - 10 - Math.cos(angle) * hit.travel) < 1e-9)
     }
   }
 })
