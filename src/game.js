@@ -306,10 +306,11 @@ export class Game {
       this.events.push({ type: 'door' })
       if (!this.started) {
         this.started = true
-        for (const [index, style] of behaviours.entries()) {
-          if (this.biteOnly && style.attack !== 'bite') continue
-          const [x, z, variant] = entrance[style.name]
-          this.spawn(x, z, true, index, variant, angleTo({ x, z }, door))
+        const positions = this.biteOnly
+          ? [entrance.shambler, entrance.limper, entrance.stalker, entrance.runner]
+          : behaviours.map((style) => entrance[style.name])
+        for (const [index, [x, z, variant]] of positions.entries()) {
+          this.spawn(x, z, true, this.biteOnly ? 0 : index, variant, angleTo({ x, z }, door))
         }
         if (this.biteOnly) return
         for (const [x, z] of [

@@ -168,19 +168,24 @@ test('King Street has cover at the kiosk and car and a clear route past the tram
   for (let z = 16; z <= 27; z += 0.1) assert.ok(!g.solid(gap, z), 'passage blocked at ' + z)
 })
 
-test('only the original biter appears at the exit, with no street spawns or reinforcements', () => {
+test('four biters appear once at the exit, with no street spawns or reinforcements', () => {
   const g = session()
   const p = start(g)
-  const [biter] = g.enemies
-  assert.equal(g.enemies.length, 1)
-  assert.equal(biter.style.attack, 'bite')
+  const [biter, ...others] = g.enemies
+  assert.equal(g.enemies.length, 4)
+  for (const a of g.enemies) {
+    assert.equal(a.style.attack, 'bite')
+    assert.ok(a.x > 14 && distance(a, door) < 5 && !g.solid(a.x, a.z))
+    assert.ok(g.enemies.every((b) => a === b || distance(a, b) > 1))
+  }
   assert.equal(biter.variant, 0)
   assert.ok(biter.x > 14 && distance(biter, door) < 2)
   g.use(p)
   g.use(p)
   assert.ok(g.open)
-  assert.equal(g.enemies.length, 1)
-  assert.equal(g.enemies[0], biter)
+  assert.deepEqual(g.enemies, [biter, ...others])
+  // Isolate the original biter to check its attack sequence.
+  for (const a of others) g.damage(a, 150, p)
   tick(g, 5.5)
   assert.deepEqual(
     g.events.filter((e) => e.type === 'hurt').map((e) => e.kind),
@@ -189,7 +194,7 @@ test('only the original biter appears at the exit, with no street spawns or rein
   g.damage(biter, 150, p)
   Object.assign(p, { x: 18, z: 4.25 })
   tick(g, 35)
-  assert.equal(g.spawnCount, 1)
+  assert.equal(g.spawnCount, 4)
   assert.equal(g.enemies.length, 0)
 })
 
@@ -219,6 +224,8 @@ test('the full game still places all six behaviours outside the door exactly onc
 test('use is ignored during a grip even beside an open door', () => {
   const g = session()
   const p = start(g)
+  // Keep other attackers from consuming the invulnerability window between bites.
+  g.enemies = [g.enemies[0]]
   for (let f = 0; f < 540 && !p.grabbedBy; f++) g.tick(1 / 90)
   const attacker = p.grabbedBy
   assert.ok(attacker)
