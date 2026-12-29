@@ -219,8 +219,9 @@ function field(player, blocked) {
 }
 
 export class Game {
-  constructor(random = Math.random) {
+  constructor(random = Math.random, { biteOnly = true } = {}) {
     this.random = random
+    this.biteOnly = biteOnly
     this.players = [person(8.76, 2.56)]
     this.enemies = []
     this.events = []
@@ -305,9 +306,11 @@ export class Game {
       if (!this.started) {
         this.started = true
         for (const [index, style] of behaviours.entries()) {
+          if (this.biteOnly && style.attack !== 'bite') continue
           const [x, z, variant] = entrance[style.name]
           this.spawn(x, z, true, index, variant, angleTo({ x, z }, door))
         }
+        if (this.biteOnly) return
         for (const [x, z] of [
           [20.7, 8.7],
           [24.8, 15.5],
@@ -654,6 +657,7 @@ export class Game {
     for (const a of this.enemies) if (alive.length) this.pursue(a, alive, dt)
     if (this.players.every((p) => p.hp <= 0)) this.end = 'fallen'
     this.enemies = this.enemies.filter((a) => a.dead < 30)
+    if (this.biteOnly) return
     this.nextWave -= dt
     if (this.nextWave <= 0 && alive.length) {
       this.nextWave = Math.max(3.5, 7 - this.elapsed * 0.009)

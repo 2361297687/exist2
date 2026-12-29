@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { Game, door, racks, stop, weapons, distance, tram, kiosk, cars } from '../src/game.js'
 import { behaviours } from '../src/infected.js'
 
-function session() {
+function session(options) {
   let seed = 310
-  return new Game(() => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+  return new Game(() => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296, options)
 }
 
 function tick(g, seconds, input) {
@@ -128,7 +128,7 @@ test('two players, revival and timeout', () => {
 })
 
 test('traverse the complete route with live pursuers, then board the streetcar', () => {
-  const g = session(),
+  const g = session({ biteOnly: false }),
     p = arm(g)
   function go(x, z) {
     for (let i = 0; i < 1200 && distance(p, { x, z }) > 0.095 && !g.end; i++) {
@@ -168,8 +168,30 @@ test('King Street has cover at the kiosk and car and a clear route past the tram
   for (let z = 16; z <= 27; z += 0.1) assert.ok(!g.solid(gap, z), 'passage blocked at ' + z)
 })
 
-test('the first opening brings one of each behaviour to clear spots outside the door exactly once', () => {
+test('only the original biter appears at the exit, with no street spawns or reinforcements', () => {
   const g = session()
+  const p = start(g)
+  const [biter] = g.enemies
+  assert.equal(g.enemies.length, 1)
+  assert.equal(biter.style.attack, 'bite')
+  assert.equal(biter.variant, 0)
+  assert.ok(biter.x > 14 && distance(biter, door) < 2)
+  g.use(p)
+  g.use(p)
+  assert.ok(g.open)
+  assert.equal(g.enemies.length, 1)
+  assert.equal(g.enemies[0], biter)
+  tick(g, 4)
+  assert.ok(g.events.some((e) => e.type === 'hurt' && e.kind === 'bite'))
+  g.damage(biter, 150, p)
+  Object.assign(p, { x: 18, z: 4.25 })
+  tick(g, 35)
+  assert.equal(g.spawnCount, 1)
+  assert.equal(g.enemies.length, 0)
+})
+
+test('the full game still places all six behaviours outside the door exactly once', () => {
+  const g = session({ biteOnly: false })
   const p = start(g)
   const group = g.enemies.filter((a) => distance(a, door) < 5)
   assert.equal(group.length, 6)
