@@ -483,8 +483,8 @@ export class Game {
       if (victim) {
         const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
         const previous = hits.get(victim)
-        // Use the most central hit for the pose. A shotgun shell shares
-        // one impulse budget between its pellets, even on a lethal shot.
+        // Select the most central strike for the pose and aggregate the
+        // pellet count so each victim gets one reaction per shell.
         if (!previous || Math.abs(angle - p.angle) < Math.abs(previous.angle - p.angle))
           hits.set(victim, { angle, offset, reach, contact, count: (previous?.count ?? 0) + 1 })
         else previous.count++

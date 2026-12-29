@@ -59,19 +59,22 @@ function landingOffset(a, angle, travel, spin, clearance) {
   }
   return 0
 }
-// Only the round that removes support gets a minimum recoil. Scale by
-// pellet share afterwards so a glancing pellet never gets a full blast.
-function shotPower(impulse, range, killingBlow) {
+function shotPower(impulse, range, killingBlow, share) {
   if (range == null) return impulse
+  if (share <= 0) return 0
   const muzzle = 1.64 * impulse
-  if (!killingBlow) return muzzle * Math.exp(-range / falloffLength)
+  if (!killingBlow) return share * muzzle * Math.exp(-range / falloffLength)
+  // A lethal hit removes support once per victim, even if only one pellet
+  // connects. Keep this minimum separate from the pellet-dependent kick.
+  // A partial pattern stays below a full shell at the same distance.
   const floor = 0.335 + 0.07 * impulse
-  return floor + (Math.max(0.86, muzzle) - floor) * Math.exp(-range / 7.2)
+  const extra = (Math.max(0.86, muzzle) - floor) * Math.exp(-range / 7.2)
+  return floor + extra * Math.sqrt(share)
 }
 
 export function reaction(a, impulse, range, angle, offset, clearance, slope = 0, share = 1) {
   const lethal = a.hp <= 0
-  const power = share * shotPower(impulse, range, lethal && !a.ragdoll)
+  const power = shotPower(impulse, range, lethal && !a.ragdoll, share)
   const strength = smooth((power - 0.29) / 1.38)
   // Measure the impact in the victim’s original facing before any movement.
   const side = Math.sin(angle - a.pose.hips),

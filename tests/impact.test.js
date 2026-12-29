@@ -589,3 +589,57 @@ test('the running stride carries sideways through a distant head hit without can
   assert.ok(rag.targets.waist.x > a.rig.waist.x + 0.03)
   assert.ok(rag.targets.skull.z < a.rig.skull.z - 0.15)
 })
+
+function shotgunPattern(distance, hits) {
+  const { g, a, p, advance } = setupTarget(distance, 'Shotgun')
+  const w = weapons.Shotgun
+  p.angle = Math.PI
+  // Use the actual pellet rays and grouping. Centre the requested pellets
+  // on the chest and put the rest at the edge of the spread.
+  function fire(count) {
+    let samples = 0
+    g.random = () => (samples++ < count * 2 ? 0.5 : 0.999)
+    g.shoot(p, w, { slope: 0 })
+  }
+  if (hits === 1) {
+    fire(1)
+    assert.equal(a.hp, 61)
+    advance(0.6)
+    fire(1)
+    assert.equal(a.hp, 22)
+    advance(0.6)
+  }
+  const start = a.z
+  fire(hits)
+  assert.equal(p.kills, 1)
+  assert.equal(a.hp, -17)
+  assert.equal(g.events.filter((e) => e.kill).length, 1)
+  const rag = a.ragdoll
+  const travel = () =>
+    rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
+  advance(0.1)
+  assert.ok(travel() > 0.09)
+  let last = travel()
+  while (!rag.landed && a.dead < 0.5) {
+    advance(1 / 120)
+    assert.ok(travel() > last)
+    last = travel()
+  }
+  assert.ok(rag.contactTime < 0.42)
+  advance(1.6)
+  assert.ok(rag.settled && travel() > last + 0.045)
+  assert.ok(start - a.z > 0.12)
+  return travel()
+}
+
+test('one lethal pellet carries an approaching body through touchdown at long range', () => {
+  const near = shotgunPattern(8, 1)
+  const far = shotgunPattern(18, 1)
+  assert.ok(near > far && far > 0.4)
+})
+
+test('a partial lethal pattern pushes less than a full shell, even when damage is capped', () => {
+  const partial = shotgunPattern(12, 3)
+  const full = shotgunPattern(12, 9)
+  assert.ok(partial > 0.55 && full > partial)
+})

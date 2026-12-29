@@ -8,7 +8,8 @@ const audio = new Sound()
 const keys = new Set(),
   pressed = new Set()
 const pointer = { x: innerWidth * 0.61, y: innerHeight * 0.46, active: false, down: false }
-let game = new Game(Math.random, { rangeTest: new URLSearchParams(location.search).has('range') }),
+const rangeWeapon = new URLSearchParams(location.search).get('range')
+let game = new Game(Math.random, { rangeTest: rangeWeapon !== null, rangeWeapon }),
   view,
   paused = false,
   muted = false,
