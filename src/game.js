@@ -238,7 +238,7 @@ export class Game {
     this.setDoor(rangeTest)
     if (rangeTest) {
       const p = this.players[0]
-      const weapon = weapons[rangeWeapon]?.muzzle ? rangeWeapon : 'Revolver'
+      const weapon = Object.hasOwn(weapons, rangeWeapon) ? rangeWeapon : 'Revolver'
       Object.assign(p, {
         x: door.x + 1,
         z: door.z,
@@ -568,7 +568,7 @@ export class Game {
       angle: a.fall,
       kill: a.hp <= 0,
       travel: a.impact.travel,
-      skid: hit.lethal && range != null && !!a.ragdoll,
+      skid: hit.lethal && !!a.ragdoll,
       deflect: a.impact.deflect,
     })
   }
@@ -624,14 +624,13 @@ export class Game {
         a.x = (left.x + right.x) * 0.5
         a.z = (left.z + right.z) * 0.5
         if (!landed && rag.landed) {
-          if (a.impact.range != null)
-            this.events.push({
-              type: 'skid',
-              x: a.x,
-              z: a.z,
-              angle: a.impact.angle,
-              waist: rag.targets.waist,
-            })
+          this.events.push({
+            type: 'skid',
+            x: a.x,
+            z: a.z,
+            angle: a.impact.angle,
+            waist: rag.targets.waist,
+          })
           if (alive.some((p) => distance(a, p) < 10))
             this.events.push({ type: 'land', strength: a.impact.strength })
         }

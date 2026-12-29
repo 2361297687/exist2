@@ -265,3 +265,12 @@ test('the range holds four biters on separate clear firing lines until chase sta
   for (const [i, a] of moving.enemies.entries())
     assert.ok(distance(moving.players[0], a) < distances[i] - 0.1)
 })
+
+test('the firing range accepts every weapon and rejects unknown names', () => {
+  for (const name of [...Object.keys(weapons), 'unknown', 'constructor']) {
+    const expected = Object.hasOwn(weapons, name) ? name : 'Revolver'
+    const g = session({ rangeTest: true, rangeWeapon: name })
+    assert.equal(g.players[0].weapon, expected)
+    assert.equal(g.players[0].ammo, weapons[expected].capacity)
+  }
+})

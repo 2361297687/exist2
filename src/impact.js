@@ -24,7 +24,7 @@ export function transfer(a, hit) {
   // the foot solver already follows the shove, so don't count gait twice.
   hit.vx = staggered ? old.pushX : 0.16 * a.pose.vx
   hit.vz = staggered ? old.pushZ : 0.16 * a.pose.vz
-  if (hit.lethal && hit.range != null && !staggered) {
+  if (hit.lethal && !staggered) {
     // Preserve sideways travel. A runner's last step can absorb some of
     // the kick, but should never erase the hit on a distant target.
     const dx = Math.sin(hit.angle),
@@ -83,7 +83,7 @@ export function reaction(a, impulse, range, angle, offset, clearance, slope = 0,
   const duration = lethal ? 0.52 - 0.24 * strength : 0.245
   const momentum = impulseScale * power
   const glide =
-    lethal && !a.rig && range != null
+    lethal && !a.rig
       ? slidePath(momentum / (bodyMass * Math.hypot(1, slope)), strength, duration * landingTime)
       : null
   const distance = glide ? glide.path.at(-1) : lethal ? 0.07 + 0.72 * power : 0

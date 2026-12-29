@@ -99,7 +99,12 @@ export class Ragdoll {
     // Keep the solver's 120 Hz step and impulse budget. Spend less game
     // time per step on hard hits, without speeding up the rest of the game.
     this.rate = fallRate(hit.strength)
-    this.distanceBlend = clamp(((hit.range ?? 0) - 3) / 8, 0, 1)
+    // A weak hit or short melee swing can leave a bent knee or raised
+    // elbow braced. Release the support earlier without increasing power.
+    this.yieldFactor =
+      hit.range == null
+        ? 1
+        : Math.max(clamp((hit.range - 3) / 8, 0, 1), clamp((0.86 - hit.power) / 0.24, 0, 1))
     this.ticks = 0
     this.elapsed = 0
     this.landed = false
@@ -185,7 +190,7 @@ export class Ragdoll {
     }
     this.updateTargets()
     const crouch = clamp((0.9 - this.targets.waist.y) / 0.2, 0, 1)
-    this.supportLimit = 0.3 - this.distanceBlend * (0.03 + 0.15 * crouch)
+    this.supportLimit = 0.3 - this.yieldFactor * (0.03 + 0.15 * crouch)
     this.strike(hit)
   }
 
@@ -219,12 +224,12 @@ export class Ragdoll {
     // moment reverses: the leg is swept away under the falling torso.
     // Loss of support determines the initial rotation separately from
     // the bullet's linear impulse. Later rounds add only their own spin.
-    const initial = h === this.hit && h.range != null
+    const initial = h === this.hit
     const speed = Math.max(initial ? 2.2 : 0, (3.86 * h.power) / (0.48 + h.power))
     const pitch = up.clone().cross(d)
     const moment = clamp(torque.dot(pitch) * 1.64, -1.46, 1.46)
     let turn = moment * speed
-    if (h === this.hit) {
+    if (initial) {
       if (h.part === 'abdomen') turn = -0.52 * speed
       if (h.part === 'leg') turn = Math.min(turn, -0.87 * speed)
       if (h.part === 'arm') turn = Math.max(turn, 0.18 * speed)
@@ -232,9 +237,9 @@ export class Ragdoll {
         // A hunched attacker can otherwise stop upright on bent knees.
         // Bias pitch against the lean, capped by the available impulse.
         const lean = Math.max(0, tmp.subVectors(this.targets.waist, this.targets.collar).dot(d))
-        const tip = (h.part === 'head' ? 1.1 : 0.88) * speed + 6 * lean + this.distanceBlend * 0.4
-        turn = Math.min(4.3, (1.8 + 0.2 * this.distanceBlend) * speed, Math.max(turn, tip))
-        if (this.distanceBlend && lean > 0.08) this.tipping = d
+        const tip = (h.part === 'head' ? 1.1 : 0.88) * speed + 6 * lean + this.yieldFactor * 0.4
+        turn = Math.min(4.3, (1.8 + 0.2 * this.yieldFactor) * speed, Math.max(turn, tip))
+        if (this.yieldFactor && lean > 0.08) this.tipping = d
       }
     }
     const omega = pitch.multiplyScalar(turn)
@@ -287,7 +292,7 @@ export class Ragdoll {
       v.addScaledVector(impulse, speed * local)
       if (h.part === 'leg' && name.startsWith('hip')) v.y -= 0.32 * speed
       // A small axial push separates the knees from the line of support.
-      if (h === this.hit && name.startsWith('shin'))
+      if (initial && name.startsWith('shin'))
         v.addScaledVector(side, (name === 'shin1' ? 1 : -1) * (0.29 + 0.18 * h.strength))
       // Keep the unstruck half moving through the last stride. Subtracting
       // the mean below makes this a relative motion, not extra translation.
@@ -302,7 +307,7 @@ export class Ragdoll {
       mean.addScaledVector(v, 1 / n.inv)
     }
     // Separate internal motion from translation. The mass-weighted sum
-    // of changes is exactly the projectile impulse, independent of which
+    // of changes is exactly the strike impulse, independent of which
     // limb leads. Add to the CURRENT velocities, including previous hits.
     mean.divideScalar(this.mass)
     const translation = impulse.multiplyScalar(h.momentum / this.mass).sub(mean)
@@ -325,7 +330,7 @@ export class Ragdoll {
       this.ticks++
       if (
         this.ticks >= 192 &&
-        this.landed &&
+        this.dampingTick != null &&
         !this.sliding &&
         this.nodes.every((n) => n.p.distanceToSquared(n.prev) < 0.006 ** 2)
       ) {
@@ -342,8 +347,8 @@ export class Ragdoll {
     const t = this.ticks * step
     // As the knees give way, the shoes and palms can slip instead of
     // locking the upper body over a planted limb.
-    const yieldWeight = this.landed ? 0 : this.distanceBlend * clamp(t / 0.14, 0, 1)
-    const drag = this.landed && t > 0.69 ? 0.952 : 0.993
+    const yieldWeight = this.dampingTick != null ? 0 : this.yieldFactor * clamp(t / 0.14, 0, 1)
+    const drag = this.dampingTick != null && t > 0.69 ? 0.952 : 0.993
     // An attacker leaning deeply forward can rock back to vertical on
     // both knees. Keep the shoulders turning over the buckling hips until
     // gravity takes over. The equal and opposite impulses add no drift.
@@ -353,7 +358,7 @@ export class Ragdoll {
         const tilt = tmp.subVectors(shoulder.p, hip.p).dot(d)
         const rate = tmp.subVectors(shoulder.v, hip.v).dot(d)
         const drive = clamp(1.65 - rate, 0, 24 * step) * clamp((0.33 - tilt) / 0.13, 0, 1)
-        const impulse = (drive * this.distanceBlend) / (hip.inv + shoulder.inv)
+        const impulse = (drive * this.yieldFactor) / (hip.inv + shoulder.inv)
         hip.v.addScaledVector(d, -impulse * hip.inv)
         shoulder.v.addScaledVector(d, impulse * shoulder.inv)
       }
@@ -381,8 +386,8 @@ export class Ragdoll {
     forward.crossVectors(cross, spine).normalize()
     cross.crossVectors(spine, forward)
     // Let a struck arm fold sooner so the elbow cannot prop up the chest.
-    const releaseStart = (hit.part === 'arm' ? 0.38 : 0.58) - this.distanceBlend * 0.2
-    const release = clamp(((this.contactTick ?? this.ticks) * step - releaseStart) * 0.67, 0, 0.27)
+    const releaseStart = (hit.part === 'arm' ? 0.38 : 0.58) - this.yieldFactor * 0.2
+    const release = clamp(((this.dampingTick ?? this.ticks) * step - releaseStart) * 0.67, 0, 0.27)
     const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
     for (let iter = 0; iter < 7; iter++) {
       for (const { a, b, length, stiffness, minimum, maximum } of links) {
@@ -397,6 +402,17 @@ export class Ragdoll {
       // pose can unwind without being wrenched straight at the instant of death.
       const k = 0.33 * Math.min(1, (t + step) / 0.115)
       for (const { s, start, hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {
+        // Under the weight of a side fall, a planted elbow folds out
+        // instead of holding the shoulder up like a rigid post.
+        if (
+          this.dampingTick == null &&
+          hit.part === 'arm' &&
+          hit.limb === s &&
+          elbow.p.y < elbow.radius + 0.02 &&
+          hip.p.y < 0.4
+        ) {
+          limitSpan(shoulder, elbow, up, -0.064, 0.302, 0.21)
+        }
         axis.copy(cross).multiplyScalar(s)
         limitSpan(hip, knee, axis, -0.031, 0.137, k)
         limitSpan(hip, ankle, axis, -0.046, 0.218, k)
@@ -479,37 +495,49 @@ export class Ragdoll {
       v.clampLength(0, 11)
       energy += v.lengthSq() / inv
     }
-    // A prone body can be supported on two forearms and bent knees
-    // without a large particle actually touching the road.
+    // The torso may rest on both forearms or land sideways on one elbow.
+    // Count the load transfer once, even if the shoulder touches later.
     if (
       !this.landed &&
       touching &&
-      (torsoContact || this.limbs.every(({ hip, shoulder }) => hip.p.y < 0.26 && shoulder.p.y < 0.3))
+      (torsoContact ||
+        this.limbs.every(({ hip, shoulder }) => hip.p.y < 0.26 && shoulder.p.y < 0.3) ||
+        this.limbs.some(
+          ({ hip, shoulder, elbow }) =>
+            hip.p.y < 0.31 && shoulder.p.y < 0.35 && elbow.p.y <= elbow.radius + 0.001,
+        ))
     ) {
       this.landed = true
       this.contactTick = this.ticks
       this.contactTime = this.elapsed
     }
+    // Allow the loaded elbow to bend until the shoulder drops. If a
+    // wall prevents that, start damping after the initial roll anyway.
+    if (
+      this.landed &&
+      this.dampingTick == null &&
+      (hit.part !== 'arm' || points['arm' + hit.limb].y < 0.18 || this.elapsed - this.contactTime > 0.55)
+    )
+      this.dampingTick = this.ticks
     // Contact damping settles each limb, but should brake the whole body
     // only once. Preserve the ray's horizontal momentum until the torso
     // lands or the knees and hands start supporting its weight.
-    if (hit.range != null) {
-      const speed = drift.length()
-      const supported = this.landed || (touching && t >= supportTime && points.sternum.y < 0.5)
-      if (speed) drift.multiplyScalar(brake(speed, supported) / speed)
-      this.sliding = drift.lengthSq() > 0.0004
-      meanVelocity(nodes, tmp).y = 0
-      // Replace the solver's average, without adding a second impulse.
-      // Reserve its kinetic energy before limiting the remaining motion.
-      energy = Math.max(0, energy - this.mass * tmp.lengthSq())
-      budget = Math.max(0, budget - this.mass * drift.lengthSq())
-      for (const n of nodes) n.v.sub(tmp)
-    } else drift.set(0, 0, 0)
+    const speed = drift.length()
+    const supported = this.landed || (touching && t >= supportTime && points.sternum.y < 0.5)
+    if (speed) drift.multiplyScalar(brake(speed, supported) / speed)
+    this.sliding = drift.lengthSq() > 0.0004
+    meanVelocity(nodes, tmp).y = 0
+    // Replace the solver's average, without adding a second impulse.
+    // Reserve its kinetic energy before limiting the remaining motion.
+    energy = Math.max(0, energy - this.mass * tmp.lengthSq())
+    budget = Math.max(0, budget - this.mass * drift.lengthSq())
+    for (const n of nodes) n.v.sub(tmp)
     const scale = energy > budget ? Math.sqrt(budget / energy) : 1
     for (const n of nodes) n.v.multiplyScalar(scale).add(drift)
 
     // Dissipate motion relative to the parent bone, not overall recoil.
-    const resistance = this.landed ? 0.254 : 0.079 - this.distanceBlend * 0.042 * clamp(1 - t / 0.28, 0, 1)
+    const resistance =
+      this.dampingTick != null ? 0.254 : 0.079 - this.yieldFactor * 0.042 * clamp(1 - t / 0.28, 0, 1)
     for (const { hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {
       damp(hip, knee, resistance * 0.55)
       damp(knee, ankle, resistance)

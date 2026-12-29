@@ -273,6 +273,11 @@ function lethalTravel(weapon, distance, slope = 0) {
     side: slope ? 1 : 0,
     slope,
   })
+  return measureFall(g, a, advance)
+}
+
+function measureFall(g, a, advance) {
+  const start = a.z
   const rag = a.ragdoll
   const offset = () => rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
   let clearance = 0,
@@ -291,7 +296,7 @@ function lethalTravel(weapon, distance, slope = 0) {
   const marks = g.events.filter((e) => e.type === 'skid')
   assert.equal(marks.length, 1)
   assert.equal(marks[0].waist.z, a.z)
-  return { travel: last, slide: last - touchdown, hips: 6 - a.z, clearance }
+  return { travel: last, slide: last - touchdown, hips: start - a.z, clearance }
 }
 
 test('an isolated fatal bullet carries the whole body past touchdown with range-dependent travel', () => {
@@ -615,8 +620,7 @@ function shotgunPattern(distance, hits) {
   assert.equal(a.hp, -17)
   assert.equal(g.events.filter((e) => e.kill).length, 1)
   const rag = a.ragdoll
-  const travel = () =>
-    rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
+  const travel = () => rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
   advance(0.1)
   assert.ok(travel() > 0.09)
   let last = travel()
@@ -642,4 +646,69 @@ test('a partial lethal pattern pushes less than a full shell, even when damage i
   const partial = shotgunPattern(12, 3)
   const full = shotgunPattern(12, 9)
   assert.ok(partial > 0.55 && full > partial)
+})
+
+test('every firearm moves a distant victim through landing after the actual killing round', () => {
+  for (const [name, w] of Object.entries(weapons)) {
+    if (w.melee) continue
+    const { g, a, p, advance } = setupTarget(22, name)
+    p.angle = Math.PI
+    a.pose.vz = 1
+    const shots = Math.ceil(a.hp / (w.damage * (w.pellets ?? 1)))
+    for (let i = 0; i < shots; i++) {
+      if (i) advance(Math.ceil(w.delay * 120) / 120)
+      g.shoot(p, w, { slope: 0 })
+    }
+    assert.equal(p.kills, 1, name)
+    const fall = measureFall(g, a, advance)
+    assert.ok(fall.travel > 0.35 && fall.slide > 0.04, name)
+    assert.ok(a.ragdoll.contactTime < 0.42, name)
+  }
+})
+
+test('melee strikes carry the weight of a lunging attacker past landing without a launch', () => {
+  const travel = []
+  for (const name of ['Bat', 'Fire axe']) {
+    const { g, a, p, advance } = setupTarget(1.8, name, (actor) => {
+      actor.model.position.y = 0.72
+      actor.body.rotation.x = 0.64
+      for (const limb of actor.limbs) {
+        limb.thigh.rotation.x = -0.84
+        limb.shin.rotation.x = 1.41
+      }
+    })
+    p.angle = Math.PI
+    a.pose.vz = 3.9
+    g.shoot(p, weapons[name])
+    assert.equal(p.kills, 1)
+    const fall = measureFall(g, a, advance)
+    assert.ok(fall.hips > 0.35 && fall.slide > 0.1, name)
+    assert.ok(fall.clearance < 0.1 && a.ragdoll.contactTime < 0.41, name)
+    travel.push(fall.travel)
+  }
+  assert.ok(travel[1] > travel[0])
+})
+
+test('a crouched side fall slides on the loaded arm without locking the shoulder upright', () => {
+  for (const name of ['SMG', 'Pistol', 'Rifle', 'LMG']) {
+    const { g, a, p, advance } = setupTarget(6, name, (actor) => {
+      actor.model.position.y = 0.68
+      actor.body.rotation.x = 0.55
+      for (const limb of actor.limbs) {
+        limb.thigh.rotation.x = -0.9
+        limb.shin.rotation.x = 1.4
+        limb.arm.rotation.set(-1.85, 0.35 * limb.s, 0.25 * limb.s)
+        limb.fore.rotation.x = -0.95
+      }
+    })
+    p.angle = Math.PI
+    a.pose.vz = 1
+    a.hp = 1
+    g.damage(a, weapons[name].damage, p, p.angle, 0, 6, { part: 'arm', side: 1, point: a.rig.fore1 })
+    const fall = measureFall(g, a, advance)
+    const rag = a.ragdoll
+    assert.ok(rag.contactTime < 0.41 && fall.slide > 0.08, name)
+    assert.ok(rag.dampingTick >= rag.contactTick && rag.targets.collar.y < 0.4, name)
+    assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
+  }
 })
