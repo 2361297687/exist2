@@ -57,7 +57,7 @@ export class Effects {
     if (e.type === 'shot' && !weapons[e.weapon].melee) {
       const dx = Math.sin(e.angle),
         dz = Math.cos(e.angle),
-        reach = e.weapon === 'Shotgun' ? 1.26 : e.weapon === 'Pistol' || e.weapon === 'SMG' ? 0.79 : 0.926,
+        reach = weapons[e.weapon].muzzle,
         x = e.x + dx * reach,
         z = e.z + dz * reach
       this.shake = e.weapon === 'Shotgun' ? 0.121 : 0.057
@@ -114,19 +114,22 @@ export class Effects {
     if (e.type === 'blood') {
       this.particles(e.x, e.z, e.angle, true)
       const size = e.kill ? 3.23 : 1.49
+      // Anchor the stain along the slide, even when a wall turns the landing.
+      const slide = e.kill ? 0.72 * e.travel : 0
+      const axis = e.angle + e.deflect
       const stain = decal(
         g,
         paint,
         0xffffff,
-        e.x + Math.sin(e.angle) * 0.48,
+        e.x + Math.sin(e.angle) * slide + Math.sin(axis) * 0.48,
         0.023,
-        e.z + Math.cos(e.angle) * 0.48,
+        e.z + Math.cos(e.angle) * slide + Math.cos(axis) * 0.48,
         size * 0.56,
         size,
         0.92,
       )
       stain.rotation.order = 'YXZ'
-      stain.rotation.y = e.angle
+      stain.rotation.y = axis
       this.add(stain, 44, (t) => (stain.material.opacity = Math.min(0.96, t * 7)))
     }
   }
@@ -269,7 +272,8 @@ export class Sound {
   play({ type, weapon, kind, strength }) {
     if (type === 'roar') return this.roar(strength)
     if (type === 'swipe') return this.noise(kind === 'hammer' ? 388 : 1190, 0.22, 0.14)
-    if (type === 'land') return this.noise(238, 0.54, 0.18)
+    if (type === 'land')
+      return this.noise(268 - 60 * strength, 0.32 + 0.44 * strength, 0.14 + 0.09 * strength)
     if (type === 'shot') {
       if (weapons[weapon].melee) return this.noise(950, 0.31, 0.4)
       this.noise(4800, 0.56, 0.19)

@@ -3,15 +3,67 @@ import { reaction, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const weapons = {
-  SMG: { capacity: 32, delay: 0.085, spread: 0.061, damage: 37, reload: 1.5, auto: true },
-  Shotgun: { capacity: 6, delay: 0.59, spread: 0.17, damage: 39, reload: 1.9, pellets: 9 },
-  Revolver: { capacity: 6, delay: 0.31, spread: 0.009, damage: 140, reload: 1.14 },
-  Bat: { capacity: Infinity, delay: 0.46, spread: 0.86, damage: 115, melee: 2.15 },
-  Pistol: { capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.1 },
-  Rifle: { capacity: 30, delay: 0.115, spread: 0.03, damage: 62, reload: 1.7, auto: true },
-  'Fire axe': { capacity: Infinity, delay: 0.65, spread: 1.04, damage: 210, melee: 2.4 },
-  Carbine: { capacity: 10, delay: 0.32, spread: 0.004, damage: 174, reload: 1.4 },
-  LMG: { capacity: 60, delay: 0.081, spread: 0.064, damage: 51, reload: 3, auto: true },
+  SMG: {
+    muzzle: 0.79,
+    impulse: 0.49,
+    capacity: 32,
+    delay: 0.085,
+    spread: 0.061,
+    damage: 37,
+    reload: 1.5,
+    auto: true,
+  },
+  Shotgun: {
+    muzzle: 1.26,
+    impulse: 1.18,
+    capacity: 6,
+    delay: 0.59,
+    spread: 0.17,
+    damage: 39,
+    reload: 1.9,
+    pellets: 9,
+  },
+  Revolver: {
+    muzzle: 0.926,
+    impulse: 0.93,
+    capacity: 6,
+    delay: 0.31,
+    spread: 0.009,
+    damage: 140,
+    reload: 1.14,
+  },
+  Bat: { impulse: 0.73, capacity: Infinity, delay: 0.46, spread: 0.86, damage: 115, melee: 2.15 },
+  Pistol: { muzzle: 0.79, impulse: 0.52, capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.1 },
+  Rifle: {
+    muzzle: 0.926,
+    impulse: 0.76,
+    capacity: 30,
+    delay: 0.115,
+    spread: 0.03,
+    damage: 62,
+    reload: 1.7,
+    auto: true,
+  },
+  'Fire axe': { impulse: 0.91, capacity: Infinity, delay: 0.65, spread: 1.04, damage: 210, melee: 2.4 },
+  Carbine: {
+    muzzle: 0.926,
+    impulse: 1.04,
+    capacity: 10,
+    delay: 0.32,
+    spread: 0.004,
+    damage: 174,
+    reload: 1.4,
+  },
+  LMG: {
+    muzzle: 0.926,
+    impulse: 0.85,
+    capacity: 60,
+    delay: 0.081,
+    spread: 0.064,
+    damage: 51,
+    reload: 3,
+    auto: true,
+  },
 }
 export const door = { x: 13.65, z: 4.25 }
 export const stop = { x: 66.2, z: -20 }
@@ -335,24 +387,40 @@ export class Game {
       }
       if (!w.melee)
         this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, reach, wall: !victim && reach < 23 })
-      if (victim) this.damage(victim, w.damage, p, angle, (victim.x - p.x) * dz - (victim.z - p.z) * dx)
+      if (victim) {
+        const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
+        this.damage(victim, w.damage, p, angle, offset, reach)
+      }
     }
     for (const a of victims) this.damage(a, w.damage, p)
   }
 
-  damage(a, amount, p, angle = angleTo(p, a), offset = 0) {
+  damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a)) {
     if (a.hp <= 0) return
     a.hp -= amount
     a.hit = 0.205
     a.alert = true
     a.fall = angle
-    a.impact = reaction(a, p, angle, offset, (x, z, dir, limit) =>
+    // The shot starts at the same muzzle as the flash. Project it onto
+    // the individual pellet ray and clamp hits inside the barrel to zero.
+    const weapon = weapons[p.weapon]
+    const range =
+      weapon?.muzzle == null ? null : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle))
+    a.impact = reaction(a, weapon?.impulse ?? 0.74, range, angle, offset, (x, z, dir, limit) =>
       ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
     )
     interrupt(a)
     if (a.hp <= 0) p.kills++
     else a.cool = Math.max(a.cool, 0.31)
-    this.events.push({ type: 'blood', x: a.x, z: a.z, angle: a.fall, kill: a.hp <= 0 })
+    this.events.push({
+      type: 'blood',
+      x: a.x,
+      z: a.z,
+      angle: a.fall,
+      kill: a.hp <= 0,
+      travel: a.impact.travel,
+      deflect: a.impact.deflect,
+    })
   }
 
   player(p, input, dt) {
@@ -397,7 +465,7 @@ export class Game {
       a.dead += dt
       const ground = a.impact?.duration * landingTime
       if (a.dead - dt < ground && a.dead >= ground && alive.some((p) => distance(a, p) < 10))
-        this.events.push({ type: 'land' })
+        this.events.push({ type: 'land', strength: a.impact.strength })
       displace(a, dt, (x, z) => this.move(a, x, z, dt))
       return
     }

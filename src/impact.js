@@ -1,14 +1,3 @@
-const impulses = {
-  Pistol: 0.52,
-  SMG: 0.49,
-  Rifle: 0.76,
-  Revolver: 0.93,
-  Shotgun: 1.18,
-  Carbine: 1.04,
-  LMG: 0.85,
-  Bat: 0.73,
-  'Fire axe': 0.91,
-}
 const sat = (x) => Math.max(0, Math.min(1, x))
 const smooth = (x) => {
   const u = sat(x)
@@ -31,20 +20,30 @@ function landingOffset(a, angle, travel, spin, clearance) {
   }
   return 0
 }
-export function reaction(a, p, angle, offset, clearance) {
-  // Store coordinates at the hit, before applying any knockback. The local
-  // direction stays independent of facing, even for a hit from behind.
-  const power = impulses[p.weapon] ?? 0.74
+export function reaction(a, impulse, range, angle, offset, clearance) {
+  // Attenuate the impulse over the muzzle-to-hit range in metres. Damage
+  // stays independent of this curve, including for multi-pellet shots.
+  const power = range == null ? impulse : impulse * (0.52 + 1.12 * Math.exp(-range / 4.8))
+  const strength = smooth((power - 0.29) / 1.38)
+  // Measure the impact in the victim’s original facing before any movement.
   const side = Math.sin(angle - a.pose.hips),
     front = Math.cos(angle - a.pose.hips)
   const spin = Math.max(-0.58, Math.min(0.58, offset * 1.28 + side * 0.13))
   const lethal = a.hp <= 0
-  const distance = lethal ? 0.28 + 0.55 * power : 0.045 + 0.064 * power
+  const distance = lethal ? 0.07 + 0.72 * power : 0.025 + 0.079 * power
   const room = clearance(a.x, a.z, angle, distance + 0.06)
   const travel = Math.max(0, Math.min(distance, room - 0.06))
   const deflect = lethal ? landingOffset(a, angle, travel, spin, clearance) : 0
   return {
     angle,
+    range,
+    strength,
+    // Freeze the support leg and attack at the instant of the hit. No
+    // animation randomness is sampled while rendering a resting body.
+    phase: a.clock * 2.3 + a.pose.phase * Math.PI * 2 + a.variant * 1.73,
+    load: a.pose.load,
+    drive: a.pose.drive,
+    striking: a.action?.hand ?? 0,
     deflect,
     side,
     front,
@@ -53,7 +52,7 @@ export function reaction(a, p, angle, offset, clearance) {
     travel,
     time: 0,
     lethal,
-    duration: lethal ? 0.99 - 0.19 * power : 0.245,
+    duration: lethal ? 0.994 - 0.165 * power : 0.245,
     x: a.x,
     z: a.z,
   }
@@ -63,9 +62,8 @@ export function reaction(a, p, angle, offset, clearance) {
 // one small rebound. All channels are constant once the body has settled.
 export function impactFrame(hit) {
   const t = sat(hit.time / hit.duration)
-  const recoil =
-    smooth(t / (hit.lethal ? 0.092 : 0.29)) *
-    (1 - smooth((t - (hit.lethal ? 0.105 : 0.31)) / (hit.lethal ? 0.39 : 0.69)))
+  const peak = hit.lethal ? 0.092 / hit.duration : 0.29
+  const recoil = smooth(t / peak) * (1 - smooth((t - peak) / (hit.lethal ? 0.37 : 1 - peak)))
   if (!hit.lethal)
     return {
       side: hit.side,
@@ -76,25 +74,40 @@ export function impactFrame(hit) {
       loose: 0,
       tip: 0,
       bounce: 0,
-      slide: 1 - (1 - t) ** 3,
+      slide: displacement(t, hit),
     }
-  const fall = sat((t - 0.078) / (landingTime - 0.078))
+  const k = hit.strength
+  // Weak hits fold the knees first. Hard hits accelerate the upper body
+  // immediately, taking the feet off the ground before the hips catch up.
+  const onset = 0.13 - 0.094 * k
+  const fall = sat((t - onset) / (landingTime - onset))
   const angle = Math.atan2(hit.side, hit.front) + hit.deflect * smooth((t - 0.128) / 0.412)
   const side = Math.sin(angle),
     front = Math.cos(angle)
-  const tip = fall ** 1.64
+  const tip = fall ** (2.12 - 0.85 * k)
   const tail = sat((t - landingTime) / (1 - landingTime))
-  const bounce = Math.sin(Math.PI * tail) * (1 - tail)
+  const bounce = Math.sin(Math.PI * tail) * (1 - tail) * (0.36 + 1.06 * k)
   const buckle = smooth((t - 0.068) / 0.341) * (1 - smooth((t - 0.44) / 0.31))
-  const loose = smooth((t - 0.24) / 0.62)
-  const slide = 0.69 * (1 - (1 - sat(t / 0.54)) ** 3) + 0.31 * smooth((t - 0.33) / 0.65)
-  return { side, front, recoil, fall, buckle, loose, tip, bounce, slide }
+  const loose = smooth((t - 0.255 + 0.073 * k) / 0.6)
+  const lift = t < 0.63 ? 0.135 * k * k * Math.sin((Math.PI * t) / 0.63) ** 2 : 0
+  const sweep = t > 0.08 && t < 0.74 ? Math.sin((Math.PI * (t - 0.08)) / 0.66) : 0
+  const slide = displacement(t, hit)
+  return { side, front, recoil, fall, buckle, loose, tip, bounce, slide, lift, sweep, t }
+}
+
+function displacement(t, hit) {
+  if (!hit.lethal) return 1 - (1 - t) ** 3
+  const burst = 0.51 + 0.31 * hit.strength
+  return (
+    burst * (1 - (1 - sat(t / (0.61 - 0.13 * hit.strength))) ** 2.35) +
+    (1 - burst) * smooth((t - 0.26) / 0.72)
+  )
 }
 export function displace(a, dt, move) {
   const hit = a.impact
   if (!hit || hit.time >= hit.duration) return
-  const prev = impactFrame(hit).slide
+  const prev = displacement(hit.time / hit.duration, hit)
   hit.time = Math.min(hit.duration, hit.time + dt)
-  const delta = (impactFrame(hit).slide - prev) * hit.travel
+  const delta = (displacement(hit.time / hit.duration, hit) - prev) * hit.travel
   move(delta * Math.sin(hit.angle), delta * Math.cos(hit.angle))
 }
