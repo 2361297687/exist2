@@ -161,8 +161,11 @@ test('physics respects ground and wall contacts, fixed steps and the starting ge
     actor.limbs[0].arm.rotation.x = 0.1
     actor.limbs[1].fore.rotation.x = -1.53
   })
+  one.a.ragdoll.advance(0.275)
+  many.advance(0.275)
+  assert.deepEqual(one.points, many.points)
   one.a.ragdoll.advance(1.6)
-  many.advance(1.6)
+  many.advance(1.325)
   bent.advance(1.6)
   assert.deepEqual(one.points, many.points)
   assert.ok(one.points['hand-1'].distanceTo(bent.points['hand-1']) > 0.1)
@@ -175,12 +178,53 @@ test('physics respects ground and wall contacts, fixed steps and the starting ge
   }
 })
 
-test('more muzzle energy drives the struck bone further in the first tenth of a second', () => {
+test('a harder lethal hit moves the head further immediately and brings the body down sooner', () => {
   const near = posedTarget('skull', 1.7),
     far = posedTarget('skull', 12)
-  near.advance(0.1)
-  far.advance(0.1)
+  for (const target of [near, far]) {
+    target.advance(0.05)
+    assert.ok(target.points.skull.z < target.a.rig.skull.z - 0.15)
+    assert.ok(!target.a.ragdoll.landed)
+  }
+  assert.ok(near.points.skull.z < far.points.skull.z - 0.2)
+  near.advance(0.05)
+  far.advance(0.05)
   assert.ok(near.points.skull.z < far.points.skull.z - 0.12)
+  near.advance(0.35)
+  far.advance(0.35)
+  assert.ok(near.a.ragdoll.landed && far.a.ragdoll.landed)
+  assert.ok(near.a.ragdoll.contactTime < 0.3)
+  assert.ok(near.a.ragdoll.contactTime + 0.04 < far.a.ragdoll.contactTime)
+})
+
+test('a leaning torso moves along the incoming ray within 50 ms and cannot linger on bent knees', () => {
+  for (let i = 0; i < 8; i++) {
+    const { g, a, p, advance } = setupTarget(4, 'Revolver', (actor) => {
+      actor.body.rotation.x = 0.48
+      actor.model.position.y = 0.84
+      for (const l of actor.limbs) {
+        l.thigh.rotation.x = -0.55
+        l.shin.rotation.x = 1.1
+      }
+    })
+    const angle = (i * Math.PI) / 4
+    const ray = new Vector3(Math.sin(angle), 0, Math.cos(angle))
+    Object.assign(p, { x: a.x - 4 * ray.x, z: a.z - 4 * ray.z, angle })
+    g.damage(a, 140, p, angle, 0, 4, { part: 'chest', point: a.rig.sternum, slope: 0 })
+    const rag = a.ragdoll
+    advance(0.05)
+    const displacement = new Vector3()
+    for (const n of rag.nodes)
+      displacement.addScaledVector(n.p.clone().sub(a.rig[n.name]), 1 / (n.inv * rag.mass))
+    assert.ok(displacement.dot(ray) > 0.14, 'insufficient movement at angle ' + angle)
+    assert.ok(
+      Math.abs(displacement.x * ray.z - displacement.z * ray.x) < 0.02,
+      'sideways drift at angle ' + angle,
+    )
+    advance(0.45)
+    assert.ok(rag.landed, 'delayed contact at angle ' + angle)
+    assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
+  }
 })
 
 test('automatic fire moves the sight, changes the next trajectory, then recovers', () => {
@@ -376,7 +420,7 @@ test('falling limbs remain within reach without a second launch after ground con
         assert.ok(Math.abs(knee.p.distanceTo(ankle.p) - 0.43) < 0.03)
         assert.ok(Math.abs(elbow.p.distanceTo(wrist.p) - 0.324) < 0.035)
       }
-      if (rag.landed && f > rag.contactTick + 15) {
+      if (rag.landed && rag.ticks > rag.contactTick + 15) {
         for (const n of rag.nodes) assert.ok(n.prev.distanceTo(n.p) < 0.065)
       }
     }
@@ -393,9 +437,14 @@ test('a raised elbow can finish rolling after the usual rest time without a seco
     }
   })
   const rag = a.ragdoll
-  advance(1.6)
+  advance(0.35)
+  assert.ok(rag.landed)
+  // Reach the earliest sleep check in solver ticks, independent of how
+  // quickly this pose passed through the airborne part of its fall.
+  while (rag.ticks < 192 && a.dead < 1.2) advance(1 / 120)
+  assert.ok(rag.ticks >= 192 && !rag.settled)
   assert.ok(rag.nodes.some((n) => n.p.distanceTo(n.prev) > 0.006))
-  advance(1.4)
+  advance(0.3)
   assert.ok(rag.ticks > 192 && rag.landed && rag.settled)
   assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
   const ticks = rag.ticks

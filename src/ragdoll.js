@@ -1,5 +1,6 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
 const step = 1 / 120
+const maxTicks = 330
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n))
 const up = new Vector3(0, 1, 0),
   down = new Vector3(0, -1, 0)
@@ -54,7 +55,11 @@ function damp(a, b, k) {
 export class Ragdoll {
   constructor(rig, hit) {
     this.hit = hit
+    // Keep the solver's 120 Hz step and impulse budget. Spend less game
+    // time per step on hard hits, without speeding up the rest of the game.
+    this.rate = 1.48 + 0.37 * hit.strength
     this.ticks = 0
+    this.elapsed = 0
     this.landed = false
     this.points = {}
     this.nodes = []
@@ -152,7 +157,7 @@ export class Ragdoll {
   // Once the body has settled it no longer intercepts shots aimed at
   // standing pursuers. The first floor contact needn't end a tumble.
   get falling() {
-    return this.ticks * step < 0.85 && (!this.landed || this.ticks - this.contactTick < 28)
+    return !this.settled && this.elapsed < 0.85 && (!this.landed || this.elapsed - this.contactTime < 0.23)
   }
 
   strike(h) {
@@ -169,14 +174,21 @@ export class Ragdoll {
     // moment reverses: the leg is swept away under the falling torso.
     const speed = (3.86 * h.power) / (0.48 + h.power)
     const pitch = up.clone().cross(d)
-    const sign = h.part === 'leg' ? -1 : 1
-    const minimum = { head: 0.89, leg: 0.87, arm: 0.18, chest: 0.64 }[h.part]
-    // After losing support, use the current lever arm even if the torso
-    // is already horizontal or the shot comes from the other side.
-    const moment = clamp(sign * torque.dot(pitch) * 1.64, h === this.hit ? minimum : -1.46, 1.46)
-    const omega = pitch.multiplyScalar(
-      sign * (h.part === 'head' ? Math.min(2.96, moment * speed) : moment * speed),
-    )
+    // Later rounds use the current lever arm unassisted.
+    const moment = clamp(torque.dot(pitch) * 1.64, -1.46, 1.46)
+    let turn = moment * speed
+    if (h === this.hit) {
+      if (h.part === 'leg') turn = Math.min(turn, -0.87 * speed)
+      if (h.part === 'arm') turn = Math.max(turn, 0.18 * speed)
+      if (h.part === 'head' || h.part === 'chest') {
+        // A hunched attacker can otherwise stop upright on bent knees.
+        // Bias pitch against the lean, capped by the available impulse.
+        const lean = Math.max(0, tmp.subVectors(this.targets.waist, this.targets.collar).dot(d))
+        const tip = (h.part === 'head' ? 1.1 : 0.88) * speed + 6 * lean
+        turn = Math.min(4.3, 1.8 * speed, Math.max(turn, tip))
+      }
+    }
+    const omega = pitch.multiplyScalar(turn)
     // A crossed wrist pulls through its own shoulder, not the opposite one.
     if (h.part === 'arm') {
       const shoulder = tmp.subVectors(pts['arm' + h.limb], centre).cross(impulse)
@@ -236,11 +248,16 @@ export class Ragdoll {
 
   advance(seconds) {
     // Fixed substeps prevent a low rendering rate from changing the result.
-    // Most falls finish in 1.6 seconds. A late roll over a planted arm
-    // needs time for the torso to touch down before freezing the skeleton.
-    const target = Math.min(330, Math.floor(seconds / step + 1e-7))
-    if (this.settled || this.ticks >= target) return
-    while (this.ticks < target) {
+    if (this.settled) return
+    const start = this.ticks
+    while (this.ticks < maxTicks) {
+      // Only compress a prolonged loss of balance while still upright.
+      // Ease back to normal on the way down, before impact and friction.
+      const hang = this.landed ? 0 : clamp((this.ticks * step - 0.3) * 6, 0, 2)
+      const upright = clamp((this.points.skull.y - 0.38) / 0.64, 0, 1)
+      const next = this.elapsed + step / (this.rate * (1 + hang * upright))
+      if (next > seconds + 1e-9) break
+      this.elapsed = next
       this.integrate()
       this.ticks++
       if (
@@ -252,7 +269,8 @@ export class Ragdoll {
         break
       }
     }
-    this.updateTargets()
+    if (this.ticks === maxTicks) this.settled = true
+    if (this.ticks !== start) this.updateTargets()
   }
 
   integrate() {
@@ -272,6 +290,10 @@ export class Ragdoll {
     cross.subVectors(points.arm1, points['arm-1']).add(points.hip1).sub(points['hip-1'])
     forward.crossVectors(cross, spine).normalize()
     cross.crossVectors(spine, forward)
+    // Let a struck arm fold sooner so the elbow cannot prop up the chest.
+    const releaseStart = hit.part === 'arm' ? 0.38 : 0.58
+    const release = clamp(((this.contactTick ?? this.ticks) * step - releaseStart) * 0.67, 0, 0.27)
+    const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
     for (let iter = 0; iter < 7; iter++) {
       for (const { a, b, length, stiffness, minimum, maximum } of links) {
         delta.subVectors(b.p, a.p)
@@ -298,9 +320,6 @@ export class Ragdoll {
         limitSpan(shoulder, wrist, axis, -0.295, 0.4, k)
         limitSpan(shoulder, elbow, forward, -0.154, 0.303, k)
         limitSpan(shoulder, wrist, forward, -0.188, 0.626, k)
-        // A planted elbow can otherwise prop the torso up indefinitely.
-        const release = clamp((Math.min(t, (this.contactTick ?? this.ticks) * step) - 0.58) * 0.67, 0, 0.27)
-        const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
         limitSpan(
           shoulder,
           elbow,
@@ -320,7 +339,7 @@ export class Ragdoll {
           high = points['arm' + -hit.limb]
         // Relax the forced roll once the shoulder takes the load. Holding
         // the initial tilt can lock a raised elbow underneath the chest.
-        const relax = 1 - 0.29 * clamp((t - 0.68) / 0.47, 0, 1)
+        const relax = 1 - 0.29 * clamp((t - 0.5) / 0.47, 0, 1)
         const weight = clamp((1.26 - low.y) / 0.78, 0, 1) * Math.min(1, t / 0.31) * relax
         const arc = (0.312 + 0.072 * hit.strength) * weight
         const lift = Math.max(0, arc - (high.y - low.y)) * 0.115
@@ -356,6 +375,7 @@ export class Ragdoll {
         if (radius > 0.12 && !this.landed) {
           this.landed = true
           this.contactTick = this.ticks
+          this.contactTime = this.elapsed
         }
         const friction = clamp(1 - (0.72 * Math.abs(vy)) / (Math.hypot(v.x, v.z) + 0.01), 0.38, 0.91)
         v.x *= friction

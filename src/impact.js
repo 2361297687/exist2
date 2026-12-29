@@ -75,7 +75,9 @@ export function reaction(a, impulse, range, angle, offset, clearance) {
     travel,
     time: 0,
     lethal,
-    duration: lethal ? 0.994 - 0.165 * power : 0.245,
+    // Off-screen enemies without a captured rig use the same fast onset
+    // and an estimated ground contact between 0.22 and 0.40 seconds.
+    duration: lethal ? 0.52 - 0.24 * strength : 0.245,
     x: a.x,
     z: a.z,
   }
@@ -115,7 +117,7 @@ function flinch(hit, recoil) {
 // one small rebound. All channels are constant once the body has settled.
 export function impactFrame(hit) {
   const t = sat(hit.time / hit.duration)
-  const peak = (hit.lethal ? 0.092 : 0.059) / hit.duration
+  const peak = hit.lethal ? 0.12 : 0.059 / hit.duration
   const recoil = smooth(t / peak) * (1 - smooth((t - peak) / (hit.lethal ? 0.37 : 1 - peak)))
   if (!hit.lethal)
     return {

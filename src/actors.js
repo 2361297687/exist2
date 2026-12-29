@@ -232,7 +232,10 @@ export class Actor {
       }
       this.ragdoll.advance(a.dead)
       drawRagdoll(this, a, this.ragdoll)
-      castShadow(this, a, Math.min(1, a.dead * 2.25))
+      // Fade the standing silhouette with the shoulders, including when
+      // a hard hit brings the body to the ground in just a few frames.
+      const height = this.ragdoll.targets.collar.y
+      castShadow(this, a, clamp((1.22 - height) / 0.94, 0, 1))
       return
     }
     this.lastHit = null
