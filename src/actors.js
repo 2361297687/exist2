@@ -290,7 +290,7 @@ export class Actor {
         0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.26 * a.hit - 0.079 * a.kick
       twist = melee ? 2.08 * a.kick - 0.58 : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
       bank = -0.081 * g.side * weight - 0.037 * g.load - 0.092 * g.bank
-      lean -= 0.071 * struggle
+      lean += (0.19 * a.hit - 0.071) * struggle
       twist -= 0.105 * struggle
     }
     twist += 0.315 * reload - 0.12 * pickup

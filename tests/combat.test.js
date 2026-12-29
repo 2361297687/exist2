@@ -22,7 +22,7 @@ function duel(style = 0, range = 1) {
   return { game, p, a, advance }
 }
 
-test('six postures and attacks share one windup, contact and recovery clock', () => {
+test('six attacks share a contact clock, only the bite continues after recovery', () => {
   assert.equal(new Set(behaviours.map((b) => b.attack)).size, 6)
   for (const [index, b] of behaviours.entries()) {
     const spec = attacks[b.attack]
@@ -41,8 +41,13 @@ test('six postures and attacks share one windup, contact and recovery clock', ()
     assert.ok(infectedPose(a).hit > 0.97)
     p.invincible = 0
     advance(spec.rest)
-    assert.equal(a.action, null)
-    assert.ok(a.cool > 0)
+    if (b.attack === 'bite') {
+      assert.equal(p.grabbedBy, a)
+      assert.equal(a.action.kind, 'bite')
+    } else {
+      assert.equal(a.action, null)
+      assert.ok(a.cool > 0)
+    }
     assert.equal(game.events.filter((e) => e.type === 'hurt').length, 1)
     assert.equal(p.hp, 100 - spec.damage)
   }
@@ -166,7 +171,7 @@ test('a wall shortens knockback and redirects the landing without reversing the 
   assert.ok(!game.solid(a.x + side * 1.75, a.z + front * 1.75))
 })
 
-test('a bite opens the jaw, lunges, clamps and pulls away before returning to idle', () => {
+test('the neck and jaw repeat their bite without returning to idle', () => {
   const { a } = duel(0)
   const spec = attacks.bite
   const at = (time) => {
@@ -182,7 +187,10 @@ test('a bite opens the jaw, lunges, clamps and pulls away before returning to id
   assert.ok(contact.reach > wind.reach + 0.075)
   assert.ok(pull.lean < contact.lean && pull.twist < contact.twist)
   assert.ok(rest.jaw > 0.05 && rest.jaw < 0.2)
-  assert.ok(Math.abs(rest.reach) < 1e-8)
+  assert.ok(rest.pull > 0.99)
+  const period = spec.wind + spec.drive + spec.rest - spec.grip
+  const next = at(spec.wind + period)
+  assert.ok(next.jaw > 0.62 && next.reach < contact.reach - 0.075)
 })
 
 // Measure the end of the chain in facing space. Shoulder rotation alone
@@ -260,7 +268,7 @@ test('the runner holds both wrists out through changes in stride and height', ()
   }
 })
 
-test('a bite catches with staggered hands, grips before the jaw closes, then pulls in', () => {
+test('both hands close before the jaw and stay on the shoulders across bite cycles', () => {
   const { a } = duel(0)
   const { wind, drive, start, travel } = attacks.bite
   const left = armProbe(-1),
@@ -270,16 +278,18 @@ test('a bite catches with staggered hands, grips before the jaw closes, then pul
     return [right(a), left(a)]
   }
   const caught = attacks.bite.grip - wind - drive
-  const reach = at(caught - 0.13),
-    grip = at(caught),
-    tug = at(0.15)
+  const reach = at(caught - 0.13)
+  const grip = at(caught)
   assert.ok(reach[0].wrist.z > reach[1].wrist.z + 0.05)
-  for (let i = 0; i < 2; i++) {
-    assert.ok(grip[i].wrist.z > 0.63 && grip[i].curl > 0.72)
-    assert.ok(tug[i].wrist.z < grip[i].wrist.z - 0.107)
-    assert.ok(tug[i].wrist.y < grip[i].wrist.y - 0.078)
+  for (let t = caught; t < 3; t += dt) {
+    const hands = at(t)
+    for (const [i, hand] of hands.entries()) {
+      assert.ok(hand.curl > 0.9)
+      assert.ok(hand.wrist.z > 0.6)
+      assert.ok(hand.wrist.distanceTo(grip[i].wrist) < 0.07)
+    }
+    assert.ok(hands[0].wrist.x - hands[1].wrist.x > 0.4)
   }
-  assert.ok(tug[0].wrist.x - tug[1].wrist.x < grip[0].wrist.x - grip[1].wrist.x - 0.1)
 })
 
 test('six attacks transition without elbow flips or wrist jumps, even at point blank range', () => {
@@ -342,34 +352,77 @@ test('a shambler swipes at arm’s length and grips with both hands before openi
   assert.ok(hasGrip)
   assert.deepEqual(hits, ['hook', 'bite'])
   assert.equal(p.hp, 100 - attacks.hook.damage - attacks.bite.damage)
-  assert.equal(p.grabbedBy, null)
+  assert.equal(p.grabbedBy, a)
 })
 
-test('held players keep 80% movement speed and can escape sideways, backwards or with use', () => {
-  for (const input of [{ dx: 1 }, { dz: 1, run: true }, { use: true }]) {
-    const { game, a, p, advance } = duel(0, 0.78)
-    advance(attacks.bite.grip + dt)
-    assert.equal(p.grabbedBy, a)
-    assert.equal(game.interaction(p).name, 'Break free')
-    const x = p.x,
-      z = p.z
-    game.player(p, input, dt)
-    if (!input.use)
-      assert.ok(Math.abs(Math.hypot(p.x - x, p.z - z) - dt * 0.8 * (input.run ? 5.45 : 3.82)) < 1e-8)
-    for (let i = 0; i < 15; i++) {
-      advance(dt)
-      if (!p.grabbedBy) break
-      game.player(p, input, dt)
+test('one grip survives bite damage, invincibility and repeated use until the victim falls', () => {
+  for (const hz of [30, 90, 144]) {
+    const { game, a, p } = duel(0, 0.82)
+    game.started = true
+    game.tick(1 / hz)
+    const first = a.action
+    const hurt = []
+    let grabs = 0,
+      position
+    for (let i = 1; i < 6 * hz && p.hp > 0; i++) {
+      game.tick(1 / hz, [{ use: true }])
+      for (const event of game.events.splice(0)) {
+        if (event.type === 'grab') grabs++
+        if (event.type === 'hurt') hurt.push(game.elapsed)
+      }
+      if (!p.hp) break
+      assert.equal(a.action, first)
+      if (grabs) assert.equal(p.grabbedBy, a)
+      if (hurt.length) {
+        position ??= a.z
+        assert.equal(a.z, position)
+      }
     }
+    assert.equal(grabs, 1)
+    assert.equal(hurt.length, 5)
+    for (let i = 1; i < hurt.length; i++) assert.ok(Math.abs(hurt[i] - hurt[i - 1] - 1.02) <= 1 / hz + 1e-8)
+    assert.equal(p.hp, 0)
+    assert.equal(p.grabbedBy, null)
+    assert.equal(game.end, 'fallen')
+  }
+})
+
+test('moving away at 30% speed releases the hold before or after a bite and permits a fresh catch', () => {
+  for (const input of [{ dx: 1 }, { dz: 1, run: true }]) {
+    const { game, a, p } = duel(0, 0.78)
+    game.started = true
+    const elapsed = input.run ? 1.1 : 0.35
+    for (let f = 0; f < elapsed / dt; f++) game.tick(dt)
+    assert.equal(p.grabbedBy, a)
+    assert.equal(game.interaction(p), undefined)
+    const { x, z, hp } = p
+    game.tick(dt, [input])
+    assert.ok(Math.abs(Math.hypot(p.x - x, p.z - z) - dt * 0.3 * (input.run ? 5.45 : 3.82)) < 1e-8)
+    for (let i = 0; i < 50 && p.grabbedBy; i++) game.tick(dt, [input])
     assert.equal(p.grabbedBy, null)
     const before = p.x
-    game.player(p, { dx: 1 }, dt)
+    game.tick(dt, [{ dx: 1 }])
     assert.ok(Math.abs(p.x - before - dt * 3.82) < 1e-8)
     Object.assign(p, { x, z })
-    advance(0.6)
-    assert.equal(p.hp, 100)
-    assert.ok(!game.events.some((e) => e.type === 'hurt'))
+    for (let i = 0; i < 72; i++) game.tick(dt)
+    assert.equal(p.hp, hp)
+    assert.equal(p.grabbedBy, null)
+    for (let i = 0; i < 90; i++) game.tick(dt)
+    assert.equal(p.grabbedBy, a)
+    assert.equal(game.events.filter((e) => e.type === 'grab').length, 2)
   }
+})
+
+test('hitting the attacker after its second bite cancels the rest of the hold', () => {
+  const { game, a, p } = duel(0, 0.78)
+  game.started = true
+  for (let i = 0; i < 240; i++) game.tick(dt)
+  assert.equal(p.hp, 56)
+  assert.equal(p.grabbedBy, a)
+  game.damage(a, 37, p)
+  assert.equal(p.grabbedBy, null)
+  for (let i = 0; i < 120; i++) game.tick(dt)
+  assert.equal(p.hp, 56)
 })
 
 test('a missed reach, a stagger and a lethal shot all prevent a delayed bite', () => {

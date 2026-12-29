@@ -118,12 +118,12 @@ export function infectedArm(l, g, pose, height = 0.97) {
     const { wind, drive, rest, grip } = attacks[attack]
     const leadArm = s === lead
     const delay = leadArm ? 0 : 0.052
-    const toGrip = t + wind + drive - (grip ?? 0)
+    const toGrip = pose.elapsed - (grip ?? 0)
     const enter =
       attack === 'bite'
         ? ease(toGrip, -grip + delay, delay - 0.052)
         : ease(t, -wind - drive + delay, -drive + 0.025 + delay)
-    const release = ease(t, Math.min(rest * 0.42, 0.176) - delay * 0.43, rest)
+    const release = grip ? 0 : ease(t, Math.min(rest * 0.42, 0.176) - delay * 0.43, rest)
     const active = enter * (1 - release) * fade
     const close = ease(t, -0.061, 0.032) * (1 - ease(t, 0.123, rest * 0.9))
     const span = pose.span ?? 0.795
@@ -135,18 +135,18 @@ export function infectedArm(l, g, pose, height = 0.97) {
       fingers = close
     switch (attack) {
       case 'bite': {
-        // One hand finds a shoulder before the other. Maintain the grip
-        // while the jaw closes, then bend the elbows to pull the prey in.
+        // Each hand closes just once. Let the elbows absorb the repeated
+        // pull of the torso while the wrists stay on the shoulders.
         const catchHand = ease(toGrip, -0.25 + delay, -0.052 + delay)
-        const tug = ease(t, 0.016 + delay * 0.32, 0.155 + delay * 0.32)
-        x = 0.394 - 0.162 * catchHand - 0.077 * tug
-        y = mix(0.127, 1.294 - height + (leadArm ? 0.074 : -0.035), catchHand) - 0.116 * tug
+        const tug = pose.follow
+        x = 0.394 - 0.162 * catchHand - 0.018 * tug
+        y = mix(0.127, 1.294 - height + (leadArm ? 0.074 : -0.035), catchHand) - 0.026 * tug
         // Counter the shoulder shift to keep the two hands on the victim.
         x += s * (pose.gripX - pose.shift) * catchHand
-        z = mix(0.402, Math.max(0.49, (pose.gripZ ?? span) - 0.071), catchHand) - 0.151 * tug
-        flex = 0.65 + 0.31 * catchHand
+        z = mix(0.402, Math.max(0.49, (pose.gripZ ?? span) - 0.071), catchHand) - 0.018 * tug
+        flex = 0.65 + 0.31 * catchHand - 0.14 * tug
         rotate = 0.226 + 0.5 * catchHand
-        fingers = ease(toGrip, -0.119 + delay, -0.038 + delay) * (1 - ease(t, 0.174 + delay, 0.359 + delay))
+        fingers = ease(toGrip, -0.119 + delay, -0.052 + delay)
         break
       }
       case 'tackle': {
@@ -210,7 +210,7 @@ export function infectedArm(l, g, pose, height = 0.97) {
     const claw = attack === 'rake' || attack === 'hook'
     const snap =
       claw && leadArm ? -0.09 + 0.62 * ease(t, -0.06, 0.072) : 0.344 - 0.622 * ease(t, -0.071, 0.086)
-    wrist = mix(wrist, snap, active)
+    wrist = mix(wrist, grip ? 0.18 - 0.15 * pose.hit : snap, active)
   }
   solve(arm, fore, s, flare)
   hand.rotation.set(wrist, s * roll, -s * (0.126 + 0.155 * curl), 'YXZ')

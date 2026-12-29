@@ -181,10 +181,10 @@ test('only the original biter appears at the exit, with no street spawns or rein
   assert.ok(g.open)
   assert.equal(g.enemies.length, 1)
   assert.equal(g.enemies[0], biter)
-  tick(g, 5)
+  tick(g, 5.5)
   assert.deepEqual(
     g.events.filter((e) => e.type === 'hurt').map((e) => e.kind),
-    ['hook', 'bite'],
+    ['hook', 'bite', 'bite'],
   )
   g.damage(biter, 150, p)
   Object.assign(p, { x: 18, z: 4.25 })
@@ -216,17 +216,20 @@ test('the full game still places all six behaviours outside the door exactly onc
   assert.ok(group.find((a) => a.style.name === 'runner').runBlend > 0.7)
 })
 
-test('the door prompt becomes an escape action and does not toggle the door while held', () => {
+test('use is ignored during a grip even beside an open door', () => {
   const g = session()
   const p = start(g)
   for (let f = 0; f < 540 && !p.grabbedBy; f++) g.tick(1 / 90)
-  assert.equal(g.interaction(p).name, 'Break free')
+  const attacker = p.grabbedBy
+  assert.ok(attacker)
+  assert.equal(g.interaction(p), undefined)
   const hp = p.hp
   g.tick(1 / 90, [{ use: true }])
-  assert.equal(p.grabbedBy, null)
+  assert.equal(p.grabbedBy, attacker)
+  tick(g, 1.8, { use: true })
   assert.ok(g.open)
-  assert.equal(g.interaction(p).name, 'Close door')
-  tick(g, 0.65)
-  assert.equal(p.hp, hp)
+  assert.equal(g.interaction(p), undefined)
+  assert.equal(p.grabbedBy, attacker)
+  assert.equal(p.hp, hp - 44)
   assert.equal(g.events.filter((e) => e.type === 'grab').length, 1)
 })

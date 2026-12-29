@@ -1,4 +1,4 @@
-import { attackFrame, attacks } from './infected.js'
+import { attackFrame } from './infected.js'
 export { infectedArm } from './infectedArms.js'
 
 const blend = (a, b, t) => a + (b - a) * t
@@ -11,7 +11,6 @@ export function infectedPose(a) {
     mode = a.style.name
   const action = a.action ?? a.interrupted
   const attack = action?.kind
-  const spec = attacks[attack]
   const hand = action?.hand ?? a.hand
   const frame = attack ? attackFrame(action) : neutral
   const w = action?.weight ?? 1
@@ -21,7 +20,7 @@ export function infectedPose(a) {
     flight = frame.flight * fade
   const follow = frame.follow * fade,
     clampJaw = frame.clampJaw * fade
-  const after = spec ? action.time - spec.wind - spec.drive : 0
+  const after = frame.after ?? 0
   const shout = Math.sin(((a.interrupted?.roar ?? a.roar) / 0.53) * Math.PI) * fade
   const rush = a.runBlend,
     grasp = Math.max(a.grasp ?? 0, rush)
@@ -93,14 +92,18 @@ export function infectedPose(a) {
   const active = pull + hit
   switch (attack) {
     case 'bite': {
-      // The hands arrive first. Clamp the jaw at contact, pull the
-      // shoulders back with the bite, then let the grip slip away.
-      lean = lean * (1 - active) + 0.326 * pull + 0.786 * hit - 0.157 * follow
+      // Rock back into the hold after each bite, keeping the chest
+      // forward and the chin down until the next jaw opening.
+      lean = lean * (1 - active) + (0.438 - 0.112 * frame.gape) * pull + 0.786 * hit - 0.157 * follow
       twist = twist * (1 - active) + hand * (0.178 * pull - 0.056 * hit - 0.235 * follow)
-      nod = nod * (1 - active) - 0.406 * pull - 0.227 * hit + 0.29 * clampJaw - 0.194 * follow
+      nod =
+        nod * (1 - active) -
+        (0.174 + 0.232 * frame.gape) * pull -
+        0.227 * hit +
+        0.29 * clampJaw -
+        0.194 * follow
       tilt = blend(tilt, -0.237 * hand, hit)
       // Hold the mouth almost closed until both hands have made contact.
-      // On release the jaw relaxes to idle without opening a second time.
       jaw = blend(jaw, 0.07, active)
       jaw = blend(jaw, 0.7, frame.gape * fade) * (1 - 0.96 * clampJaw)
       reach =
@@ -165,6 +168,7 @@ export function infectedPose(a) {
     after,
     fade,
     span: action?.span,
+    elapsed: action?.time,
     gripX: action?.gripX ?? 0,
     gripZ: action?.gripZ,
     wave,

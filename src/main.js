@@ -224,6 +224,7 @@ function hud() {
       : distance(p, stop) < 5
         ? 'Board the 310 streetcar'
         : 'Get to the streetcar stop at Queen and Spadina'
+  if (p.grabbedBy || q?.grabbedBy) $('task').textContent = 'Pull away or hit the infected to break free'
   $('clock').hidden = !game.started
   $('clock').textContent = timer(game.time)
   $('district').textContent = district

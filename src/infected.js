@@ -84,23 +84,28 @@ const smooth = (x) => {
   x = Math.max(0, Math.min(1, x))
   return x * x * (3 - 2 * x)
 }
+// The initial reach and step happen once. Only the motion between a
+// secured grip and the end of the recoil repeats on subsequent bites.
+const bitePeriod = attacks.bite.wind + attacks.bite.drive + attacks.bite.rest - attacks.bite.grip
+
 export function attackFrame(action) {
   const { wind, drive, rest, grip } = attacks[action.kind]
-  const t = action.time
-  const pull = smooth(t / wind),
-    swing = smooth((t - wind) / drive)
-  const release = smooth((t - wind - drive) / rest)
+  const t = grip && action.time >= grip ? grip + ((action.time - grip) % bitePeriod) : action.time
+  const pull = smooth(action.time / wind)
+  const swing = smooth((t - wind) / drive)
+  const strike = swing * (1 - smooth((t - wind - drive) / rest))
   // The arms follow through after contact while the jaw closes sharply.
   const after = t - wind - drive
   const follow = smooth(after / 0.115) * (1 - smooth((after - 0.115) / (rest - 0.115)))
   const clampJaw = smooth((after + 0.032) / 0.068) * (1 - smooth((after - 0.135) / 0.14))
   const gape = grip ? smooth((t - grip - 0.045) / 0.26) * (1 - smooth(after / 0.1)) : 0
   return {
+    after,
     gape,
     follow,
     clampJaw,
-    windup: pull * (1 - swing),
-    strike: swing * (1 - release),
+    windup: grip ? pull - strike : pull * (1 - swing),
+    strike,
     flight: Math.sin(Math.PI * swing),
     swing,
   }
@@ -113,7 +118,7 @@ function release(a) {
 
 // A missed catch or an escape is final for this attack. Fade from the
 // current hand positions instead of playing the bite against empty air.
-export function breakGrip(a) {
+function breakGrip(a) {
   release(a)
   a.action.cancelled = true
   a.action.weight = 1
@@ -184,7 +189,10 @@ export function startAttack(a, p, d, clear) {
   const travel = Math.min(attacks[kind].travel, Math.max(0, d - gap))
   const span = Math.max(0.57, d - travel)
   a.action = { kind, time: 0, angle: a.angle, target: p, hand: a.hand, span, travel }
-  if (kind === 'bite') a.action.gripZ = d
+  if (kind === 'bite') {
+    a.action.gripZ = d
+    a.action.nextBite = attacks.bite.wind + attacks.bite.drive
+  }
   a.hand *= -1
 }
 
@@ -201,18 +209,18 @@ export function advanceAttack(a, dt, game, unobstructed) {
     }
     return
   }
-  const before = attackFrame(act).swing
+  const before = smooth((act.time - spec.wind) / spec.drive)
   act.time += dt
-  const frame = attackFrame(act)
+  const drive = smooth((act.time - spec.wind) / spec.drive)
   const dx = Math.sin(act.angle),
     dz = Math.cos(act.angle)
   // Don't let the attacker run through the victim during a short-range leap.
   const sep = Math.hypot(p.x - a.x, p.z - a.z)
-  const travel = Math.min(act.travel * (frame.swing - before), Math.max(0, sep - 0.57))
+  const travel = Math.min(act.travel * (drive - before), Math.max(0, sep - 0.57))
   game.move(a, travel * dx, travel * dz, dt)
   // Check both hands before opening the jaw and throughout the hold.
   // The player can still move, so leaving the grasp cancels the bite.
-  if (act.kind === 'bite' && !act.resolved) {
+  if (act.kind === 'bite') {
     const x = p.x - a.x,
       z = p.z - a.z
     const across = x * dz - z * dx,
@@ -220,8 +228,8 @@ export function advanceAttack(a, dt, game, unobstructed) {
     if (act.time >= spec.grip) {
       if (
         p.hp <= 0 ||
-        p.invincible ||
-        (p.grabbedBy && p.grabbedBy !== a) ||
+        // Hit immunity after a bite blocks damage, never an existing hold.
+        (p.grabbedBy !== a && (p.grabbedBy || p.invincible)) ||
         forward < 0 ||
         Math.abs(across) > 0.27 ||
         Math.hypot(x, z) >= spec.reach ||
@@ -241,9 +249,9 @@ export function advanceAttack(a, dt, game, unobstructed) {
     act.gripZ += (Math.max(0.54, Math.min(spec.reach, forward)) - act.gripZ) * track
   }
   const contact = spec.wind + spec.drive
-  if (!act.resolved && act.time >= contact) {
-    act.resolved = true
-    release(a)
+  if (!act.resolved && act.time >= (act.nextBite ?? contact)) {
+    if (act.kind === 'bite') act.nextBite += bitePeriod
+    else act.resolved = true
     const x = p.x - a.x,
       z = p.z - a.z,
       r = Math.hypot(x, z)
@@ -256,14 +264,14 @@ export function advanceAttack(a, dt, game, unobstructed) {
       unobstructed(a, p)
     ) {
       p.hp = Math.max(0, p.hp - spec.damage)
-      if (p.grabbedBy) breakGrip(p.grabbedBy)
+      if (!p.hp && p.grabbedBy) breakGrip(p.grabbedBy)
       p.hit = 0.55
       p.invincible = 0.82
       p.fall = act.angle
       game.events.push({ type: 'hurt', kind: act.kind })
     }
   }
-  if (act.time >= contact + spec.rest) {
+  if (act.resolved && act.time >= contact + spec.rest) {
     a.cool = spec.cool
     a.action = null
   }

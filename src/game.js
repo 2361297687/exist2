@@ -1,7 +1,7 @@
 import { beginReload, advanceReload } from './reload.js'
 import { Ragdoll } from './ragdoll.js'
 import { kick, shotContact, targets } from './targeting.js'
-import { behaviours, chase, startAttack, advanceAttack, breakGrip, interrupt } from './infected.js'
+import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
 import { reaction, transfer, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
@@ -268,8 +268,7 @@ export class Game {
   }
 
   interaction(p) {
-    if (p.hp <= 0) return
-    if (p.grabbedBy) return { name: 'Break free', x: p.x, y: 1.85, z: p.z }
+    if (p.hp <= 0 || p.grabbedBy) return
     const down = this.players.find((a) => a.hp <= 0 && distance(a, p) < 1.55)
     if (down) return { ...down, name: 'Revive', target: down, y: 1 }
     if (distance(p, door) < 2.05 && (p.weapon || this.started))
@@ -281,7 +280,6 @@ export class Game {
   }
 
   use(p) {
-    if (p.grabbedBy) return breakGrip(p.grabbedBy)
     const item = this.interaction(p)
     if (!item) return
     if (item.target) {
@@ -541,7 +539,7 @@ export class Game {
     const recovery = Math.exp(-dt * 5.7)
     p.climb *= recovery
     p.drift *= recovery
-    const speed = (input.run ? 5.45 : 3.82) * (p.grabbedBy ? 0.8 : 1)
+    const speed = (input.run ? 5.45 : 3.82) * (p.grabbedBy ? 0.3 : 1)
     const dx = input.dx || 0,
       dz = input.dz || 0
     if (input.angle != null) p.angle = input.angle
