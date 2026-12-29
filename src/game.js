@@ -1,3 +1,4 @@
+import { startPose, advanceFeet } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const weapons = {
   SMG: { capacity: 32, delay: 0.085, spread: 0.061, damage: 37, reload: 1.5, auto: true },
@@ -73,13 +74,11 @@ export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const angleTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
 
 function person(x, z) {
-  return {
+  const a = {
     x,
     z,
     hp: 100,
     angle: 1.83,
-    step: 0,
-    speed: 0,
     hit: 0,
     kick: 0,
     cool: 0,
@@ -90,6 +89,8 @@ function person(x, z) {
     dead: 0,
     invincible: 0,
   }
+  a.pose = startPose(a)
+  return a
 }
 
 function overlap(x, z, r, [x0, z0, x1, z1]) {
@@ -268,6 +269,7 @@ export class Game {
     const a = person(x, z)
     a.monster = true
     a.angle = this.random() * TAU
+    a.pose = startPose(a)
     a.variant = Math.floor(this.random() * 6)
     a.pace = 1.05 + this.random() * 0.88
     a.alert = alert
@@ -288,9 +290,7 @@ export class Game {
     }
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
-    const moved = Math.hypot(a.x - x, a.z - z)
-    a.step += moved * (a.monster ? 4.7 : 4.05)
-    a.speed += (moved / dt - a.speed) * Math.min(1, dt * 16)
+    if (a.hp > 0) advanceFeet(a, a.x - x, a.z - z, dt)
   }
 
   shoot(p, w) {
@@ -351,9 +351,9 @@ export class Game {
     const speed = input.run ? 5.45 : 3.82
     const dx = input.dx || 0,
       dz = input.dz || 0
-    this.move(p, dx * dt * speed, dz * dt * speed, dt)
     if (input.angle != null) p.angle = input.angle
     else if (dx || dz) p.angle = Math.atan2(dx, dz)
+    this.move(p, dx * dt * speed, dz * dt * speed, dt)
     const w = weapons[p.weapon]
     if (!w) return
     if (p.loading > 0) {

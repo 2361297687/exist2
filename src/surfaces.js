@@ -107,15 +107,15 @@ export const lamps = [
 ].map((l) => new T.Vector4(...l))
 export const lampCount = lamps.length
 
-const vertex = `
+export const lightShader = `
 attribute vec3 surface;
 varying vec3 finish,localPos,worldPos;
 varying vec3 lightTint, lightAxis;
 uniform vec4 lamps[${lampCount}];
-void getLighting(){
+void getLighting(vec3 deformed){
   finish=surface;
   localPos=position;
-  worldPos=(modelMatrix*vec4(position,1.)).xyz;
+  worldPos=(modelMatrix*vec4(deformed,1.)).xyz;
   vec3 p=vec3(worldPos.x,abs(worldPos.y),worldPos.z);
   lightTint=vec3(0.);
   lightAxis=vec3(.01,.025,-.02);
@@ -241,7 +241,8 @@ lit.onBeforeCompile = (shader) => {
   shader.uniforms.lamps = { value: lamps }
   shader.uniforms.gritMap = { value: grain }
   shader.vertexShader =
-    vertex + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngetLighting();')
+    lightShader +
+    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngetLighting(position);')
   shader.fragmentShader =
     fragment +
     shader.fragmentShader.replace('#include <opaque_fragment>', shading + '\n#include <opaque_fragment>')

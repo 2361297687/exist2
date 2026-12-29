@@ -85,6 +85,16 @@ function mouse(e) {
   Object.assign(pointer, { x: e.clientX, y: e.clientY, active: true })
 }
 window.addEventListener('pointermove', mouse)
+$('game').addEventListener(
+  'wheel',
+  (e) => {
+    if (!view || paused || game.players.length > 1 || e.ctrlKey) return
+    e.preventDefault()
+    const steps = e.deltaMode === 0 ? e.deltaY * 0.0015 : Math.sign(e.deltaY) * 0.12
+    view.playerZoom = Math.max(0.36, Math.min(1, view.playerZoom * Math.exp(steps)))
+  },
+  { passive: false },
+)
 $('game').onpointerdown = (e) => {
   audio.start()
   if (e.pointerType !== 'touch' && e.button === 0) {

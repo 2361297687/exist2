@@ -1,3 +1,4 @@
+import { characterMaterial } from './skin.js'
 import * as T from 'three'
 import { Actor } from './actors.js'
 import { house, setLens, frameCamera } from './house.js'
@@ -35,6 +36,7 @@ export class View {
     this.rain = rain(scene)
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
+    this.characterMaterial = characterMaterial(textures.people, textures.detail)
     this.focus = new T.Vector3()
     this.ray = new T.Raycaster()
     this.plane = new T.Plane(new T.Vector3(0, 1, 0), -1.19)
@@ -48,6 +50,7 @@ export class View {
     street.add(new T.HemisphereLight(0xd3ddff, 0x8b8399, 0.86))
     const hero = (this.hero = new T.PointLight(0xffd3a2, 2.2, 4, 1.4))
     scene.add(hero)
+    this.playerZoom = 1
     this.quality = 1
     this.slowFrames = 0
     this.resize()
@@ -71,6 +74,7 @@ export class View {
       this.camera,
     )
     const v = this.ray.ray.intersectPlane(this.plane, new T.Vector3())
+    if (!v || Math.hypot(v.x - p.x, v.z - p.z) < 0.125 * this.zoom) return p.angle
     return Math.atan2(v.x - p.x, v.z - p.z)
   }
 
@@ -91,16 +95,18 @@ export class View {
     const active = new Set([...game.players, ...game.enemies])
     for (const [a, obj] of actors)
       if (!active.has(a)) {
-        scene.remove(obj.root)
-        obj.shadow.material.dispose()
-        obj.cast.material.dispose()
+        obj.dispose()
         actors.delete(a)
       }
     for (const a of active) {
-      if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1]))
+      if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1], this.characterMaterial))
       const actor = actors.get(a)
       actor.root.visible = !a.monster || game.players.some((k) => distance(a, k) < 18)
-      if (actor.root.visible) actor.update(a, game.elapsed)
+      if (actor.root.visible) {
+        const distant = a.monster && game.players.every((k) => distance(k, a) > 5.5)
+        actor.model.geometry = actor.geometry(distant)
+        actor.update(a, game.elapsed)
+      }
     }
     this.house(game, dt)
     this.fx.update(dt)
@@ -112,7 +118,7 @@ export class View {
       this.zoom = 1
     }
     this.focus.lerp(target, 1 - Math.exp(-dt * 9))
-    const zoom = Math.max(1, 0.72 + distance(p, q) / 13)
+    const zoom = p === q ? this.playerZoom : Math.max(1, 0.72 + distance(p, q) / 13)
     this.zoom += (zoom - this.zoom) * (1 - Math.exp(-dt * 6))
     const x = this.focus.x,
       z = this.focus.z
@@ -133,5 +139,6 @@ export class View {
   }
   reset() {
     this.fx.update(100)
+    this.playerZoom = 1
   }
 }
