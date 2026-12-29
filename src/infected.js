@@ -19,7 +19,7 @@ export const attacks = {
     wind: 0.36,
     drive: 0.18,
     rest: 0.46,
-    travel: 0.33,
+    travel: 0.36,
     damage: 22,
     cool: 0.48,
   },
@@ -41,7 +41,7 @@ export const attacks = {
     wind: 0.28,
     drive: 0.18,
     rest: 0.39,
-    travel: 0.14,
+    travel: 0.25,
     damage: 17,
     cool: 0.41,
   },
@@ -52,18 +52,18 @@ export const attacks = {
     wind: 0.47,
     drive: 0.36,
     rest: 0.58,
-    travel: 1.62,
+    travel: 1.53,
     damage: 24,
     cool: 0.52,
   },
   hammer: {
     start: 1.39,
-    reach: 1.35,
+    reach: 1.1,
     arc: 0.95,
     wind: 0.63,
     drive: 0.2,
     rest: 0.7,
-    travel: 0.23,
+    travel: 0.49,
     damage: 32,
     cool: 0.46,
   },
@@ -74,7 +74,7 @@ export const attacks = {
     wind: 0.21,
     drive: 0.16,
     rest: 0.33,
-    travel: 0.2,
+    travel: 0.26,
     damage: 15,
     cool: 0.36,
   },
@@ -111,6 +111,7 @@ export function interrupt(a) {
     hand: a.action?.hand,
     time: a.action?.time,
     roar: a.roar,
+    span: a.action?.span,
     weight: 1,
   }
   a.action = null
@@ -128,6 +129,12 @@ export function chase(a, d, clear, dt, events) {
     events.push({ type: 'roar', strength: Math.min(1, 3.5 / d) })
   }
   const sprint = a.rush > 2.35 && clear && !a.roar
+  // Lift the hands during the warning itself. Keep that reach through
+  // acceleration, then ease it away if line of sight breaks.
+  if (type === 'runner') {
+    const goal = a.roar ? smooth((0.53 - a.roar) / 0.36) : Number(sprint)
+    a.grasp += (goal - a.grasp) * (1 - Math.exp(-dt * (goal > a.grasp ? 23 : 7)))
+  }
   a.runBlend += (Number(sprint) - a.runBlend) * (1 - Math.exp(-dt * 10))
   if (a.hit || a.roar || d < 0.71) return { dx: 0, dz: 0 }
   let v = a.pace,
@@ -150,7 +157,13 @@ export function startAttack(a, p, d, clear) {
   const kind = a.style.attack
   if (d > attacks[kind].start) return
   if (Math.cos(a.angle - a.pose.aim) < 0.74) return
-  a.action = { kind, time: 0, angle: a.angle, target: p, hand: a.hand }
+  // Remember the anticipated contact plane. Once the lunge commits,
+  // the hands must not track a player who has dodged the strike.
+  // Scale the full drive curve at short range instead of stopping it
+  // halfway through when the attacker reaches the target.
+  const travel = Math.min(attacks[kind].travel, Math.max(0, d - 0.57))
+  const span = Math.max(0.57, d - travel)
+  a.action = { kind, time: 0, angle: a.angle, target: p, hand: a.hand, span, travel }
   a.hand *= -1
 }
 
@@ -165,7 +178,7 @@ export function advanceAttack(a, dt, game, unobstructed) {
     dz = Math.cos(act.angle)
   // Don't let the attacker run through the victim during a short-range leap.
   const sep = Math.hypot(p.x - a.x, p.z - a.z)
-  const travel = Math.min(spec.travel * (frame.swing - before), Math.max(0, sep - 0.57))
+  const travel = Math.min(act.travel * (frame.swing - before), Math.max(0, sep - 0.57))
   game.move(a, travel * dx, travel * dz, dt)
   const contact = spec.wind + spec.drive
   if (!act.resolved && act.time >= contact) {

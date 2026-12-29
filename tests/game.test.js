@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Game, racks, stop, weapons, distance, tram, kiosk, cars } from '../src/game.js'
+import { Game, door, racks, stop, weapons, distance, tram, kiosk, cars } from '../src/game.js'
+import { behaviours } from '../src/infected.js'
 
 function session() {
   let seed = 310
@@ -165,4 +166,27 @@ test('King Street has cover at the kiosk and car and a clear route past the tram
   assert.ok(g.solid(nose - 0.1, tram.z))
   const gap = (nose + carX - 2) / 2
   for (let z = 16; z <= 27; z += 0.1) assert.ok(!g.solid(gap, z), 'passage blocked at ' + z)
+})
+
+test('the first opening brings one of each behaviour to clear spots outside the door exactly once', () => {
+  const g = session()
+  const p = start(g)
+  const group = g.enemies.filter((a) => distance(a, door) < 5)
+  assert.equal(group.length, 6)
+  assert.deepEqual(new Set(group.map((a) => a.style)), new Set(behaviours))
+  assert.equal(new Set(group.map((a) => a.variant)).size, 6)
+  for (const a of group) {
+    assert.ok(a.x > 14 && !g.solid(a.x, a.z, 0.32))
+    assert.ok(group.every((b) => a === b || distance(a, b) > 0.76))
+    assert.ok(a.alert && distance(a, p) > 2.3)
+  }
+  const count = g.enemies.length
+  g.use(p)
+  assert.ok(!g.open)
+  g.use(p)
+  assert.ok(g.open)
+  assert.equal(g.enemies.length, count)
+  tick(g, 0.7)
+  assert.equal(p.hp, 100)
+  assert.ok(group.find((a) => a.style.name === 'runner').runBlend > 0.7)
 })

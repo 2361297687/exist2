@@ -1,4 +1,4 @@
-import { Bone } from 'three'
+import { Bone, Vector3 } from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, weapons, door } from '../src/game.js'
@@ -185,24 +185,135 @@ test('a bite opens the jaw, lunges, clamps and pulls away before returning to id
   assert.ok(Math.abs(rest.reach) < 1e-8)
 })
 
-test('a claw arcs across the target and the fingers close through contact on either side', () => {
+// Measure the end of the chain in facing space. Shoulder rotation alone
+// cannot tell whether a strike actually crosses the target.
+function armProbe(s) {
+  const body = new Bone()
+  const limb = { s, arm: new Bone(), fore: new Bone(), hand: new Bone(), knuckles: new Bone() }
+  body.add(limb.arm)
+  limb.arm.position.set(0.207 * s, 0.388, 0)
+  limb.arm.add(limb.fore)
+  limb.fore.position.y = -0.302
+  limb.fore.add(limb.hand)
+  limb.hand.position.y = -0.324
+  limb.hand.add(limb.knuckles)
+  limb.knuckles.position.y = -0.064
+  return (a, height = 0.97) => {
+    const pose = infectedPose(a)
+    body.rotation.set(pose.lean, pose.twist, pose.bank, 'YXZ')
+    body.position.set(pose.shift, height, 0)
+    infectedArm(limb, a.pose, pose, height)
+    return {
+      wrist: limb.hand.getWorldPosition(new Vector3()),
+      tip: limb.knuckles.localToWorld(new Vector3(-s * 0.02, -0.07, 0)),
+      upper: limb.arm.quaternion.clone(),
+      curl: -s * limb.knuckles.rotation.z,
+    }
+  }
+}
+
+test('both claws accelerate through the target, close and follow through across the body', () => {
   for (const style of [2, 5]) {
     const { a } = duel(style)
     const kind = a.style.attack,
       spec = attacks[kind]
     for (const s of [-1, 1]) {
-      const limb = { s, arm: new Bone(), fore: new Bone(), hand: new Bone(), knuckles: new Bone() }
-      const at = (time) => {
-        a.action = { kind, time, hand: s }
-        const pose = infectedPose(a)
-        infectedArm(limb, a.pose, pose)
-        return { yaw: s * (pose.twist + limb.arm.rotation.y), curl: -s * limb.knuckles.rotation.z }
+      const probe = armProbe(s)
+      const at = (offset) => {
+        a.action = { kind, time: spec.wind + spec.drive + offset, hand: s, span: spec.start - spec.travel }
+        return probe(a)
       }
-      const wind = at(spec.wind),
-        hit = at(spec.wind + spec.drive),
-        after = at(spec.wind + spec.drive + 0.115)
-      assert.ok(wind.yaw > 1.1 && hit.yaw < 0 && after.yaw < hit.yaw - 0.4)
+      const wind = at(-spec.drive),
+        before = at(-0.04),
+        hit = at(0),
+        after = at(0.06)
+      assert.ok(s * wind.wrist.x > 0.36 && s * before.wrist.x > 0.12)
+      assert.ok(Math.abs(hit.wrist.x) < 0.125 && hit.tip.z > 0.81)
+      assert.ok(s * after.wrist.x < -0.22)
       assert.ok(hit.curl > wind.curl + 0.6)
+      assert.ok(before.tip.distanceTo(after.tip) / 0.1 > 4)
+      if (kind === 'rake') assert.ok(wind.wrist.y - after.wrist.y > 0.42)
     }
+  }
+})
+
+test('the runner holds both wrists out through changes in stride and height', () => {
+  const { a, advance } = duel(1, 7)
+  advance(0.84)
+  const hands = [-1, 1].map((s) => ({ s, probe: armProbe(s), levels: [] }))
+  for (let i = 0; i < 94; i++) {
+    advance(dt)
+    assert.ok(!a.action && a.runBlend > 0.93)
+    for (const { s, probe, levels } of hands) {
+      const { wrist } = probe(a, 0.94 + 0.035 * Math.sin(i * 0.17))
+      levels.push(wrist.y)
+      assert.ok(wrist.z > 0.72 && wrist.x * s > 0.2)
+    }
+  }
+  for (const { levels } of hands) assert.ok(Math.max(...levels) - Math.min(...levels) < 0.02)
+  for (let i = 0; i < 180 && !a.action?.resolved; i++) advance(dt)
+  assert.equal(a.action?.kind, 'tackle')
+  assert.ok(a.action.resolved)
+  for (const { probe } of hands) {
+    const { wrist } = probe(a)
+    assert.ok(wrist.z > 0.58 && wrist.y > 1.1)
+  }
+})
+
+test('a bite catches with staggered hands, grips before the jaw closes, then pulls in', () => {
+  const { a } = duel(0)
+  const { wind, drive, start, travel } = attacks.bite
+  const left = armProbe(-1),
+    right = armProbe(1)
+  const at = (offset) => {
+    a.action = { kind: 'bite', time: wind + drive + offset, hand: 1, span: start - travel }
+    return [right(a), left(a)]
+  }
+  const reach = at(-0.165),
+    grip = at(0),
+    tug = at(0.15)
+  assert.ok(reach[0].wrist.z > reach[1].wrist.z + 0.05)
+  for (let i = 0; i < 2; i++) {
+    assert.ok(grip[i].wrist.z > 0.63 && grip[i].curl > 0.72)
+    assert.ok(tug[i].wrist.z < grip[i].wrist.z - 0.107)
+    assert.ok(tug[i].wrist.y < grip[i].wrist.y - 0.078)
+  }
+  assert.ok(tug[0].wrist.x - tug[1].wrist.x < grip[0].wrist.x - grip[1].wrist.x - 0.1)
+})
+
+test('six attacks transition without elbow flips or wrist jumps, even at point blank range', () => {
+  for (const [style, { attack: kind }] of behaviours.entries()) {
+    const { a } = duel(style)
+    const { wind, drive, rest } = attacks[kind]
+    for (const s of [-1, 1]) {
+      const probe = armProbe(s)
+      a.action = { kind, time: 0, hand: 1, span: 0.57 }
+      let prev = probe(a)
+      for (let t = dt; t < wind + drive + rest; t += dt) {
+        a.clock += dt
+        a.action.time = t
+        const next = probe(a)
+        assert.ok(next.upper.angleTo(prev.upper) < 0.32, kind)
+        assert.ok(next.wrist.distanceTo(prev.wrist) < 0.13, kind)
+        prev = next
+      }
+    }
+  }
+})
+
+test('a short lunge uses the full drive time and a hammer reaches the target at maximum range', () => {
+  const { a, advance } = duel(3, 0.87)
+  const { wind, drive } = attacks.pounce
+  advance(wind + drive / 2)
+  assert.ok(Math.abs(8 - a.z - 0.72) < 0.02)
+  advance(drive / 2 + dt)
+  assert.ok(Math.abs(8 - a.z - 0.57) < 0.001)
+  const hammer = attacks.hammer
+  const brute = duel(4, hammer.start - 0.001)
+  brute.advance(hammer.wind + hammer.drive + dt)
+  for (const s of [-1, 1]) {
+    const { tip } = armProbe(s)(brute.a)
+    const gap = brute.p.z - brute.a.z - tip.z
+    assert.ok(gap < 0.16 && gap > -0.16)
   }
 })

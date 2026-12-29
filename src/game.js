@@ -69,6 +69,16 @@ export const weapons = {
   },
 }
 export const door = { x: 13.65, z: 4.25 }
+// A staggered semicircle outside the safe house, clear of the door's
+// swing and the pistol rack. The runner gets a lane down the middle.
+const entrance = {
+  shambler: [15.48, 4.78, 0],
+  runner: [18.38, 4.11, 1],
+  limper: [16.05, 2.22, 2],
+  stalker: [17.93, 6.36, 3],
+  brute: [16.89, 3.23, 4],
+  weaver: [16.08, 6.25, 5],
+}
 export const stop = { x: 66.2, z: -20 }
 export const racks = [
   ['SMG', 9.32, 1.06, 0.95],
@@ -294,6 +304,10 @@ export class Game {
       this.events.push({ type: 'door' })
       if (!this.started) {
         this.started = true
+        for (const [index, style] of behaviours.entries()) {
+          const [x, z, variant] = entrance[style.name]
+          this.spawn(x, z, true, index, variant, angleTo({ x, z }, door))
+        }
         for (const [x, z] of [
           [20.7, 8.7],
           [24.8, 15.5],
@@ -328,13 +342,13 @@ export class Game {
     }
   }
 
-  spawn(x, z, alert = false, style = this.spawnCount % behaviours.length) {
+  spawn(x, z, alert = false, style = this.spawnCount % behaviours.length, variant, facing) {
     if (this.solid(x, z, 0.32)) return
     const a = person(x, z)
     a.monster = true
-    a.angle = this.random() * TAU
+    a.angle = facing ?? this.random() * TAU
     a.pose = startPose(a)
-    a.variant = Math.floor(this.random() * 6)
+    a.variant = variant ?? Math.floor(this.random() * 6)
     a.style = behaviours[style]
     a.pace = a.style.speed * (0.91 + this.random() * 0.18)
     a.hand = a.variant % 2 ? -1 : 1
@@ -342,6 +356,7 @@ export class Game {
     a.roar = 0
     a.rush = 0
     a.runBlend = 0
+    a.grasp = 0
     a.alert = alert
     this.enemies.push(a)
     return a

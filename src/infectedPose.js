@@ -1,16 +1,18 @@
-import { attackFrame } from './infected.js'
+import { attackFrame, attacks } from './infected.js'
+export { infectedArm } from './infectedArms.js'
 
-const blend = (a, b, u) => a + (b - a) * u
+const blend = (a, b, t) => a + (b - a) * t
 const neutral = { windup: 0, strike: 0, flight: 0, follow: 0, clampJaw: 0 }
 
-// Gait beats follow planted feet. The slower sway and head movements
-// continue while loitering, out of phase across the group.
+// The chin lags the ribs and the head lists to one side, even at rest.
+// Foot load drives the larger weight shifts without resetting idle motion.
 export function infectedPose(a) {
   const g = a.pose,
     mode = a.style.name
   const action = a.action ?? a.interrupted
-  const attack = action?.kind,
-    hand = action?.hand ?? a.hand
+  const attack = action?.kind
+  const spec = attacks[attack]
+  const hand = action?.hand ?? a.hand
   const frame = attack ? attackFrame(action) : neutral
   const w = a.interrupted?.weight ?? 1
   const fade = w * w * (3 - 2 * w)
@@ -19,118 +21,135 @@ export function infectedPose(a) {
     flight = frame.flight * fade
   const follow = frame.follow * fade,
     clampJaw = frame.clampJaw * fade
+  const after = spec ? action.time - spec.wind - spec.drive : 0
   const shout = Math.sin(((a.interrupted?.roar ?? a.roar) / 0.53) * Math.PI) * fade
-  const rush = a.runBlend
+  const rush = a.runBlend,
+    grasp = Math.max(a.grasp ?? 0, rush)
   const sign = a.variant % 2 ? 1 : -1
-  const wave = Math.sin(a.clock * 3.5),
-    sway = Math.sin(a.clock * 1.63 + 0.8 * a.variant)
+  const time = a.clock * (0.93 + 0.034 * a.variant)
+  const wave = Math.sin(time * 2.83),
+    sway = Math.sin(time * 1.51 + 0.8 * a.variant)
   const beat = Math.sin(g.phase * 2 * Math.PI) * g.weight
   const plant = (1 - Math.min(1, g.stepLift * 2)) * g.weight
   const drag = mode === 'shambler' && a.variant % 2 === 0
-  let lean = 0.25,
-    twist = 0,
-    bank = 0,
-    crouch = 0,
-    jump = 0,
-    nod = 0
-  let jaw = 0.105 + 0.045 * wave,
-    tilt = 0.09 * sign + 0.055 * sway,
+  let lean, twist, bank, crouch, nod
+  let jump = 0,
+    shift = 0,
     reach = 0
+  let jaw = 0.15 + 0.047 * wave,
+    tilt = sign * 0.146 + 0.073 * sway
   switch (mode) {
     case 'shambler':
-      lean = (drag ? 0.47 : 0.32) + 0.066 * wave + 0.052 * plant
-      twist = 0.34 * Math.sin(a.clock * 2.7) + 0.09 * g.drive
-      bank = 0.157 * Math.cos(a.clock * 2.7) + 0.093 * beat
-      crouch = 0.004 + 0.031 * plant
-      nod = (drag ? 0.32 : 0.095) + 0.126 * wave
-      tilt += 0.16 * sign
+      lean = (drag ? 0.48 : 0.428) + 0.059 * wave + 0.055 * plant
+      twist = 0.337 * Math.sin(a.clock * 2.7) + 0.09 * g.drive
+      bank = 0.141 * Math.cos(a.clock * 2.7) + 0.112 * beat
+      crouch = 0.013 + 0.038 * plant
+      nod = 0.242 + 0.112 * sway - 0.095 * g.weight
+      tilt += 0.108 * sign
       break
     case 'runner':
-      lean = 0.235 + 0.34 * rush - 0.52 * shout + 0.076 * plant
-      twist = -0.31 * g.drive + 0.11 * sway * (1 - rush)
-      bank = 0.127 * g.load
-      nod = -0.54 * shout - 0.08 * rush + 0.075 * wave
-      crouch = 0.035 * plant + 0.067 * rush
-      jaw += 0.52 * shout + 0.28 * rush
-      tilt *= 1 - rush
+      lean = 0.422 + 0.213 * rush - 0.56 * shout + 0.051 * plant
+      twist = -0.16 * g.drive + 0.122 * sway * (1 - rush)
+      bank = 0.084 * g.load + 0.09 * sign * (1 - grasp)
+      nod = 0.153 - 0.68 * shout - 0.26 * grasp + 0.063 * wave
+      crouch = 0.028 + 0.025 * plant + 0.031 * rush
+      jaw += 0.5 * shout + 0.215 * rush
+      tilt *= 1 - grasp
       break
     case 'limper':
-      lean = 0.4 + 0.143 * beat + 0.046 * sway
-      bank = sign * 0.224 + 0.161 * beat
-      twist = 0.213 * wave + 0.092 * sign * beat
-      crouch = 0.057 + 0.044 * sign * beat
-      nod = 0.17 + 0.157 * sign * beat
-      tilt += 0.205 * sign
+      lean = 0.482 + 0.092 * beat + 0.036 * sway
+      bank = sign * 0.214 + 0.13 * beat
+      twist = 0.208 * wave + 0.102 * sign * beat
+      crouch = 0.064 + 0.044 * sign * beat
+      nod = 0.175 + 0.109 * sign * beat
+      tilt += 0.137 * sign
+      shift = -0.031 * sign
       break
     case 'stalker':
-      lean = 0.699 + 0.075 * g.drive + 0.037 * sway
-      bank = -0.17 * g.load + 0.069 * sway
-      twist = -0.24 * g.drive + 0.1 * wave
-      crouch = 0.157 + 0.032 * plant
-      nod = -0.227 + 0.068 * wave
-      reach = 0.031
+      lean = 0.667 + 0.077 * g.drive + 0.054 * sway
+      bank = -0.133 * g.load + 0.096 * sway
+      twist = -0.19 * g.drive + 0.131 * wave
+      crouch = 0.143 + 0.029 * plant
+      nod = -0.126 + 0.081 * wave
+      tilt += 0.088 * sway
       break
     case 'brute':
-      lean = 0.335 + 0.082 * plant + 0.043 * sway
-      twist = -0.207 * g.drive + 0.118 * sway
-      bank = -0.137 * beat + 0.075 * sway
-      crouch = 0.012 + 0.037 * plant
-      nod = 0.158 + 0.09 * wave
+      lean = 0.418 + 0.105 * plant + 0.054 * sway
+      twist = -0.182 * g.drive + 0.127 * sway
+      bank = -0.158 * beat + 0.092 * sway
+      crouch = 0.02 + 0.052 * plant
+      nod = 0.216 + 0.058 * wave - 0.062 * g.weight
+      jaw += 0.044
       break
     case 'weaver':
-      lean = 0.36 + 0.083 * wave
-      twist = 0.275 * Math.sin(a.clock * 4.1)
-      bank = -0.216 * Math.cos(a.clock * 4.1)
-      nod = 0.142 * wave
-      tilt -= 0.16 * sway
+      lean = 0.477 + 0.068 * wave
+      twist = 0.254 * Math.sin(a.clock * 4.1)
+      bank = -0.185 * Math.cos(a.clock * 4.1)
+      nod = 0.101 + 0.151 * wave
+      crouch = 0.039 + 0.034 * plant
+      tilt -= 0.151 * sway
       break
   }
+  const active = pull + hit
   switch (attack) {
     case 'bite':
-      // Rock back, open wide, thrust the head between the grabbing
-      // hands, clamp at contact and pull to one side before letting go.
-      lean = lean * (1 - pull - hit) + 0.105 * pull + 0.742 * hit - 0.154 * follow
-      twist = twist * (1 - pull - hit) + hand * (0.178 * pull - 0.077 * hit - 0.29 * follow)
-      nod = nod * (1 - pull - hit) - 0.42 * pull - 0.125 * hit + 0.23 * clampJaw - 0.19 * follow
-      tilt = blend(tilt, -0.19 * hand, hit)
-      jaw = blend(jaw, 0.69, pull + hit) * (1 - 0.96 * clampJaw)
-      reach = 0.072 * hit - 0.021 * pull
-      crouch += 0.057 * pull + 0.041 * follow
+      // The hands arrive first. Clamp the jaw at contact, pull the
+      // shoulders back with the bite, then let the grip slip away.
+      lean = lean * (1 - active) + 0.326 * pull + 0.786 * hit - 0.157 * follow
+      twist = twist * (1 - active) + hand * (0.178 * pull - 0.056 * hit - 0.235 * follow)
+      nod = nod * (1 - active) - 0.406 * pull - 0.227 * hit + 0.29 * clampJaw - 0.194 * follow
+      tilt = blend(tilt, -0.237 * hand, hit)
+      jaw = blend(jaw, 0.7, active) * (1 - 0.96 * clampJaw)
+      reach =
+        Math.max(0.015, 0.091 - 0.46 * Math.max(0, 0.76 - (action.span ?? 0.76))) * hit -
+        0.018 * pull -
+        0.027 * follow
+      crouch += 0.048 * pull + 0.037 * follow
+      shift += hand * (0.033 * pull - 0.043 * hit)
       break
     case 'tackle':
-      lean += 0.135 * pull + 0.344 * hit - 0.14 * follow
-      crouch += 0.155 * pull + 0.056 * hit
-      twist += hand * (0.37 * pull - 0.397 * hit - 0.149 * follow)
-      bank += hand * 0.221 * hit
-      nod += 0.182 * pull - 0.141 * hit
-      jaw = blend(jaw, 0.52, pull + hit)
+      lean = lean * (1 - active) + 0.617 * pull + 0.826 * hit - 0.126 * follow
+      crouch += 0.078 * pull + 0.043 * hit
+      twist = twist * (1 - active) + hand * (0.169 * pull - 0.286 * hit - 0.136 * follow)
+      bank += hand * 0.168 * hit
+      shift += hand * (0.031 * pull - 0.055 * hit)
+      nod -= 0.126 * hit
+      jaw = blend(jaw, 0.533, active)
       break
     case 'hook':
     case 'rake': {
       const high = attack === 'rake'
-      twist = twist * (1 - pull - hit) + hand * ((high ? 0.5 : 0.676) * pull - 0.32 * hit - 0.41 * follow)
-      bank += hand * (0.182 * pull - 0.119 * hit - 0.115 * follow)
-      lean += -0.08 * pull + 0.23 * hit + 0.066 * follow
-      nod += -0.2 * pull + 0.217 * hit
-      jaw += 0.281 * pull + 0.156 * hit
-      crouch += 0.058 * pull + 0.049 * follow
+      // Hips lead the sweep. The wrist is still accelerating when the
+      // torso starts braking, and travels past the centre after impact.
+      twist = twist * (1 - active) + hand * ((high ? 0.482 : 0.664) * pull - 0.372 * hit - 0.306 * follow)
+      bank = bank * (1 - active) + hand * (0.146 * pull - 0.137 * hit - 0.087 * follow)
+      lean += -0.177 * pull + 0.177 * hit + 0.051 * follow
+      nod += -0.201 * pull + 0.092 * hit - 0.145 * follow
+      jaw += 0.307 * pull + 0.174 * hit
+      crouch += 0.042 * pull + 0.054 * follow
+      shift = shift * (1 - active) + hand * (0.06 * pull - 0.061 * hit - 0.018 * follow)
       break
     }
     case 'pounce':
-      crouch += 0.145 * pull - 0.087 * flight + 0.061 * hit
-      jump = 0.321 * flight
-      lean += 0.073 * pull - 0.32 * flight + 0.16 * hit
-      nod -= 0.168 * flight
-      jaw += 0.42 * flight + 0.253 * hit
-      reach += 0.019 * hit
+      crouch += 0.132 * pull - 0.109 * flight + 0.084 * hit
+      jump = 0.302 * flight
+      lean += 0.116 * pull - 0.31 * flight + 0.143 * hit
+      nod -= 0.195 * flight
+      jaw += 0.379 * flight + 0.228 * hit
+      reach += 0.036 * hit
       break
     case 'hammer':
-      lean += -0.57 * pull + 0.642 * hit + 0.1 * follow
-      crouch += 0.157 * hit
-      nod += -0.29 * pull + 0.26 * hit
-      jaw += 0.353 * pull
+      lean += -0.616 * pull + 0.513 * hit + 0.11 * follow
+      twist += hand * (0.144 * pull - 0.133 * hit)
+      crouch += 0.152 * hit
+      nod += -0.279 * pull + 0.156 * hit
+      jaw += 0.358 * pull
       break
   }
+  // Work in facing space. The torso and the IK solver share this frame.
+  lean += 0.052 * g.front * g.weight + 0.021 * Math.sin(2.6 * a.clock)
+  twist += 0.062 * g.bank
+  bank -= 0.067 * g.bank
   return {
     mode,
     attack,
@@ -139,10 +158,14 @@ export function infectedPose(a) {
     hit,
     flight,
     follow,
+    after,
+    fade,
+    span: action?.span,
     wave,
     sway,
     shout,
     rush,
+    grasp,
     drag,
     sign,
     lean,
@@ -154,108 +177,6 @@ export function infectedPose(a) {
     jaw,
     tilt,
     reach,
+    shift,
   }
-}
-
-export function infectedArm(l, g, pose) {
-  const { s, arm, fore, hand, knuckles } = l
-  const { mode, attack, hand: lead, wave, sway, shout, rush, hit, pull, flight, follow, drag, sign } = pose
-  const swing = -s * g.armDrive
-  let pitch = -0.55,
-    spread = 0.125,
-    out = 0.173,
-    elbow = -0.39,
-    wrist = 0.28,
-    curl = 0.27
-  switch (mode) {
-    case 'shambler':
-      if (drag) {
-        pitch = -0.4 + 0.217 * swing + 0.126 * s * sway
-        elbow = -0.146 - 0.065 * wave
-        wrist = 0.46 + 0.1 * sway
-        out = 0.133
-      } else {
-        pitch = -1.68 + 0.184 * s * wave + 0.128 * swing
-        elbow = -0.35 + 0.126 * wave
-        wrist = 0.634 + 0.191 * s * wave
-        spread = 0.131 + 0.111 * s * wave
-      }
-      break
-    case 'runner':
-      pitch = -0.36 + (0.69 + 0.62 * rush) * swing - 1.14 * shout - 0.216 * rush
-      spread = 0.212 + 0.215 * rush + 0.512 * shout
-      out = 0.22 + 0.22 * rush + 0.459 * shout
-      elbow = -0.649 - 0.647 * rush + 0.26 * swing + 0.28 * shout
-      wrist = 0.23 - 0.36 * rush
-      curl += 0.21 * rush
-      break
-    case 'limper':
-      pitch = s === sign ? -0.396 + 0.179 * swing : -1.11 + 0.211 * wave
-      elbow = s === sign ? -0.178 : -0.691 + 0.2 * wave
-      wrist = 0.465 * s
-      break
-    case 'stalker':
-      pitch = -1.14 + 0.48 * swing + 0.08 * sway
-      spread = 0.587
-      elbow = -0.654 + 0.277 * swing
-      out = 0.34
-      curl = 0.55
-      break
-    case 'brute':
-      pitch = -0.296 + 0.48 * swing + 0.1 * s * wave
-      elbow = -0.178 - 0.099 * sway
-      out = 0.291
-      wrist = 0.314
-      curl = 0.61
-      break
-    case 'weaver':
-      pitch = -0.92 + 0.673 * swing + 0.156 * s * wave
-      elbow = -0.832 + 0.315 * s * wave
-      spread = 0.367 + 0.24 * s * wave
-      out = 0.282
-  }
-  const amount = pull + hit,
-    dominant = s === lead
-  const target = (current, wind, strike) => current * (1 - amount) + pull * wind + hit * strike
-  switch (attack) {
-    case 'bite':
-      pitch = target(pitch, -1.34, -2.31) + 0.26 * follow
-      spread = target(spread, 0.69, -0.263) - 0.22 * follow
-      out = target(out, 0.49, 0.128)
-      elbow = target(elbow, -0.738, -0.431) - 0.42 * follow
-      break
-    case 'tackle':
-      pitch = target(pitch, 0.17, dominant ? -1.63 : -1.32)
-      spread = target(spread, 0.698, -0.134)
-      elbow = target(elbow, -1.234, -0.789) - 0.215 * follow
-      break
-    case 'hook':
-    case 'rake': {
-      const high = attack === 'rake'
-      pitch =
-        target(pitch, dominant ? (high ? -2.52 : -1.375) : -0.51, dominant ? -2.074 : -0.544) +
-        (high ? 0.84 : 0.234) * follow
-      spread =
-        target(spread, dominant ? 0.794 : 0.127, dominant ? -0.085 : 0.49) - (dominant ? 0.47 : 0) * follow
-      out = target(out, dominant ? 0.605 : 0.18, dominant ? 0.118 : 0.295)
-      elbow = target(elbow, dominant ? -0.996 : -0.543, dominant ? -0.185 : -0.87) - 0.557 * follow
-      break
-    }
-    case 'pounce':
-      pitch = target(pitch, 0.137, -2.225) - 1.031 * flight
-      spread = target(spread, 0.865, -0.261)
-      elbow = target(elbow, -0.696, -0.305) - 0.36 * follow
-      break
-    case 'hammer':
-      pitch = target(pitch, -2.623, -1.988) + 0.549 * follow
-      elbow = target(elbow, -0.895, -0.226)
-      spread = target(spread, -0.125, -0.263)
-      out = target(out, 0.072, 0.057)
-      curl = 0.78
-      break
-  }
-  arm.rotation.set(pitch, s * spread, s * out, 'YXZ')
-  fore.rotation.set(elbow, 0, -s * 0.105)
-  hand.rotation.set(target(wrist, 0.42, -0.294) - 0.252 * follow, s * (0.13 + 0.19 * hit), -s * 0.125)
-  if (knuckles) knuckles.rotation.z = -s * target(curl, 0.08, 0.9)
 }

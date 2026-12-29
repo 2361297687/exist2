@@ -19,8 +19,8 @@ const names = [
   ...sides.flatMap((s) => ['thigh', 'shin', 'foot', 'arm', 'fore', 'hand', 'knuckles'].map((n) => n + s)),
 ]
 const patterns = new Map()
-const jacketDye = [0x99a3ba, 0x7eacc6, 0xc67869, 0xe2e2db, 0xa48b69, 0x86ad98]
-const faceDye = [0xe5e0d3, 0xaea8a0, 0xbeb9b1, 0xc5c4bd, 0xd2c6bc, 0xe7dbc7]
+const jacketDye = [0x99a3ba, 0x92abb4, 0xbe826e, 0xd0c8b9, 0xa48b69, 0x90a28a]
+const faceDye = [0xe5e0d3, 0xbdbeb9, 0xcac5bd, 0xc5c4bd, 0xd2cebe, 0xddd9c9]
 const hips = (p) => ['pelvis', 'chest', soft(p.y, 0.047, 0.317)]
 function portrait(c, { v, female, zombie, skin }) {
   const mat = [!zombie ? 0 : female ? 2 : 1, zombie ? faceDye[v] : 0xffffff, zombie ? 1.49 : 1.13, 0.235]
@@ -460,6 +460,11 @@ function torso(c, style) {
     if (zombie) {
       const rag = (1 - f) ** 7 * (0.033 * Math.cos(6 * p.t + v) + 0.018 * Math.sin(p.t * 13))
       p.y += rag
+      // Broken shoulder line and a rounded, sunken collar.
+      const back = Math.max(-p.cos, 0) * bell(p.y, 0.419, 0.125)
+      p.z -= 0.032 * back
+      p.y += 0.026 * back + 0.016 * Math.sin(p.t + v) * bell(p.y, 0.48, 0.076)
+      p.shade *= 1 - 0.23 * back * bell(p.x, 0, 0.033)
       p.shade *= 1 - 0.39 * bell(p.y, 0.493, 0.096) * Math.max(p.cos, 0)
     }
     p.shade *= 0.86 + 0.122 * fold + 0.065 * Math.cos(10 * p.t + 17 * f) - 0.2 * bell(p.y, 0.12, 0.017)
@@ -764,13 +769,14 @@ function sleeve(c, s, { v, skin, jacket, zombie, female }) {
   for (let i = 0; i < 4; i++) {
     const z = 0.032 - i * 0.021,
       d = 0.019 * Math.abs(1 - i)
-    const end = zombie ? -0.244 + d * 0.45 : -0.194
+    const end = zombie ? -0.251 + d * 0.52 : -0.194
+    const spread = zombie ? (1.5 - i) * 0.009 : 0
     c.cord(
       [
         [x, -0.154, z, 0.014],
-        [x + s * 0.005, end + 0.021, z, 0.012],
-        [x - s * (zombie ? 0.009 : 0.023), end, z, 0.009],
-        [x - s * (zombie ? 0.02 : 0.043), end + (zombie ? 0.006 : 0.019), z, 0.005],
+        [x + s * 0.005, end + 0.021, z + spread * 0.56, 0.012],
+        [x - s * (zombie ? 0.009 : 0.023), end, z + spread, 0.009],
+        [x - s * (zombie ? 0.02 : 0.043), end + (zombie ? 0.009 : 0.019), z + spread, 0.005],
       ],
       0.009,
       glove,

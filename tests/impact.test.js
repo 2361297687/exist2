@@ -383,3 +383,22 @@ test('falling limbs remain within reach without a second launch after ground con
     assert.ok(rag.landed)
   }
 })
+
+test('a raised elbow can finish rolling after the usual rest time without a second landing', () => {
+  const { a, advance, g } = posedTarget('fore1', 4, 'Revolver', (actor) => {
+    actor.body.rotation.x = 0.33
+    for (const l of actor.limbs) {
+      l.arm.rotation.set(-2.2, 0.2 * l.s, 0.3 * l.s)
+      l.fore.rotation.x = -0.8
+    }
+  })
+  const rag = a.ragdoll
+  advance(1.6)
+  assert.ok(rag.nodes.some((n) => n.p.distanceTo(n.prev) > 0.006))
+  advance(1.4)
+  assert.ok(rag.ticks > 192 && rag.landed && rag.settled)
+  assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
+  const ticks = rag.ticks
+  advance(1)
+  assert.equal(rag.ticks, ticks)
+})

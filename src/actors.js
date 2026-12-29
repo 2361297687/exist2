@@ -93,7 +93,7 @@ function lowerBody(actor, a, g, t, fall, stance, response) {
   // A crouched attacker is already low, so its knees have less travel.
   const crouched = stance?.crouch ?? 0
   let height = 0.899 - crouch + breath - crouched - fold * (1 - 1.83 * crouched)
-  pelvis.position.set((-0.031 * g.load + 0.022 * g.bank) * (1 - fall), 0, 0)
+  pelvis.position.set((-0.031 * g.load + 0.022 * g.bank + (stance?.shift ?? 0)) * (1 - fall), 0, 0)
   // The hip on the reaching side leads, while the opposite shoulder follows.
   pelvis.rotation.set(
     0.021 * weight,
@@ -279,9 +279,9 @@ export class Actor {
     const yaw = wrap(g.aim - g.hips)
     let lean, twist, bank
     if (zombie) {
-      lean = stance.lean + 0.052 * g.front * weight + 0.022 * breath
-      twist = stance.twist + 0.062 * g.bank
-      bank = stance.bank - 0.067 * g.bank
+      lean = stance.lean
+      twist = stance.twist
+      bank = stance.bank
     } else {
       lean =
         0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.26 * a.hit - 0.079 * a.kick
@@ -359,7 +359,7 @@ export class Actor {
         const offset = s < 0 ? 0 : melee ? 0.119 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
         reach(l, grip, melee, offset, cycle)
       } else if (zombie) {
-        infectedArm(l, g, stance)
+        infectedArm(l, g, stance, this.model.position.y + body.position.y)
         if (pose) {
           arm.rotation.x += pose['armX' + s]
           arm.rotation.z += pose['armZ' + s]

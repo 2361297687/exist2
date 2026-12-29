@@ -36,6 +36,20 @@ export function characterMaterial(map, details) {
         vec2 st=vec2(.246,.74)+vec2(localPos.x,localPos.y-.692)*1.16;
         pigment=mix(tex,texture2D(detailMap,st).rgb*.806,scalp);
       }
+      // Stains stay registered to the jaw and collar as the skin deforms.
+      if(id==1.||id==2.){
+        vec2 q=localPos.xy;
+        float front=smoothstep(.075,.144,localPos.z);
+        float sockets=1.-smoothstep(.4,1.4,length((vec2(abs(q.x),q.y)-vec2(.032,.731))/vec2(.023,.016)));
+        float chin=1.-smoothstep(.022,.065,length((q-vec2(.003,.643))*vec2(.81,1.))+.044*(grime.r-.5));
+        pigment*=mix(vec3(.83,.93,.87),vec3(.29,.24,.27),front*sockets);
+        pigment*=mix(vec3(1.),vec3(.67,.19,.16),front*chin);
+      }
+      if(id==6.){
+        float collar=length((localPos.xy-vec2(.014,.522))*vec2(1.26,.84));
+        float stain=1.-smoothstep(.075,.208,collar+.179*(grime.r-.5));
+        pigment*=mix(vec3(1.),vec3(.68,.26,.2),stain*smoothstep(-.087,.125,localPos.z));
+      }
       if(id==10.)pigment*=mix(vec3(.49,.35,.34),vec3(.99),smoothstep(.239,.61,grime.r));
 
       vec3 V=normalize(vViewPosition);

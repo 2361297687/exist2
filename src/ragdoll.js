@@ -236,11 +236,21 @@ export class Ragdoll {
 
   advance(seconds) {
     // Fixed substeps prevent a low rendering rate from changing the result.
-    const target = Math.min(192, Math.floor(seconds / step + 1e-7))
-    if (this.ticks >= target) return
+    // Most falls finish in 1.6 seconds. A late roll over a planted arm
+    // needs time for the torso to touch down before freezing the skeleton.
+    const target = Math.min(330, Math.floor(seconds / step + 1e-7))
+    if (this.settled || this.ticks >= target) return
     while (this.ticks < target) {
       this.integrate()
       this.ticks++
+      if (
+        this.ticks >= 192 &&
+        this.landed &&
+        this.nodes.every((n) => n.p.distanceToSquared(n.prev) < 0.006 ** 2)
+      ) {
+        this.settled = true
+        break
+      }
     }
     this.updateTargets()
   }
@@ -291,7 +301,14 @@ export class Ragdoll {
         // A planted elbow can otherwise prop the torso up indefinitely.
         const release = clamp((Math.min(t, (this.contactTick ?? this.ticks) * step) - 0.58) * 0.67, 0, 0.27)
         const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
-        limitSpan(shoulder, elbow, spine, Math.max(-0.302, start - slack), Math.min(0.16, start + slack), k)
+        limitSpan(
+          shoulder,
+          elbow,
+          spine,
+          Math.max(-0.302, start - slack),
+          Math.min(0.16 + 0.45 * release, start + slack),
+          k,
+        )
         hinge(shoulder, elbow, wrist, forward, -0.042, 0.265, k)
         hinge(shoulder, elbow, wrist, axis, -0.199, 0.055, k)
       }
@@ -301,7 +318,10 @@ export class Ragdoll {
       if (hit.part === 'arm') {
         const low = points['arm' + hit.limb],
           high = points['arm' + -hit.limb]
-        const weight = clamp((1.26 - low.y) / 0.78, 0, 1) * Math.min(1, t / 0.31)
+        // Relax the forced roll once the shoulder takes the load. Holding
+        // the initial tilt can lock a raised elbow underneath the chest.
+        const relax = 1 - 0.29 * clamp((t - 0.68) / 0.47, 0, 1)
+        const weight = clamp((1.26 - low.y) / 0.78, 0, 1) * Math.min(1, t / 0.31) * relax
         const arc = (0.312 + 0.072 * hit.strength) * weight
         const lift = Math.max(0, arc - (high.y - low.y)) * 0.115
         high.y += lift

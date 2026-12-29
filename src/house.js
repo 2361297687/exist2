@@ -76,7 +76,7 @@ export function house(scene, textures) {
   section(6.06, 0.012, 0.334, 10.08, 0.94, 1.517)
   section(3.67, 0.01, 5.56, 5.54, 0.94, 6.665)
   section(11.71, 0.01, 7.28, 13.47, 0.58, 8.31)
-  const doorMesh = section(13.66, 0, 3.3, 13.78, 2.61, 5.2)
+  const doorMesh = section(13.66, 0, 3.3, 13.78, 2.61, 5.2, wall)
   doorMesh.geometry.translate(-door.x, 0, -3.3)
   doorMesh.position.set(door.x, 0, 3.3)
   section(8.75, 0.941, 0.59, 9.95, 0.946, 1.408, empty)
@@ -144,7 +144,10 @@ export function house(scene, textures) {
     const target = game.open ? PI * 0.476 : 0
     if (game.elapsed === 0) doorMesh.rotation.y = 0
     doorMesh.rotation.y += (target - doorMesh.rotation.y) * (1 - Math.exp(-dt * 11))
-    wall.opacity = game.players.every((p) => p.x > 13.35) ? 0.14 : 1
+    // Reveal the attackers beyond the lintel as the door swings out,
+    // including when one of the two players stays inside.
+    const reveal = game.players.every((p) => p.x > 13.35) ? 1 : Math.min(1, doorMesh.rotation.y)
+    wall.opacity = reveal < 0.001 ? 1 : 1 - 0.86 * reveal
     wall.depthWrite = wall.opacity === 1
     for (const { anchor, name } of tools) anchor.visible = !game.players.some((p) => p.weapon === name)
     light.material.opacity = 0.14 + 0.013 * Math.sin(game.elapsed * 18)
