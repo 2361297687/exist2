@@ -1,3 +1,5 @@
+import { Ragdoll } from './ragdoll.js'
+import { kick, shotContact } from './targeting.js'
 import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
 import { reaction, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet } from './motion.js'
@@ -135,6 +137,9 @@ function person(x, z) {
     angle: 1.83,
     hit: 0,
     kick: 0,
+    climb: 0,
+    drift: 0,
+    aimPitch: 0,
     cool: 0,
     weapon: null,
     ammo: 0,
@@ -271,6 +276,7 @@ export class Game {
       this.end = 'escaped'
     } else if (weapons[item.name]) {
       p.weapon = item.name
+      p.climb = p.drift = 0
       p.ammo = weapons[p.weapon].capacity
       p.loading = 0
       p.cool = 0.17
@@ -355,18 +361,21 @@ export class Game {
     if (a.hp > 0) advanceFeet(a, a.x - x, a.z - z, dt)
   }
 
-  shoot(p, w) {
+  shoot(p, w, sight) {
     p.cool = w.delay
     p.ammo--
     p.kick = 1
-    this.events.push({ type: 'shot', x: p.x, z: p.z, angle: p.angle, weapon: p.weapon })
+    const pitch = sight?.slope ?? (sight ? 0 : p.climb * 0.92)
+    this.events.push({ type: 'shot', x: p.x, z: p.z, angle: p.angle, weapon: p.weapon, slope: pitch })
     const victims = new Set()
     for (let i = 0; i < (w.pellets || 1); i++) {
-      const angle = p.angle + w.spread * (this.random() * 2 - 1)
+      const spread = sight?.focus && !w.pellets ? w.spread * (0.22 + 9 * p.climb) : w.spread
+      const angle = p.angle + (sight ? 0 : p.drift * 0.68) + spread * (this.random() * 2 - 1)
+      const slope = pitch + (w.pellets ? spread * 0.69 * (this.random() * 2 - 1) : 0)
       const dx = Math.sin(angle),
         dz = Math.cos(angle)
       let reach = ray(p.x, p.z, dx, dz, w.melee || 23, this.blocks)
-      let victim
+      let victim, contact
       for (const a of this.enemies) {
         if (a.hp <= 0) continue
         const x = a.x - p.x,
@@ -380,22 +389,34 @@ export class Game {
             ray(p.x, p.z, x, z, 1, this.blocks) >= 1
           )
             victims.add(a)
+        } else if (a.rig) {
+          if (depth < -1 || depth > reach + 1.3 || Math.abs(dz * x - dx * z) > 1.35) continue
+          const hit = shotContact(a, p, dx, dz, slope, sight?.focus)
+          if (!hit || hit.depth >= reach) continue
+          contact = hit
+          reach = hit.depth
+          victim = a
         } else if (depth > 0 && depth < reach && Math.abs(dz * x - dx * z) < 0.43) {
+          // Distant, culled enemies have no rendered skeleton.
+          const y = 1.38 + slope * depth
+          if (y < 0 || y > 1.8) continue
           reach = depth
           victim = a
+          contact = null
         }
       }
       if (!w.melee)
-        this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, reach, wall: !victim && reach < 23 })
+        this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, slope, reach, wall: !victim && reach < 23 })
       if (victim) {
         const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
-        this.damage(victim, w.damage, p, angle, offset, reach)
+        this.damage(victim, w.damage, p, angle, offset, reach, contact)
       }
     }
+    if (!w.melee) kick(p, w)
     for (const a of victims) this.damage(a, w.damage, p)
   }
 
-  damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a)) {
+  damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a), contact = null) {
     if (a.hp <= 0) return
     a.hp -= amount
     a.hit = 0.205
@@ -409,11 +430,25 @@ export class Game {
     a.impact = reaction(a, weapon?.impulse ?? 0.74, range, angle, offset, (x, z, dir, limit) =>
       ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
     )
+    const hit = a.impact
+    hit.part = contact?.part ?? 'chest'
+    hit.limb = contact?.side ?? 0
+    hit.point = contact?.point ?? { x: a.x, y: 1.19, z: a.z }
+    hit.slope = contact?.slope ?? 0
+    if (hit.lethal) {
+      hit.walls = this.blocks.filter(
+        ([x0, z0, x1, z1]) => x0 < a.x + 4 && x1 > a.x - 4 && z0 < a.z + 4 && z1 > a.z - 4,
+      )
+      hit.vx = a.pose.vx
+      hit.vz = a.pose.vz
+      if (a.rig) a.ragdoll = new Ragdoll(a.rig, hit)
+    }
     interrupt(a)
     if (a.hp <= 0) p.kills++
     else a.cool = Math.max(a.cool, 0.31)
     this.events.push({
       type: 'blood',
+      point: hit.point,
       x: a.x,
       z: a.z,
       angle: a.fall,
@@ -433,11 +468,15 @@ export class Game {
     p.hit = Math.max(0, p.hit - dt)
     p.invincible = Math.max(0, p.invincible - dt)
     p.kick = Math.max(0, p.kick - dt * 6)
+    const recovery = Math.exp(-dt * 5.7)
+    p.climb *= recovery
+    p.drift *= recovery
     const speed = input.run ? 5.45 : 3.82
     const dx = input.dx || 0,
       dz = input.dz || 0
     if (input.angle != null) p.angle = input.angle
     else if (dx || dz) p.angle = Math.atan2(dx, dz)
+    p.aimPitch += (Math.atan(input.sight?.slope ?? 0) - p.aimPitch) * (1 - Math.exp(-dt * 23))
     this.move(p, dx * dt * speed, dz * dt * speed, dt)
     const w = weapons[p.weapon]
     if (!w) return
@@ -448,7 +487,8 @@ export class Game {
     } else if ((input.reload || (!p.ammo && !p.cool)) && p.ammo < w.capacity) {
       p.loading = w.reload * (1 - p.ammo / w.capacity)
       this.events.push({ type: 'equip' })
-    } else if (!p.cool && p.ammo > 0 && (input.pressed || (input.fire && w.auto))) this.shoot(p, w)
+    } else if (!p.cool && p.ammo > 0 && (input.pressed || (input.fire && w.auto)))
+      this.shoot(p, w, input.sight)
   }
 
   attack(a, dt) {
@@ -463,6 +503,18 @@ export class Game {
   pursue(a, alive, dt) {
     if (a.hp <= 0) {
       a.dead += dt
+      if (a.ragdoll) {
+        const rag = a.ragdoll
+        const landed = rag.landed
+        rag.advance(a.dead)
+        const left = rag.points['hip-1'],
+          right = rag.points.hip1
+        a.x = (left.x + right.x) * 0.5
+        a.z = (left.z + right.z) * 0.5
+        if (!landed && rag.landed && alive.some((p) => distance(a, p) < 10))
+          this.events.push({ type: 'land', strength: a.impact.strength })
+        return
+      }
       const ground = a.impact?.duration * landingTime
       if (a.dead - dt < ground && a.dead >= ground && alive.some((p) => distance(a, p) < 10))
         this.events.push({ type: 'land', strength: a.impact.strength })

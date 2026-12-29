@@ -1,6 +1,7 @@
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
 import { Sound } from './effects.js'
+import { reticle } from './targeting.js'
 
 const $ = (id) => document.getElementById(id)
 const audio = new Sound()
@@ -139,7 +140,7 @@ function worldDirection(x, y) {
 }
 function inputs(p, i) {
   const two = i === 1
-  let dir, angle
+  let dir, angle, sight
   if (two) {
     dir = worldDirection(axis('ArrowRight', 'ArrowLeft'), axis('ArrowDown', 'ArrowUp'))
     const target = game.enemies
@@ -148,7 +149,13 @@ function inputs(p, i) {
     if (target) angle = Math.atan2(target.x - p.x, target.z - p.z)
   } else {
     dir = worldDirection(axis('KeyD', 'KeyA') + move[0], axis('KeyS', 'KeyW') + move[1])
-    if (pointer.active) angle = view.aim(p, pointer)
+    if (pointer.active && !look[0] && !look[1]) {
+      sight =
+        p.weapon && !weapons[p.weapon].melee
+          ? view.sight(p, reticle(p, pointer, innerHeight), game.enemies)
+          : null
+      angle = sight?.angle ?? view.aim(p, pointer)
+    }
     if (look[0] || look[1]) {
       const { dx, dz } = worldDirection(look[0], look[1] / 0.74)
       angle = Math.atan2(dx, dz)
@@ -157,6 +164,7 @@ function inputs(p, i) {
   const fire = two ? keys.has('Period') : pointer.down
   return {
     ...dir,
+    sight,
     angle,
     fire,
     pressed: two ? keys.has('Period') : pressed.has('fire') || Math.hypot(...look) > 0.4,
@@ -217,8 +225,9 @@ function hud() {
   $('clock').textContent = timer(game.time)
   $('district').textContent = district
   $('reticle').hidden = !pointer.active || !p.weapon
-  $('reticle').style.left = pointer.x + 'px'
-  $('reticle').style.top = pointer.y + 'px'
+  const cross = reticle(p, pointer, innerHeight)
+  $('reticle').style.left = cross.x + 'px'
+  $('reticle').style.top = cross.y + 'px'
   $('reticle').classList.toggle('loading', p.loading > 0)
   $('damage').style.opacity = Math.min(1, p.hit * 1.75 + Math.max(0, (55 - p.hp) / 120))
   prompt($('action'), p)

@@ -58,10 +58,11 @@ export class Effects {
       const dx = Math.sin(e.angle),
         dz = Math.cos(e.angle),
         reach = weapons[e.weapon].muzzle,
+        height = 1.38 + Math.max(-0.67, Math.min(0.45, e.slope)) * reach,
         x = e.x + dx * reach,
         z = e.z + dz * reach
       this.shake = e.weapon === 'Shotgun' ? 0.121 : 0.057
-      this.light.position.set(x, 1.49, z)
+      this.light.position.set(x, height, z)
       this.light.intensity = 11
       this.ground.uniforms.flash.value.set(x, z, 1)
       for (const [w, h, c] of [
@@ -69,7 +70,7 @@ export class Effects {
         [1.62, 0.921, 0xffc861],
         [0.712, 0.331, 0xfff7bd],
       ]) {
-        const o = glow(g, x, 1.487, z, w, h, c, 1.7, halo)
+        const o = glow(g, x, height, z, w, h, c, 1.7, halo)
         o.material.rotation = Math.atan2((dx - dz) * 0.74, dx + dz)
         this.add(o, 0.103, (t) => (o.material.opacity = 2.2 * t))
       }
@@ -86,33 +87,33 @@ export class Effects {
         shell.rotation.y = e.angle + a * 13
       })
       for (let i = 0; i < 5; i++) {
-        const smoke = glow(g, x, 1.32, z, 0.5, 0.5, 0xb5bdcc, 0.19, cloud)
+        const smoke = glow(g, x, height, z, 0.5, 0.5, 0xb5bdcc, 0.19, cloud)
         this.add(smoke, 0.33 + Math.random() * 0.33, (t, s) => {
           const w = (1 - t) * 0.926 + 0.234
           smoke.scale.set(w, w, 1)
-          smoke.position.set(x + dx * s * (1 + i * 0.5), 1.468 + s * 0.8, z + dz * s * (1 + i * 0.5))
+          smoke.position.set(x + dx * s * (1 + i * 0.5), height + s * 0.8, z + dz * s * (1 + i * 0.5))
           smoke.material.opacity = 0.17 * t
         })
       }
     }
     if (e.type === 'trail') {
-      const len = Math.min(8, e.reach)
+      const len = Math.min(8, e.reach, e.slope < 0 ? -1.38 / e.slope : Infinity)
       const tracer = box(
         g,
         new T.MeshBasicMaterial({ color: 0xffde99, transparent: true, depthWrite: false }),
         e.x + (e.dx * len) / 2,
-        1.461,
+        1.38 + (e.slope * len) / 2,
         e.z + (e.dz * len) / 2,
         0.013,
         0.013,
-        len,
+        len * Math.hypot(1, e.slope),
       )
-      tracer.rotation.y = Math.atan2(e.dx, e.dz)
+      tracer.rotation.set(-Math.atan(e.slope), Math.atan2(e.dx, e.dz), 0, 'YXZ')
       this.add(tracer, 0.05, (t) => (tracer.material.opacity = 0.53 * t))
       if (e.wall) this.particles(e.x + e.dx * (e.reach - 0.12), e.z + e.dz * (e.reach - 0.12), 0, false)
     }
     if (e.type === 'blood') {
-      this.particles(e.x, e.z, e.angle, true)
+      this.particles(e.point.x, e.point.z, e.angle, true, e.point.y)
       const size = e.kill ? 3.23 : 1.49
       // Anchor the stain along the slide, even when a wall turns the landing.
       const slide = e.kill ? 0.72 * e.travel : 0
@@ -134,13 +135,13 @@ export class Effects {
     }
   }
 
-  particles(x, z, angle, blood) {
+  particles(x, z, angle, blood, height = 1.33) {
     for (let i = 0; i < (blood ? 20 : 8); i++) {
       const v = Math.random() * 4 + 1.2,
         a = angle + (Math.random() - 0.5) * (blood ? 1.49 : 6.28)
       const r = (blood ? 0.056 : 0.031) * Math.random() + 0.009
       const o = new T.Object3D()
-      o.position.set(x, 1.33, z)
+      o.position.set(x, height, z)
       o.scale.set(r, r, 2.1 * r)
       o.rotation.y = a
       const dy = Math.random() * 3
@@ -148,7 +149,7 @@ export class Effects {
         if (o.position.y > 0.031) {
           o.position.set(
             x + v * s * Math.sin(a),
-            Math.max(0.029, 1.33 + dy * s - 11 * s * s),
+            Math.max(0.029, height + dy * s - 11 * s * s),
             z + v * s * Math.cos(a),
           )
           if (o.position.y < 0.031) o.scale.y = 0.012

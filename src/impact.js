@@ -38,12 +38,6 @@ export function reaction(a, impulse, range, angle, offset, clearance) {
     angle,
     range,
     strength,
-    // Freeze the support leg and attack at the instant of the hit. No
-    // animation randomness is sampled while rendering a resting body.
-    phase: a.clock * 2.3 + a.pose.phase * Math.PI * 2 + a.variant * 1.73,
-    load: a.pose.load,
-    drive: a.pose.drive,
-    striking: a.action?.hand ?? 0,
     deflect,
     side,
     front,

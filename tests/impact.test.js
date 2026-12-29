@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 } from 'three'
+import { Group, MeshBasicMaterial, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
-import { landingPose, restingHeight, release } from '../src/fallPose.js'
-import { impactFrame } from '../src/impact.js'
+import { capture, sightLine, reticle } from '../src/targeting.js'
+import { dress } from '../src/people.js'
 import { startPose } from '../src/motion.js'
 
 function rangeTest() {
@@ -14,7 +14,15 @@ function rangeTest() {
   a.pose = startPose(a)
   function shoot(weapon, range, hp = 1) {
     const w = weapons[weapon]
-    Object.assign(p, { weapon, ammo: 10, x: 19, z: 6 + (w.muzzle ?? 0) + range, angle: Math.PI })
+    Object.assign(p, {
+      weapon,
+      ammo: 10,
+      climb: 0,
+      drift: 0,
+      x: 19,
+      z: 6 + (w.muzzle ?? 0) + range,
+      angle: Math.PI,
+    })
     Object.assign(a, { x: 19, z: 6, hp, dead: 0, impact: null })
     g.shoot(p, w)
     assert.ok(a.impact, weapon)
@@ -61,61 +69,128 @@ test('point blank shotgun pellets produce one bounded knockback, while melee ign
   assert.ok(!graze.lethal && graze.travel > shoot('Pistol', 12, 100).travel)
 })
 
-test('impact strength controls flight, knee flexion, arm spread and settling', () => {
-  const { shoot } = rangeTest()
-  const near = shoot('Revolver', 0.1),
-    far = shoot('Revolver', 14)
-  const early = (hit) => impactFrame({ ...hit, time: 0.2 })
-  assert.ok(near.duration < far.duration)
-  for (const key of ['lift', 'tip', 'slide']) assert.ok(early(near)[key] > early(far)[key], key)
-  const hard = landingPose(near),
-    soft = landingPose(far)
-  assert.ok(hard.limbs.some((l, i) => l.shin.angleTo(soft.limbs[i].shin) > 0.35))
-  assert.ok(hard.limbs.some((l, i) => l.arm.angleTo(soft.limbs[i].arm) > 0.54))
-  assert.ok(release(0.5, hard.limbs[0].legDelay) !== release(0.5, hard.limbs[1].legDelay))
-  assert.deepEqual(landingPose(near), hard)
-  for (const hit of [near, far]) {
-    const settled = impactFrame({ ...hit, time: hit.duration })
-    assert.deepEqual(settled, impactFrame({ ...hit, time: hit.duration + 1 }))
-    assert.equal(settled.slide, 1)
-    assert.equal(settled.bounce, 0)
+// Exercise the real bind lengths and the path from a mouse ray through
+// the weapon to a moving bone, without needing WebGL or a recorded clip.
+function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot = () => {}) {
+  const { g, p, a } = rangeTest()
+  const root = new Group()
+  root.position.set(a.x, 0, a.z)
+  const actor = { root, ...dress(root, new MeshBasicMaterial(), 0) }
+  actor.model.position.y = 0.94
+  for (const l of actor.limbs) l.arm.rotation.x = -1.12
+  beforeShot(actor)
+  a.rig = capture(actor)
+  Object.assign(p, { weapon, ammo: 6, x: a.x, z: a.z + range })
+  const target = a.rig[key]
+  const camera = new Vector3(10, 17, 16)
+  const focus = sightLine(new Ray(camera, target.clone().sub(camera).normalize()), [a])
+  assert.ok(focus)
+  const { x, y, z } = focus.point
+  const d = Math.hypot(x - p.x, z - p.z)
+  p.angle = Math.atan2(x - p.x, z - p.z)
+  g.shoot(p, weapons[weapon], { focus, slope: (y - 1.38) / d })
+  assert.ok(a.impact)
+  const advance = (seconds) => {
+    for (let i = 0; i < Math.round(seconds * 120); i++) g.pursue(a, [p], 1 / 120)
+  }
+  return { g, a, p, advance, points: a.ragdoll?.points }
+}
+
+test('aim selects skull, torso, hands and legs on both sides of the live skeleton', () => {
+  for (const [key, part, limb] of [
+    ['skull', 'head', 0],
+    ['waist', 'chest', 0],
+    ['hand-1', 'arm', -1],
+    ['hand1', 'arm', 1],
+    ['shin-1', 'leg', -1],
+    ['shin1', 'leg', 1],
+  ]) {
+    const { a, g } = posedTarget(key)
+    assert.equal(a.impact.part, part, key)
+    assert.equal(a.impact.limb, limb, key)
+    assert.ok(g.events.find((e) => e.type === 'blood').point.distanceTo(a.rig[key]) < 0.13)
   }
 })
 
-test('a strike and a change of supporting leg produce different rests at the same range', () => {
-  const { a, shoot } = rangeTest()
-  a.pose.load = 0.89
-  a.action = { hand: 1, kind: 'hook', time: 0.3 }
-  const left = landingPose(shoot('Rifle', 4))
-  a.pose.load = -0.89
-  a.action = { hand: -1, kind: 'hook', time: 0.3 }
-  const right = landingPose(shoot('Rifle', 4))
-  assert.ok(left.limbs[0].thigh.angleTo(right.limbs[0].thigh) > 0.2)
-  assert.ok(left.limbs[0].arm.angleTo(right.limbs[0].arm) > 0.4)
+test('shooting low sweeps the leg back first and pitches the upper body forward', () => {
+  const { a, points, advance } = posedTarget('shin1')
+  advance(0.1)
+  assert.ok(points.shin1.z < a.rig.shin1.z - 0.28)
+  assert.ok(points.shin1.z < points['shin-1'].z - 0.14)
+  assert.ok(points.skull.z > points.hip1.z + 0.12)
+  advance(1.6)
+  assert.ok(points.skull.z > points.hip1.z + 0.3)
 })
 
-test('resting joints stay above the floor for frontal, rear and oblique hits', () => {
-  const { shoot } = rangeTest()
-  for (const weapon of ['SMG', 'Revolver', 'Shotgun']) {
-    const hit = shoot(weapon, weapon === 'SMG' ? 13 : 0.42)
-    for (let i = 0; i < 32; i++) {
-      const side = Math.sin((i * Math.PI) / 16),
-        front = Math.cos((i * Math.PI) / 16)
-      const normal = new Vector3(side, 0, front)
-      const height = restingHeight(side)
-      const { body, limbs } = landingPose({ ...hit, side, front, phase: i * 0.47 })
-      for (const [j, limb] of limbs.entries()) {
-        const s = j ? 1 : -1
-        const descend = (q, length) => new Vector3(0, -length, 0).applyQuaternion(q).dot(normal)
-        const knee = height - s * 0.094 * side - descend(limb.thigh, 0.43)
-        const ankle = knee - descend(limb.thigh.clone().multiply(limb.shin), 0.43)
-        const shoulder = height - new Vector3(s * 0.207, 0.388, 0).applyQuaternion(body).dot(normal)
-        const arm = body.clone().multiply(limb.arm)
-        const elbow = shoulder - descend(arm, 0.302)
-        const wrist = elbow - descend(arm.multiply(limb.fore), 0.324)
-        assert.ok(Math.min(knee, ankle, elbow, wrist) > 0.07)
-        assert.ok(wrist < 0.125 && ankle < 0.17)
-      }
-    }
+test('a skull hit leads the hips backwards, with one landing and a stable rest', () => {
+  const { a, points, g, advance } = posedTarget('skull')
+  advance(0.1)
+  assert.ok(a.rig.skull.z - points.skull.z > a.rig.hip1.z - points.hip1.z + 0.19)
+  advance(1.6)
+  assert.ok(points.skull.z < points.hip1.z - 0.3)
+  assert.ok(a.ragdoll.landed)
+  const pos = points.skull.clone()
+  advance(0.6)
+  assert.deepEqual(points.skull, pos)
+  assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
+})
+
+test('an arm hit twists that shoulder back first and leaves it underneath on the floor', () => {
+  for (const s of [-1, 1]) {
+    const { points, advance } = posedTarget('fore' + s)
+    const low = points['arm' + s],
+      high = points['arm' + -s]
+    advance(0.1)
+    assert.ok(low.z < high.z - 0.06)
+    advance(1.6)
+    assert.ok(low.y + 0.22 < high.y)
+    assert.ok(points['hip' + s].y < points['hip' + -s].y)
   }
+})
+
+test('physics respects ground and wall contacts, fixed steps and the starting gesture', () => {
+  const one = posedTarget('skull'),
+    many = posedTarget('skull')
+  const bent = posedTarget('skull', 4, 'Revolver', (actor) => {
+    actor.limbs[0].arm.rotation.x = 0.1
+    actor.limbs[1].fore.rotation.x = -1.53
+  })
+  one.a.ragdoll.advance(1.6)
+  many.advance(1.6)
+  bent.advance(1.6)
+  assert.deepEqual(one.points, many.points)
+  assert.ok(one.points['hand-1'].distanceTo(bent.points['hand-1']) > 0.1)
+  const wall = posedTarget('skull')
+  wall.a.impact.walls = [[16, 4, 21, 5.4]]
+  wall.advance(2)
+  for (const { p, radius } of wall.a.ragdoll.nodes) {
+    assert.ok(p.y >= radius)
+    assert.ok(p.z >= 5.4 + radius)
+  }
+})
+
+test('more muzzle energy drives the struck bone further in the first tenth of a second', () => {
+  const near = posedTarget('skull', 1.7),
+    far = posedTarget('skull', 12)
+  near.advance(0.1)
+  far.advance(0.1)
+  assert.ok(near.points.skull.z < far.points.skull.z - 0.12)
+})
+
+test('automatic fire moves the sight, changes the next trajectory, then recovers', () => {
+  const { p, g } = rangeTest()
+  p.weapon = 'SMG'
+  p.ammo = 20
+  const mouse = { x: 400, y: 310 }
+  const first = reticle(p, mouse, 800)
+  g.player(p, { fire: true }, 0.01)
+  const second = reticle(p, mouse, 800)
+  assert.ok(second.y < first.y - 5 && second.x !== first.x)
+  g.player(p, { fire: true }, 0.095)
+  const bullets = g.events.filter((e) => e.type === 'trail')
+  assert.equal(bullets[0].slope, 0)
+  assert.ok(bullets[1].slope > 0)
+  assert.ok(reticle(p, mouse, 800).y < second.y)
+  g.player(p, {}, 1)
+  assert.ok(Math.abs(reticle(p, mouse, 800).y - first.y) < 0.2)
 })

@@ -6,6 +6,7 @@ import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
 import { distance } from './game.js'
+import { sightLine } from './targeting.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
@@ -78,6 +79,15 @@ export class View {
     return Math.atan2(v.x - p.x, v.z - p.z)
   }
 
+  sight(p, pointer, enemies) {
+    const angle = this.aim(p, pointer)
+    const focus = sightLine(this.ray.ray, enemies)
+    if (!focus) return { angle }
+    const { x, y, z } = focus.point
+    const range = Math.max(0.18, Math.hypot(x - p.x, z - p.z))
+    return { angle: Math.atan2(x - p.x, z - p.z), slope: (y - 1.38) / range, focus }
+  }
+
   draw(game, dt, events = []) {
     const { scene, street, actors, camera, renderer, ground } = this
     const p = game.players[0],
@@ -102,6 +112,7 @@ export class View {
       if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1], this.characterMaterial))
       const actor = actors.get(a)
       actor.root.visible = !a.monster || game.players.some((k) => distance(a, k) < 18)
+      if (!actor.root.visible && a.hp > 0) a.rig = null
       if (actor.root.visible) {
         const distant = a.monster && game.players.every((k) => distance(k, a) > 5.5)
         actor.model.geometry = actor.geometry(distant)
