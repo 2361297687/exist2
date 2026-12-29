@@ -41,17 +41,24 @@ const closest = new Vector3(),
   bone = new Vector3(),
   ray = new Ray()
 
+export function targets(a) {
+  if (a.hp > 0) return a.rig
+  return a.ragdoll?.falling ? a.ragdoll.targets : null
+}
+
 // Pick against the camera ray, then check the path FROM the shooter. A
 // visible hand can be aimed at even when it overlaps its own torso.
 export function sightLine(cameraRay, enemies) {
   let choice,
     score = Infinity
   for (const a of enemies) {
-    if (a.hp <= 0 || !a.rig || cameraRay.distanceSqToPoint(a.rig.waist) > 2.6) continue
+    const rig = targets(a)
+    if (!rig || cameraRay.distanceSqToPoint(rig.waist) > 2.6) continue
     for (const zone of parts) {
       const [, , start, end, r] = zone
-      const d = cameraRay.distanceSqToSegment(a.rig[start], a.rig[end], closest, bone)
-      const cost = d / (r * r) + 0.0001 * cameraRay.origin.distanceTo(closest)
+      const d = cameraRay.distanceSqToSegment(rig[start], rig[end], closest, bone)
+      // Prefer live targets under the cursor. The muzzle ray still checks occlusion.
+      const cost = (a.hp > 0 ? 0 : 1.2) + d / (r * r) + 0.0001 * cameraRay.origin.distanceTo(closest)
       if (d > r * r || cost >= score) continue
       score = cost
       choice = { a, zone, point: closest.clone() }
@@ -61,13 +68,15 @@ export function sightLine(cameraRay, enemies) {
 }
 
 export function shotContact(a, p, dx, dz, slope, sight) {
+  const rig = targets(a)
+  if (!rig) return null
   ray.origin.set(p.x, 1.38, p.z)
   ray.direction.set(dx, slope, dz).normalize()
   let contact,
     score = Infinity
   for (const zone of parts) {
     const [part, side, start, end, r] = zone
-    const d = ray.distanceSqToSegment(a.rig[start], a.rig[end], closest, bone)
+    const d = ray.distanceSqToSegment(rig[start], rig[end], closest, bone)
     if (d > r * r) continue
     const depth = (closest.x - p.x) * dx + (closest.z - p.z) * dz
     if (depth <= 0.015) continue

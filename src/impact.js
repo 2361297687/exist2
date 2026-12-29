@@ -1,3 +1,5 @@
+import { bodyMass } from './ragdoll.js'
+
 const sat = (x) => Math.max(0, Math.min(1, x))
 const smooth = (x) => {
   const u = sat(x)
@@ -5,6 +7,32 @@ const smooth = (x) => {
 }
 
 export const landingTime = 0.771
+
+// Gameplay scale: convert weapon power to impulse, then J / m to a velocity
+// change. Distance decay follows quadratic drag (dv/dx = -v / length).
+const falloffLength = 9.5
+const impulseScale = 128
+const braking = 7.3 // maximum deceleration from foot contact, m/s²
+
+export function transfer(a, hit) {
+  const old = a.impact
+  const staggered = old && !old.lethal && old.time < old.duration
+  // The feet support vertical load. Only the horizontal projection
+  // contributes to stagger while the victim is still standing.
+  const speed = hit.momentum / (bodyMass * Math.hypot(1, hit.slope))
+  // Carry real residual velocity through the transition. During stagger
+  // the foot solver already follows the shove, so don't count gait twice.
+  hit.vx = staggered ? old.pushX : 0.16 * a.pose.vx
+  hit.vz = staggered ? old.pushZ : 0.16 * a.pose.vz
+  if (!hit.lethal) {
+    hit.pushX = hit.vx + Math.sin(hit.angle) * speed
+    hit.pushZ = hit.vz + Math.cos(hit.angle) * speed
+    const magnitude = Math.hypot(hit.pushX, hit.pushZ)
+    hit.duration = Math.max(hit.duration, magnitude / braking)
+    hit.travel = 0.5 * magnitude * hit.duration
+    if (staggered) hit.residual = impactFrame(old).pose
+  }
+}
 // Keep the short impulse on the bullet ray. If there's no room to lie
 // flat, let the upper body crumple toward the nearest free side instead.
 function landingOffset(a, angle, travel, spin, clearance) {
@@ -23,15 +51,15 @@ function landingOffset(a, angle, travel, spin, clearance) {
 export function reaction(a, impulse, range, angle, offset, clearance) {
   // Attenuate the impulse over the muzzle-to-hit range in metres. Damage
   // stays independent of this curve, including for multi-pellet shots.
-  const power = range == null ? impulse : impulse * (0.52 + 1.12 * Math.exp(-range / 4.8))
+  const power = range == null ? impulse : 1.64 * impulse * Math.exp(-range / falloffLength)
   const strength = smooth((power - 0.29) / 1.38)
   // Measure the impact in the victim’s original facing before any movement.
   const side = Math.sin(angle - a.pose.hips),
     front = Math.cos(angle - a.pose.hips)
   const spin = Math.max(-0.58, Math.min(0.58, offset * 1.28 + side * 0.13))
   const lethal = a.hp <= 0
-  const distance = lethal ? 0.07 + 0.72 * power : 0.025 + 0.079 * power
-  const room = clearance(a.x, a.z, angle, distance + 0.06)
+  const distance = lethal ? 0.07 + 0.72 * power : 0
+  const room = lethal ? clearance(a.x, a.z, angle, distance + 0.06) : 0
   const travel = Math.max(0, Math.min(distance, room - 0.06))
   const deflect = lethal ? landingOffset(a, angle, travel, spin, clearance) : 0
   return {
@@ -42,6 +70,7 @@ export function reaction(a, impulse, range, angle, offset, clearance) {
     side,
     front,
     power,
+    momentum: impulseScale * power,
     spin,
     travel,
     time: 0,
@@ -52,17 +81,48 @@ export function reaction(a, impulse, range, angle, offset, clearance) {
   }
 }
 
+// Local rotations in the standing pose. Carry the last offsets through
+// the next recoil so the struck limb won't snap to rest between rounds.
+function flinch(hit, recoil) {
+  const force = recoil * Math.min(1.48, hit.power)
+  const front = hit.front * force,
+    side = hit.side * force
+  const lean = hit.part === 'leg' ? -0.12 : 0.33
+  const pose = {
+    lean: front * lean,
+    twist: hit.spin * force,
+    bank: -side * lean,
+    nod: (hit.part === 'head' ? 0.56 : 0.12) * front,
+    tilt: -0.19 * side,
+  }
+  for (const s of [-1, 1]) {
+    const arm = hit.part === 'arm' && hit.limb === s ? 1.05 : 0.39
+    pose['armX' + s] = -arm * front
+    pose['armZ' + s] = -arm * side
+    const leg = hit.part === 'leg' && hit.limb === s ? force : 0
+    pose['thighX' + s] = -0.35 * hit.front * leg
+    pose['thighZ' + s] = 0.35 * hit.side * leg
+    pose['shin' + s] = -0.23 * leg
+  }
+  if (hit.residual) {
+    const weight = 1 - smooth(hit.time / 0.085)
+    for (const key in pose) pose[key] += weight * hit.residual[key]
+  }
+  return pose
+}
+
 // A short impulse, yielding knees, accelerating rotation under gravity, then
 // one small rebound. All channels are constant once the body has settled.
 export function impactFrame(hit) {
   const t = sat(hit.time / hit.duration)
-  const peak = hit.lethal ? 0.092 / hit.duration : 0.29
+  const peak = (hit.lethal ? 0.092 : 0.059) / hit.duration
   const recoil = smooth(t / peak) * (1 - smooth((t - peak) / (hit.lethal ? 0.37 : 1 - peak)))
   if (!hit.lethal)
     return {
       side: hit.side,
       front: hit.front,
       recoil,
+      pose: flinch(hit, recoil),
       fall: 0,
       buckle: 0,
       loose: 0,
@@ -90,7 +150,7 @@ export function impactFrame(hit) {
 }
 
 function displacement(t, hit) {
-  if (!hit.lethal) return 1 - (1 - t) ** 3
+  if (!hit.lethal) return 1 - (1 - t) ** 2
   const burst = 0.51 + 0.31 * hit.strength
   return (
     burst * (1 - (1 - sat(t / (0.61 - 0.13 * hit.strength))) ** 2.35) +
@@ -100,6 +160,23 @@ function displacement(t, hit) {
 export function displace(a, dt, move) {
   const hit = a.impact
   if (!hit || hit.time >= hit.duration) return
+  if (!hit.lethal) {
+    // The feet regain balance over the stagger. Integrate the linearly
+    // decreasing velocity exactly, including a partial last step.
+    const left = hit.duration - hit.time
+    const elapsed = Math.min(dt, left)
+    hit.time = Math.min(hit.duration, hit.time + dt)
+    const remaining = 1 - elapsed / left
+    const scale = 0.5 * elapsed * (1 + remaining)
+    const dx = hit.pushX * scale,
+      dz = hit.pushZ * scale
+    const { x, z } = a
+    move(dx, dz)
+    // Remove only the blocked velocity component when sliding along a wall.
+    hit.pushX = Math.abs(a.x - x - dx) < 1e-7 ? hit.pushX * remaining : 0
+    hit.pushZ = Math.abs(a.z - z - dz) < 1e-7 ? hit.pushZ * remaining : 0
+    return
+  }
   const prev = displacement(hit.time / hit.duration, hit)
   hit.time = Math.min(hit.duration, hit.time + dt)
   const delta = (displacement(hit.time / hit.duration, hit) - prev) * hit.travel

@@ -5,6 +5,7 @@ import { Game, weapons } from '../src/game.js'
 import { capture, sightLine, reticle } from '../src/targeting.js'
 import { dress } from '../src/people.js'
 import { startPose } from '../src/motion.js'
+import { impactFrame } from '../src/impact.js'
 
 function rangeTest() {
   const g = new Game(() => 0.5)
@@ -71,7 +72,7 @@ test('point blank shotgun pellets produce one bounded knockback, while melee ign
 
 // Exercise the real bind lengths and the path from a mouse ray through
 // the weapon to a moving bone, without needing WebGL or a recorded clip.
-function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot = () => {}) {
+function setupTarget(range, weapon, beforeShot = () => {}) {
   const { g, p, a } = rangeTest()
   const root = new Group()
   root.position.set(a.x, 0, a.z)
@@ -81,6 +82,14 @@ function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot = () => {})
   beforeShot(actor)
   a.rig = capture(actor)
   Object.assign(p, { weapon, ammo: 6, x: a.x, z: a.z + range })
+  const advance = (seconds) => {
+    for (let i = 0; i < Math.round(seconds * 120); i++) g.pursue(a, [p], 1 / 120)
+  }
+  return { g, a, p, advance }
+}
+
+function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot) {
+  const { g, a, p, advance } = setupTarget(range, weapon, beforeShot)
   const target = a.rig[key]
   const camera = new Vector3(10, 17, 16)
   const focus = sightLine(new Ray(camera, target.clone().sub(camera).normalize()), [a])
@@ -90,9 +99,6 @@ function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot = () => {})
   p.angle = Math.atan2(x - p.x, z - p.z)
   g.shoot(p, weapons[weapon], { focus, slope: (y - 1.38) / d })
   assert.ok(a.impact)
-  const advance = (seconds) => {
-    for (let i = 0; i < Math.round(seconds * 120); i++) g.pursue(a, [p], 1 / 120)
-  }
   return { g, a, p, advance, points: a.ragdoll?.points }
 }
 
@@ -203,4 +209,152 @@ test('a culled enemy gets a fresh skeleton when it enters the draw range', () =>
   const visible = capture(actor, null)
   assert.equal(visible.waist.x - initial.waist.x, 4)
   assert.equal(capture(actor, visible), visible)
+})
+
+function momentum(rag) {
+  return rag.nodes.reduce((sum, n) => sum.addScaledVector(n.v, 1 / n.inv), new Vector3())
+}
+
+function burst(range, rounds) {
+  const { g, a, p, advance } = setupTarget(range, 'SMG')
+  p.angle = Math.PI
+  a.hp = rounds === 1 ? 1 : 100
+  const start = Object.fromEntries(Object.entries(a.rig).map(([key, v]) => [key, v.z]))
+  for (let i = 0; i < rounds; i++) {
+    if (i) advance(11 / 120)
+    g.shoot(p, weapons.SMG, { slope: 0 })
+  }
+  const rag = a.ragdoll
+  assert.equal(g.events.filter((e) => e.type === 'blood').length, rounds)
+  advance(1.7)
+  assert.equal(p.kills, 1)
+  assert.equal(g.events.filter((e) => e.type === 'land').length, range < 10 ? 1 : 0)
+  return rag.nodes.reduce((sum, n) => sum + (start[n.name] - n.p.z) / n.inv, 0) / rag.mass
+}
+
+test('single kills and bursts move the whole body further up close, including hits during the fall', () => {
+  const near = [1, 3, 5].map((rounds) => burst(0.8, rounds))
+  const far = [1, 3, 5].map((rounds) => burst(11, rounds))
+  assert.ok(near[0] > 0.6)
+  for (let i = 0; i < 3; i++) {
+    assert.ok(far[i] > 0 && near[i] > far[i] * 1.8)
+    if (i) {
+      assert.ok(near[i] > near[i - 1] + 0.5)
+      assert.ok(far[i] > far[i - 1] + 0.1)
+    }
+  }
+})
+
+test('stagger carries the displaced pose and residual velocity into the lethal hit', () => {
+  const { g, a, p, advance } = setupTarget(0.8, 'SMG')
+  p.angle = Math.PI
+  const fire = () => g.shoot(p, weapons.SMG, { slope: 0 })
+  const z = a.rig.waist.z
+  fire()
+  advance(11 / 120)
+  const first = impactFrame(a.impact).pose
+  assert.ok(first.lean < 0 && a.impact.pushZ < 0)
+  assert.ok(Math.abs(z - a.rig.waist.z - (6 - a.z)) < 1e-9)
+  fire()
+  assert.deepEqual(impactFrame(a.impact).pose, first)
+  advance(11 / 120)
+  const speed = a.impact.pushZ
+  const hip = a.rig.hip1.clone()
+  fire()
+  assert.ok(speed < -1)
+  assert.deepEqual(hip, a.ragdoll.points.hip1)
+  assert.ok(
+    Math.abs(momentum(a.ragdoll).z / a.ragdoll.mass - speed + a.impact.momentum / a.ragdoll.mass) < 1e-8,
+  )
+  advance(0.1)
+  assert.ok(a.ragdoll.points.hip1.z < hip.z - 0.2)
+})
+
+test('a lateral follow-up adds only its own impulse without resetting the fall or scoring twice', () => {
+  const { g, a, p, advance } = posedTarget('skull', 2)
+  advance(0.125)
+  const { ragdoll: rag, dead, hp, impact } = a
+  const before = momentum(rag)
+  const target = rag.targets.collar
+  Object.assign(p, { x: target.x - 2, z: target.z, angle: Math.PI / 2 })
+  g.shoot(p, weapons.Revolver, { slope: 0 })
+  const change = momentum(rag).sub(before)
+  assert.ok(change.x > 100 && Math.hypot(change.y, change.z) < 1e-8)
+  assert.equal(a.ragdoll, rag)
+  assert.equal(a.impact, impact)
+  assert.equal(a.dead, dead)
+  assert.equal(a.hp, hp)
+  assert.equal(p.kills, 1)
+  assert.equal(g.events.at(-1).followup, true)
+})
+
+test('only the moving skeleton intercepts follow-ups and the settled body stops taking hits', () => {
+  const { g, a, p, advance } = posedTarget('collar', 1.4)
+  advance(0.38)
+  const rag = a.ragdoll
+  assert.ok(rag.falling && rag.targets.skull.distanceTo(a.rig.skull) > 0.6)
+  const before = momentum(rag)
+  p.angle = Math.PI
+  g.shoot(p, weapons.Revolver, { slope: 0 })
+  assert.deepEqual(momentum(rag), before)
+  const aim = () => {
+    const target = rag.targets.collar
+    const cam = new Vector3(10, 17, 16)
+    const focus = sightLine(new Ray(cam, target.clone().sub(cam).normalize()), [a])
+    p.angle = Math.atan2(target.x - p.x, target.z - p.z)
+    g.shoot(p, weapons.Revolver, {
+      focus,
+      slope: (target.y - 1.38) / Math.hypot(target.x - p.x, target.z - p.z),
+    })
+    return focus
+  }
+  assert.equal(aim()?.a, a)
+  assert.ok(momentum(rag).z < before.z - 50)
+  advance(2)
+  assert.ok(!rag.falling)
+  const after = momentum(rag)
+  assert.equal(aim(), undefined)
+  assert.deepEqual(momentum(rag), after)
+  assert.equal(g.events.filter((e) => e.followup).length, 1)
+  assert.equal(p.kills, 1)
+})
+
+test('one shotgun discharge shares its impulse among all pellets', () => {
+  const { g, a, p } = setupTarget(0.9, 'Shotgun')
+  p.angle = Math.PI
+  g.shoot(p, weapons.Shotgun, { slope: 0 })
+  assert.equal(p.kills, 1)
+  assert.equal(g.events.filter((e) => e.type === 'blood').length, 1)
+  assert.equal(g.events.filter((e) => e.type === 'trail').length, weapons.Shotgun.pellets)
+  assert.ok(Math.abs(momentum(a.ragdoll).length() - a.impact.momentum) < 1e-8)
+  assert.ok(a.impact.momentum / a.ragdoll.mass < 4.2)
+})
+
+test('a stagger integrates consistently across frame rates and loses only velocity into a wall', () => {
+  function stagger(steps, wall) {
+    const { g, a, p } = rangeTest()
+    if (wall) g.blocks = [[19.33, 4, 20, 8]]
+    const angle = Math.PI * 0.75
+    Object.assign(p, { weapon: 'SMG', angle })
+    g.damage(a, weapons.SMG.damage, p, angle, 0, 0.8)
+    for (let i = 0; i < steps; i++) g.pursue(a, [p], 0.1 / steps)
+    assert.ok(!g.solid(a.x, a.z))
+    return a
+  }
+  const slow = stagger(3, false)
+  const fast = stagger(15, false)
+  const wall = stagger(15, true)
+  assert.ok(Math.hypot(slow.x - fast.x, slow.z - fast.z) < 1e-8)
+  assert.ok(wall.x < fast.x && Math.abs(wall.z - fast.z) < 1e-8)
+  assert.equal(wall.impact.pushX, 0)
+  assert.ok(wall.impact.pushZ < 0)
+})
+
+test('a steep leg shot changes whole-body momentum along the actual 3D shot ray', () => {
+  const { a } = posedTarget('shin1', 0.9)
+  const hit = a.impact
+  assert.equal(hit.part, 'leg')
+  const axis = new Vector3(Math.sin(hit.angle), hit.slope, Math.cos(hit.angle)).normalize()
+  assert.ok(axis.y < -0.5)
+  assert.ok(momentum(a.ragdoll).distanceTo(axis.multiplyScalar(hit.momentum)) < 1e-8)
 })

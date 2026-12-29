@@ -8,6 +8,22 @@ const delta = new Vector3(),
   tmp = new Vector3()
 const sides = [-1, 1]
 
+// [landmark, mass in kg, contact radius in m, side]. Use the same total
+// mass before and after the transition to the articulated body.
+const particles = [
+  ['skull', 5, 0.157],
+  ['sternum', 9, 0.079],
+  ...sides.flatMap((s) => [
+    ['hip' + s, 8, 0.136, s],
+    ['arm' + s, 6, 0.127, s],
+    ['fore' + s, 2, 0.083, s],
+    ['hand' + s, 1.3, 0.08, s],
+    ['shin' + s, 4, 0.094, s],
+    ['foot' + s, 2, 0.105, s],
+  ]),
+]
+export const bodyMass = particles.reduce((total, [, mass]) => total + mass, 0)
+
 // Inverse mass controls how much of a distance error each particle absorbs.
 // All contacts are in world space, starting at the last visible walking pose.
 export class Ragdoll {
@@ -17,21 +33,21 @@ export class Ragdoll {
     this.landed = false
     this.points = {}
     this.nodes = []
+    this.mass = bodyMass
     this.links = []
-    const node = (name, mass, radius, side = 0) => {
+    for (const [name, mass, radius, side = 0] of particles) {
       const p = rig[name].clone()
       this.points[name] = p
-      this.nodes.push({ name, side, p, prev: p.clone(), v: new Vector3(), inv: 1 / mass, radius })
-    }
-    node('skull', 5, 0.157)
-    node('sternum', 9, 0.079)
-    for (const s of sides) {
-      node('hip' + s, 8, 0.136, s)
-      node('arm' + s, 6, 0.127, s)
-      node('fore' + s, 2, 0.083, s)
-      node('hand' + s, 1.3, 0.08, s)
-      node('shin' + s, 4, 0.094, s)
-      node('foot' + s, 2, 0.105, s)
+      this.nodes.push({
+        name,
+        side,
+        p,
+        prev: p.clone(),
+        v: new Vector3(hit.vx, 0, hit.vz),
+        kick: new Vector3(),
+        inv: 1 / mass,
+        radius,
+      })
     }
     const map = Object.fromEntries(this.nodes.map((n) => [n.name, n]))
     const link = (a, b, length, stiffness = 1, minimum = false) => {
@@ -69,34 +85,54 @@ export class Ragdoll {
     link('shin-1', 'shin1', 0.175, 0.8, true)
     link('foot-1', 'foot1', 0.154, 0.8, true)
     link('hand-1', 'hand1', 0.133, 0.7, true)
-    this.strike()
+    // These landmarks track the falling skeleton, not the last standing pose.
+    this.targets = {
+      ...this.points,
+      waist: new Vector3(),
+      collar: new Vector3(),
+      chin: new Vector3(),
+      crown: new Vector3(),
+      'fingers-1': new Vector3(),
+      fingers1: new Vector3(),
+    }
+    this.updateTargets()
+    this.strike(hit)
   }
 
-  strike() {
-    const h = this.hit,
-      pts = this.points
+  updateTargets() {
+    const p = this.targets
+    p.waist.copy(p['hip-1']).lerp(p.hip1, 0.5)
+    p.collar.copy(p['arm-1']).lerp(p.arm1, 0.5)
+    p.chin.copy(p.skull).lerp(p.collar, 0.17)
+    p.crown.copy(p.skull).lerp(p.collar, -0.14)
+    for (const s of sides) p['fingers' + s].copy(p['hand' + s]).lerp(p['fore' + s], -0.345)
+  }
+
+  // Once the body has settled it no longer intercepts shots aimed at
+  // standing pursuers. The first floor contact needn't end a tumble.
+  get falling() {
+    return this.ticks * step < 0.85 && (!this.landed || this.ticks - this.contactTick < 28)
+  }
+
+  strike(h) {
+    const pts = this.points
     const d = new Vector3(Math.sin(h.angle), 0, Math.cos(h.angle))
-    const impulse = d
-      .clone()
-      .setY(clamp(h.slope, -0.36, 0.26))
-      .normalize()
+    const impulse = d.clone().setY(h.slope).normalize()
     const centre = new Vector3()
-    let mass = 0
-    for (const n of this.nodes) {
-      mass += 1 / n.inv
-      centre.addScaledVector(n.p, 1 / n.inv)
-    }
-    centre.divideScalar(mass)
+    for (const n of this.nodes) centre.addScaledVector(n.p, 1 / n.inv)
+    centre.divideScalar(this.mass)
     const side = pts.arm1.clone().sub(pts['arm-1']).normalize()
     const lever = new Vector3().subVectors(h.point, centre)
     const torque = lever.cross(impulse)
     // Pitch from the moment about the centre of mass. Near a foot the
     // moment reverses: the leg is swept away under the falling torso.
-    const speed = 1.25 + 1.36 * h.power
+    const speed = (3.86 * h.power) / (0.48 + h.power)
     const pitch = up.clone().cross(d)
     const sign = h.part === 'leg' ? -1 : 1
     const minimum = { head: 0.89, leg: 0.87, arm: 0.18, chest: 0.43 }[h.part]
-    const moment = clamp(Math.max(minimum, sign * torque.dot(pitch) * 1.64), 0, 1.46)
+    // After losing support, use the current lever arm even if the torso
+    // is already horizontal or the shot comes from the other side.
+    const moment = clamp(sign * torque.dot(pitch) * 1.64, h === this.hit ? minimum : -1.46, 1.46)
     const omega = pitch.multiplyScalar(
       sign * (h.part === 'head' ? Math.min(2.96, moment * speed) : moment * speed),
     )
@@ -111,13 +147,11 @@ export class Ragdoll {
       // produces a roll about the spine's transverse support line.
       omega.addScaledVector(tmp.crossVectors(up, side), h.limb * speed * 1.13)
     }
+    const mean = new Vector3()
     for (const n of this.nodes) {
-      const { name, p, v } = n
+      const { name, p, kick: v } = n
       const same = n.side === h.limb
       v.crossVectors(omega, delta.subVectors(p, centre))
-      v.addScaledVector(d, h.travel * (h.part === 'head' ? 1.39 : 0.85))
-      v.x += h.vx * 0.16
-      v.z += h.vz * 0.16
       let local = 0
       if (h.part === 'head') local = name === 'skull' ? 1.78 : name.startsWith('arm') ? 0.36 : 0
       if (h.part === 'leg' && same)
@@ -145,21 +179,29 @@ export class Ragdoll {
         local *= 0.93 + 0.34 * Math.exp(-p.distanceToSquared(h.point) / 0.054)
       }
       v.addScaledVector(impulse, speed * local)
-      if (h.part === 'arm') v.addScaledVector(side, h.limb * speed * 0.32)
-      if (h.part === 'leg' && name.startsWith('hip')) v.y -= 0.84
+      if (h.part === 'leg' && name.startsWith('hip')) v.y -= 0.32 * speed
       // A small axial push separates the knees from the line of support.
-      if (name.startsWith('shin'))
+      if (h === this.hit && name.startsWith('shin'))
         v.addScaledVector(side, (name === 'shin1' ? 1 : -1) * (0.29 + 0.18 * h.strength))
+      mean.addScaledVector(v, 1 / n.inv)
     }
+    // Separate internal motion from translation. The mass-weighted sum
+    // of changes is exactly the projectile impulse, independent of which
+    // limb leads. Add to the CURRENT velocities, including previous hits.
+    mean.divideScalar(this.mass)
+    const translation = impulse.multiplyScalar(h.momentum / this.mass).sub(mean)
+    for (const n of this.nodes) n.v.add(n.kick).add(translation)
   }
 
   advance(seconds) {
     // Fixed substeps prevent a low rendering rate from changing the result.
     const target = Math.min(192, Math.floor(seconds / step + 1e-7))
+    if (this.ticks >= target) return
     while (this.ticks < target) {
       this.integrate()
       this.ticks++
     }
+    this.updateTargets()
   }
 
   integrate() {
@@ -168,7 +210,7 @@ export class Ragdoll {
     const drag = t < 0.69 ? 0.993 : 0.958
     for (const n of nodes) {
       n.prev.copy(n.p)
-      n.v.y -= 10.9 * step
+      n.v.y -= 9.81 * step
       n.p.addScaledVector(n.v, step)
     }
     for (let iter = 0; iter < 7; iter++) {
@@ -232,7 +274,10 @@ export class Ragdoll {
       const vy = v.y
       v.subVectors(p, prev).multiplyScalar(drag / step)
       if (p.y <= radius + 0.001) {
-        if (radius > 0.12) this.landed = true
+        if (radius > 0.12 && !this.landed) {
+          this.landed = true
+          this.contactTick = this.ticks
+        }
         const friction = clamp(1 - (0.72 * Math.abs(vy)) / (Math.hypot(v.x, v.z) + 0.01), 0.38, 0.91)
         v.x *= friction
         v.z *= friction

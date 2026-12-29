@@ -1,7 +1,7 @@
 import { Ragdoll } from './ragdoll.js'
-import { kick, shotContact } from './targeting.js'
+import { kick, shotContact, targets } from './targeting.js'
 import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
-import { reaction, displace, landingTime } from './impact.js'
+import { reaction, transfer, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const weapons = {
@@ -358,7 +358,16 @@ export class Game {
     }
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
-    if (a.hp > 0) advanceFeet(a, a.x - x, a.z - z, dt)
+    if (a.hp > 0) {
+      advanceFeet(a, a.x - x, a.z - z, dt)
+      // Several simulation steps can run before the renderer recaptures the pose.
+      if (a.rig && (x !== a.x || z !== a.z)) {
+        for (const key in a.rig) {
+          a.rig[key].x += a.x - x
+          a.rig[key].z += a.z - z
+        }
+      }
+    }
   }
 
   shoot(p, w, sight) {
@@ -368,6 +377,7 @@ export class Game {
     const pitch = sight?.slope ?? (sight ? 0 : p.climb * 0.92)
     this.events.push({ type: 'shot', x: p.x, z: p.z, angle: p.angle, weapon: p.weapon, slope: pitch })
     const victims = new Set()
+    const hits = new Map()
     for (let i = 0; i < (w.pellets || 1); i++) {
       const spread = sight?.focus && !w.pellets ? w.spread * (0.22 + 9 * p.climb) : w.spread
       const angle = p.angle + (sight ? 0 : p.drift * 0.68) + spread * (this.random() * 2 - 1)
@@ -377,7 +387,8 @@ export class Game {
       let reach = ray(p.x, p.z, dx, dz, w.melee || 23, this.blocks)
       let victim, contact
       for (const a of this.enemies) {
-        if (a.hp <= 0) continue
+        const rig = targets(a)
+        if (a.hp <= 0 && (w.melee || !rig)) continue
         const x = a.x - p.x,
           z = a.z - p.z
         const depth = x * dx + z * dz
@@ -389,7 +400,7 @@ export class Game {
             ray(p.x, p.z, x, z, 1, this.blocks) >= 1
           )
             victims.add(a)
-        } else if (a.rig) {
+        } else if (rig) {
           if (depth < -1 || depth > reach + 1.3 || Math.abs(dz * x - dx * z) > 1.35) continue
           const hit = shotContact(a, p, dx, dz, slope, sight?.focus)
           if (!hit || hit.depth >= reach) continue
@@ -409,38 +420,72 @@ export class Game {
         this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, slope, reach, wall: !victim && reach < 23 })
       if (victim) {
         const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
-        this.damage(victim, w.damage, p, angle, offset, reach, contact)
+        const previous = hits.get(victim)
+        // Use the most central hit for the pose. A shotgun shell shares
+        // one impulse budget between its pellets, even on a lethal shot.
+        if (!previous || Math.abs(angle - p.angle) < Math.abs(previous.angle - p.angle))
+          hits.set(victim, { angle, offset, reach, contact, count: (previous?.count ?? 0) + 1 })
+        else previous.count++
       }
+    }
+    for (const [a, h] of hits) {
+      const damaging = a.hp > 0 ? Math.min(h.count, Math.ceil(a.hp / w.damage)) : 0
+      this.damage(
+        a,
+        w.damage * damaging,
+        p,
+        h.angle,
+        h.offset,
+        h.reach,
+        h.contact,
+        h.count / (w.pellets || 1),
+      )
     }
     if (!w.melee) kick(p, w)
     for (const a of victims) this.damage(a, w.damage, p)
   }
 
-  damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a), contact = null) {
-    if (a.hp <= 0) return
-    a.hp -= amount
-    a.hit = 0.205
-    a.alert = true
-    a.fall = angle
+  damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a), contact = null, share = 1) {
+    const followup = a.hp <= 0
+    const weapon = weapons[p.weapon]
+    if (followup && (!a.ragdoll?.falling || weapon?.melee)) return
+    if (!followup) a.hp -= amount
     // The shot starts at the same muzzle as the flash. Project it onto
     // the individual pellet ray and clamp hits inside the barrel to zero.
-    const weapon = weapons[p.weapon]
+    const slope = contact?.slope ?? 0
     const range =
-      weapon?.muzzle == null ? null : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle))
-    a.impact = reaction(a, weapon?.impulse ?? 0.74, range, angle, offset, (x, z, dir, limit) =>
+      weapon?.muzzle == null
+        ? null
+        : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle)) * Math.hypot(1, slope)
+    const hit = reaction(a, (weapon?.impulse ?? 0.74) * share, range, angle, offset, (x, z, dir, limit) =>
       ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
     )
-    const hit = a.impact
     hit.part = contact?.part ?? 'chest'
     hit.limb = contact?.side ?? 0
     hit.point = contact?.point ?? { x: a.x, y: 1.19, z: a.z }
-    hit.slope = contact?.slope ?? 0
+    hit.slope = slope
+    if (followup) {
+      a.ragdoll.strike(hit)
+      this.events.push({
+        type: 'blood',
+        point: hit.point,
+        x: hit.point.x,
+        z: hit.point.z,
+        angle,
+        kill: false,
+        followup: true,
+      })
+      return
+    }
+    transfer(a, hit)
+    a.impact = hit
+    a.hit = 0.205
+    a.alert = true
+    a.fall = angle
     if (hit.lethal) {
       hit.walls = this.blocks.filter(
-        ([x0, z0, x1, z1]) => x0 < a.x + 4 && x1 > a.x - 4 && z0 < a.z + 4 && z1 > a.z - 4,
+        ([x0, z0, x1, z1]) => x0 < a.x + 9 && x1 > a.x - 9 && z0 < a.z + 9 && z1 > a.z - 9,
       )
-      hit.vx = a.pose.vx
-      hit.vz = a.pose.vz
       if (a.rig) a.ragdoll = new Ragdoll(a.rig, hit)
     }
     interrupt(a)

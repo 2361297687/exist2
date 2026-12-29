@@ -114,6 +114,7 @@ export class Effects {
     }
     if (e.type === 'blood') {
       this.particles(e.point.x, e.point.z, e.angle, true, e.point.y)
+      if (e.followup) return
       const size = e.kill ? 3.23 : 1.49
       // Anchor the stain along the slide, even when a wall turns the landing.
       const slide = e.kill ? 0.72 * e.travel : 0
