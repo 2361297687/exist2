@@ -91,3 +91,36 @@ test('character geometry has normalized weights on valid joints across both leve
     model.skeleton.dispose()
   }
 })
+
+test('sprinting through repeated turns keeps ankles apart and arm phase follows the stride', () => {
+  const a = pose()
+  let left = 0,
+    right = 0
+  for (let i = 0; i < 600; i++) {
+    a.angle = i < 300 ? Math.PI * (Math.floor(i / 84) % 2) : 5 * i * dt
+    const { hips, armDrive } = a.pose
+    const previous = a.pose.feet.map((f) => ({ ...f }))
+    move(a, 0, 5.45)
+    const g = a.pose
+    assert.ok(Math.abs(wrap(g.hips - hips)) <= 9 * dt + 0.0001)
+    assert.ok(Math.abs(g.armDrive - armDrive) < 0.14)
+    const [l, r] = g.feet,
+      c = Math.cos(g.hips),
+      s = Math.sin(g.hips)
+    assert.ok((r.x - l.x) * c - (r.z - l.z) * s > 0.09)
+    for (let k = 0; k < 2; k++) {
+      const f = g.feet[k],
+        prior = previous[k]
+      const step = Math.hypot(f.x - prior.x, f.z - prior.z)
+      if (f.contact && prior.contact) assert.equal(step, 0)
+      assert.ok(step < 0.13)
+    }
+    const lead = (l.x - r.x) * s + (l.z - r.z) * c + 0.078
+    if (Math.abs(lead) > 0.55 && Math.abs(g.turnRate) < 1) {
+      if (lead > 0) left++
+      else right++
+      assert.ok(g.armDrive * lead > 0)
+    }
+  }
+  assert.ok(left > 8 && right > 8)
+})

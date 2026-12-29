@@ -1,0 +1,189 @@
+// Behaviour and costume are independent. Each group of six spawns has a mix
+// of different rhythms, ranges and silhouette changes.
+export const behaviours = [
+  { name: 'shambler', speed: 1.08, cadence: 0.79, lift: 0.68, attack: 'bite' },
+  { name: 'runner', speed: 1.66, cadence: 1.07, lift: 1.04, attack: 'tackle' },
+  { name: 'limper', speed: 1.23, cadence: 0.94, lift: 0.77, attack: 'hook' },
+  { name: 'stalker', speed: 1.53, cadence: 1.14, lift: 0.85, attack: 'pounce' },
+  { name: 'brute', speed: 1.14, cadence: 0.85, lift: 0.97, attack: 'hammer' },
+  { name: 'weaver', speed: 1.79, cadence: 1.05, lift: 0.97, attack: 'rake' },
+]
+
+// A lunge is measured in metres. Windup, contact and recovery share a clock
+// between collision detection, the articulated pose and the sound effects.
+export const attacks = {
+  bite: {
+    start: 1.12,
+    reach: 0.93,
+    arc: 0.67,
+    wind: 0.36,
+    drive: 0.18,
+    rest: 0.46,
+    travel: 0.33,
+    damage: 22,
+    cool: 0.48,
+  },
+  tackle: {
+    start: 1.78,
+    reach: 1.08,
+    arc: 0.58,
+    wind: 0.22,
+    drive: 0.26,
+    rest: 0.51,
+    travel: 1.06,
+    damage: 21,
+    cool: 0.51,
+  },
+  hook: {
+    start: 1.26,
+    reach: 1.27,
+    arc: 1.21,
+    wind: 0.28,
+    drive: 0.18,
+    rest: 0.39,
+    travel: 0.14,
+    damage: 17,
+    cool: 0.41,
+  },
+  pounce: {
+    start: 2.31,
+    reach: 1.02,
+    arc: 0.63,
+    wind: 0.47,
+    drive: 0.36,
+    rest: 0.58,
+    travel: 1.62,
+    damage: 24,
+    cool: 0.52,
+  },
+  hammer: {
+    start: 1.39,
+    reach: 1.35,
+    arc: 0.95,
+    wind: 0.63,
+    drive: 0.2,
+    rest: 0.7,
+    travel: 0.23,
+    damage: 32,
+    cool: 0.46,
+  },
+  rake: {
+    start: 1.18,
+    reach: 1.21,
+    arc: 1.07,
+    wind: 0.21,
+    drive: 0.16,
+    rest: 0.33,
+    travel: 0.2,
+    damage: 15,
+    cool: 0.36,
+  },
+}
+const smooth = (x) => {
+  x = Math.max(0, Math.min(1, x))
+  return x * x * (3 - 2 * x)
+}
+export function attackFrame(action) {
+  const { wind, drive, rest } = attacks[action.kind]
+  const t = action.time
+  const pull = smooth(t / wind),
+    swing = smooth((t - wind) / drive)
+  const release = smooth((t - wind - drive) / rest)
+  return {
+    windup: pull * (1 - swing),
+    strike: swing * (1 - release),
+    flight: Math.sin(Math.PI * swing),
+    swing,
+  }
+}
+
+// Cancel damage immediately but retain the last pose for the recoil.
+export function interrupt(a) {
+  if (!a.action && !a.roar) return
+  a.interrupted = {
+    kind: a.action?.kind,
+    hand: a.action?.hand,
+    time: a.action?.time,
+    roar: a.roar,
+    weight: 1,
+  }
+  a.action = null
+  a.roar = 0
+}
+
+export function chase(a, d, clear, dt, events) {
+  const type = a.style.name
+  const phase = a.pose.phase * 2 * Math.PI
+  a.roar = Math.max(0, a.roar - dt)
+  a.rush = Math.max(0, a.rush - dt)
+  if (type === 'runner' && clear && d > 2.4 && d < 8.3 && !a.rush && !a.hit && !a.cool) {
+    a.roar = 0.53
+    a.rush = 5.6
+    events.push({ type: 'roar', strength: Math.min(1, 3.5 / d) })
+  }
+  const sprint = a.rush > 2.35 && clear && !a.roar
+  a.runBlend += (Number(sprint) - a.runBlend) * (1 - Math.exp(-dt * 10))
+  if (a.hit || a.roar || d < 0.71) return { dx: 0, dz: 0 }
+  let v = a.pace,
+    side = 0
+  if (type === 'shambler') v *= 1 - 0.18 * Math.sin(2 * phase + 0.53)
+  if (type === 'limper') v *= 1 + 0.42 * Math.sin(phase) * (a.variant % 2 ? -1 : 1)
+  if (type === 'runner') v += a.runBlend * 2.06
+  if (type === 'stalker') v *= 1 + 0.13 * Math.sin(2 * phase)
+  if (type === 'weaver' && clear && d > 1.55) side = 0.81 * Math.sin(a.clock * 4.1)
+  if (type === 'brute') v *= 1 + 0.133 * Math.cos(phase * 2)
+  const s = Math.sin(a.angle),
+    c = Math.cos(a.angle)
+  return { dx: s * v + c * side, dz: c * v - s * side }
+}
+
+// Once committed the attacker cannot turn to follow a dodge or switch
+// victims mid-swing. Test the swept distance again when the blow lands.
+export function startAttack(a, p, d, clear) {
+  if (!clear || a.hit || a.cool || a.roar || a.action) return
+  const kind = a.style.attack
+  if (d > attacks[kind].start) return
+  if (Math.cos(a.angle - a.pose.aim) < 0.74) return
+  a.action = { kind, time: 0, angle: a.angle, target: p, hand: a.hand }
+  a.hand *= -1
+}
+
+export function advanceAttack(a, dt, game, unobstructed) {
+  const act = a.action
+  const spec = attacks[act.kind]
+  const p = act.target
+  const before = attackFrame(act).swing
+  act.time += dt
+  const frame = attackFrame(act)
+  const dx = Math.sin(act.angle),
+    dz = Math.cos(act.angle)
+  // Don't let the attacker run through the victim during a short-range leap.
+  const sep = Math.hypot(p.x - a.x, p.z - a.z)
+  const travel = Math.min(spec.travel * (frame.swing - before), Math.max(0, sep - 0.57))
+  game.move(a, travel * dx, travel * dz, dt)
+  const contact = spec.wind + spec.drive
+  if (!act.resolved && act.time >= contact) {
+    act.resolved = true
+    const x = p.x - a.x,
+      z = p.z - a.z,
+      r = Math.hypot(x, z)
+    game.events.push({ type: 'swipe', kind: act.kind })
+    if (
+      p.hp > 0 &&
+      !p.invincible &&
+      r < spec.reach &&
+      x * dx + z * dz >= r * Math.cos(spec.arc) &&
+      unobstructed(a, p)
+    ) {
+      p.hp = Math.max(0, p.hp - spec.damage)
+      p.hit = 0.55
+      p.invincible = 0.82
+      p.fall = act.angle
+      game.events.push({ type: 'hurt', kind: act.kind })
+    }
+  }
+  if (act.time >= contact + spec.rest) {
+    a.cool = spec.cool
+    a.action = null
+  }
+}

@@ -1,3 +1,5 @@
+import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
+import { reaction, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const weapons = {
@@ -156,6 +158,7 @@ export class Game {
     this.time = 900
     this.elapsed = 0
     this.nextWave = 6
+    this.spawnCount = 0
     this.started = false
     this.end = ''
     this.setDoor(false)
@@ -264,16 +267,23 @@ export class Game {
     }
   }
 
-  spawn(x, z, alert = false) {
+  spawn(x, z, alert = false, style = this.spawnCount % behaviours.length) {
     if (this.solid(x, z, 0.32)) return
     const a = person(x, z)
     a.monster = true
     a.angle = this.random() * TAU
     a.pose = startPose(a)
     a.variant = Math.floor(this.random() * 6)
-    a.pace = 1.05 + this.random() * 0.88
+    a.style = behaviours[style]
+    a.pace = a.style.speed * (0.91 + this.random() * 0.18)
+    a.hand = a.variant % 2 ? -1 : 1
+    a.clock = this.spawnCount++ * 1.37
+    a.roar = 0
+    a.rush = 0
+    a.runBlend = 0
     a.alert = alert
     this.enemies.push(a)
+    return a
   }
 
   move(a, dx, dz, dt) {
@@ -325,16 +335,23 @@ export class Game {
       }
       if (!w.melee)
         this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, reach, wall: !victim && reach < 23 })
-      if (victim) this.damage(victim, w.damage, p)
+      if (victim) this.damage(victim, w.damage, p, angle, (victim.x - p.x) * dz - (victim.z - p.z) * dx)
     }
     for (const a of victims) this.damage(a, w.damage, p)
   }
 
-  damage(a, amount, p) {
+  damage(a, amount, p, angle = angleTo(p, a), offset = 0) {
+    if (a.hp <= 0) return
     a.hp -= amount
-    a.hit = 0.19
-    a.fall = angleTo(p, a)
+    a.hit = 0.205
+    a.alert = true
+    a.fall = angle
+    a.impact = reaction(a, p, angle, offset, (x, z, dir, limit) =>
+      ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
+    )
+    interrupt(a)
     if (a.hp <= 0) p.kills++
+    else a.cool = Math.max(a.cool, 0.31)
     this.events.push({ type: 'blood', x: a.x, z: a.z, angle: a.fall, kill: a.hp <= 0 })
   }
 
@@ -366,14 +383,39 @@ export class Game {
     } else if (!p.cool && p.ammo > 0 && (input.pressed || (input.fire && w.auto))) this.shoot(p, w)
   }
 
+  attack(a, dt) {
+    advanceAttack(
+      a,
+      dt,
+      this,
+      (from, to) => ray(from.x, from.z, to.x - from.x, to.z - from.z, 1, this.blocks, 0.08) >= 1,
+    )
+  }
+
   pursue(a, alive, dt) {
     if (a.hp <= 0) {
       a.dead += dt
-      if (a.dead < 0.3) this.move(a, Math.sin(a.fall) * dt * 2, Math.cos(a.fall) * dt * 2, dt)
+      const ground = a.impact?.duration * landingTime
+      if (a.dead - dt < ground && a.dead >= ground && alive.some((p) => distance(a, p) < 10))
+        this.events.push({ type: 'land' })
+      displace(a, dt, (x, z) => this.move(a, x, z, dt))
       return
     }
+    a.clock += dt
+    if (a.action) return this.attack(a, dt)
     const p = alive.reduce((u, v) => (distance(a, u) < distance(a, v) ? u : v))
     const d = distance(a, p)
+    if (a.impact && a.impact.time < a.impact.duration) {
+      if (a.interrupted) {
+        a.interrupted.weight = Math.max(0, a.interrupted.weight - dt / a.impact.duration)
+        if (!a.interrupted.weight) a.interrupted = null
+      }
+      a.hit = Math.max(0, a.hit - dt)
+      displace(a, dt, (x, z) => this.move(a, x, z, dt))
+      return
+    }
+    a.impact = null
+    a.interrupted = null
     if (d > 32) return
     a.cool = Math.max(0, a.cool - dt)
     a.hit = Math.max(0, a.hit - dt)
@@ -402,9 +444,9 @@ export class Game {
       }
     }
     a.angle = angleTo(a, target)
-    const pace = d < 0.78 || a.hit > 0 ? 0 : a.pace * (d < 4 ? 1.28 : 1)
-    let dx = Math.sin(a.angle) * pace,
-      dz = Math.cos(a.angle) * pace
+    startAttack(a, p, d, clear)
+    if (a.action) return this.attack(a, dt)
+    let { dx, dz } = chase(a, d, clear, dt, this.events)
     for (const b of this.enemies) {
       if (a === b || b.hp <= 0) continue
       const gap = distance(a, b)
@@ -415,17 +457,6 @@ export class Game {
       }
     }
     this.move(a, dt * dx, dt * dz, dt)
-    if (d < 1.02 && clear && !a.cool && !a.hit) {
-      a.cool = 1.28
-      a.kick = 1
-      if (!p.invincible) {
-        p.hp -= 20
-        p.hit = 0.55
-        p.invincible = 0.82
-        p.fall = a.angle
-        this.events.push({ type: 'hurt' })
-      }
-    }
   }
 
   tick(dt, inputs = []) {

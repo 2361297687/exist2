@@ -224,7 +224,52 @@ export class Sound {
     src.start(t, Math.random())
     src.stop(t + duration)
   }
-  play({ type, weapon }) {
+  roar(strength) {
+    const c = this.ctx
+    if (!c) return
+    // Irregular vocal-fold pulses excite three moving vocal tract resonances.
+    // The breath layer is aperiodic. Limit simultaneous calls from a pack.
+    if (c.currentTime < (this.nextRoar ?? 0)) return
+    this.nextRoar = c.currentTime + 0.43
+    const span = 0.74,
+      start = c.currentTime
+    const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * span), c.sampleRate)
+    const data = buffer.getChannelData(0)
+    let phase = 0,
+      breath = 0
+    for (let i = 0; i < data.length; i++) {
+      const u = i / data.length
+      phase += (69 + 68 * Math.sin(Math.PI * u) + 9 * Math.sin(49 * u) + Math.random() * 14) / c.sampleRate
+      breath = breath * 0.69 + 0.31 * (Math.random() * 2 - 1)
+      const voice = 2 * Math.exp(-10 * (phase % 1)) - 0.2
+      data[i] =
+        (voice * (0.67 + 0.28 * Math.sin(phase * Math.PI)) + 0.95 * breath) *
+        Math.min(1, u * 14) *
+        (1 - u ** 2)
+    }
+    const src = c.createBufferSource()
+    src.buffer = buffer
+    for (const [low, high, gain] of [
+      [246, 516, 0.95],
+      [692, 1070, 0.66],
+      [1730, 2080, 0.37],
+    ]) {
+      const f = c.createBiquadFilter(),
+        vol = c.createGain()
+      f.type = 'bandpass'
+      f.Q.value = 2.9
+      f.frequency.setValueAtTime(low, start)
+      f.frequency.linearRampToValueAtTime(high, start + 0.274)
+      f.frequency.linearRampToValueAtTime(low, start + span)
+      vol.gain.value = gain * strength * 0.91
+      src.connect(f).connect(vol).connect(this.master)
+    }
+    src.start()
+  }
+  play({ type, weapon, kind, strength }) {
+    if (type === 'roar') return this.roar(strength)
+    if (type === 'swipe') return this.noise(kind === 'hammer' ? 388 : 1190, 0.22, 0.14)
+    if (type === 'land') return this.noise(238, 0.54, 0.18)
     if (type === 'shot') {
       if (weapons[weapon].melee) return this.noise(950, 0.31, 0.4)
       this.noise(4800, 0.56, 0.19)

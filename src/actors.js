@@ -1,3 +1,5 @@
+import { infectedPose, infectedArm } from './infectedPose.js'
+import { impactFrame } from './impact.js'
 import * as T from 'three'
 import { group, decal, cloud, canvasMap, PI } from './art.js'
 import { lamps } from './surfaces.js'
@@ -14,7 +16,7 @@ const inverse = new T.Quaternion(),
   end = new T.Quaternion(),
   basis = new T.Quaternion(),
   angles = new T.Euler()
-const tau = PI * 2
+const identity = new T.Quaternion()
 const clamp = (v, a, b) => Math.max(a, Math.min(v, b))
 
 // Two-link inverse kinematics. The pole controls which way the joint bends.
@@ -44,29 +46,30 @@ function reach(limb, grip, melee, offset) {
   solve(arm, fore, hand, 0.302, 0.324)
 }
 
-function lowerBody(actor, a, g, t, fall) {
+function lowerBody(actor, a, g, t, fall, stance, response) {
   const { pelvis, limbs, model } = actor
-  const phase = g.phase * tau,
-    weight = g.weight
-  const stride = Math.cos(phase),
-    shift = Math.sin(phase),
-    sway = weight * shift
-  const side = g.side,
-    front = g.front
-  const limp = a.monster ? 0.025 * Math.sin(a.variant + phase) : 0
-  const crouch = weight * (0.021 + 0.024 * Math.cos(2 * phase - 1.41))
-  const breath = 0.003 * Math.sin(t * 2.66 + a.x)
-  let height = 0.898 - crouch + breath + (limp - 0.025) * Number(!!a.monster)
-  pelvis.position.set((-0.033 * sway + 0.018 * g.bank) * (1 - fall), 0, 0)
-  pelvis.rotation.set(0.026 * weight, -0.122 * stride * weight * front, 0.052 * sway + 0.026 * side, 'YXZ')
+  const weight = g.weight,
+    side = g.side
+  const crouch = weight * (0.049 - 0.043 * g.stepLift) + 0.022 * Math.abs(g.bank)
+  const breath = 0.003 * Math.sin(t * 2.66)
+  let height = 0.899 - crouch + breath - (stance?.crouch ?? 0) - 0.213 * (response?.buckle ?? 0)
+  pelvis.position.set((-0.031 * g.load + 0.022 * g.bank) * (1 - fall), 0, 0)
+  // The hip on the reaching side leads, while the opposite shoulder follows.
+  pelvis.rotation.set(
+    0.021 * weight,
+    0.144 * g.drive + 0.056 * g.passing * side,
+    0.047 * g.load + 0.025 * side,
+    'YXZ',
+  )
+  if (fall) pelvis.quaternion.slerp(identity, fall)
   basis.copy(pelvis.quaternion).invert()
   const c = Math.cos(g.hips),
     sn = Math.sin(g.hips)
   for (let i = 0; i < 2; i++) {
     const f = g.feet[i],
       l = limbs[i]
-    const dx = f.x - a.x,
-      dz = f.z - a.z
+    const dx = f.x - (a.impact?.lethal ? a.impact.x : a.x),
+      dz = f.z - (a.impact?.lethal ? a.impact.z : a.z)
     const hip = aim.copy(l.thigh.position).applyQuaternion(pelvis.quaternion).add(pelvis.position)
     l.x = dx * c - dz * sn
     l.z = dx * sn + dz * c
@@ -93,10 +96,15 @@ function lowerBody(actor, a, g, t, fall) {
     end.setFromEuler(angles.set(f.pitch, wrap(f.angle - g.hips), 0, 'YXZ')).premultiply(basis)
     solve(thigh, shin, foot, 0.43, 0.43)
     if (fall) {
-      const bend = Math.sin(a.x * 2 + s * 1.6)
-      thigh.quaternion.slerp(end.setFromEuler(angles.set(0.141, 0, s * (0.33 + 0.182 * bend))), fall)
-      shin.quaternion.slerp(end.setFromEuler(angles.set(-0.12, 0, s * bend * 0.19)), fall)
-      foot.quaternion.slerp(end.setFromEuler(angles.set(0.73, s * 0.56, 0)), fall)
+      const bend = Math.sin(a.impact?.x ?? a.x) + s * 0.6
+      const lateral = s * (0.21 + 0.074 * bend)
+      // Separate the legs along the ground plane after a side impact.
+      const across = response?.front ?? 1,
+        offset = response?.side ?? 0
+      joint.set(lateral * across, -1, -lateral * offset).normalize()
+      thigh.quaternion.slerp(end.setFromUnitVectors(down, joint), fall)
+      shin.quaternion.slerp(end.setFromEuler(angles.set(-0.075 * across, 0, -0.123 * offset)), fall)
+      foot.quaternion.slerp(end.setFromEuler(angles.set(0.65, s * 0.56, 0)), fall)
     }
   }
 }
@@ -161,19 +169,29 @@ export class Actor {
     const { body, head, grip, limbs, pelvis } = this
     const g = a.pose,
       zombie = a.monster,
-      phase = g.phase * tau,
       weight = g.weight
-    const sway = Math.sin(phase) * weight,
-      bob = Math.cos(phase * 2) * weight
-    const fall = Math.min(1, a.dead * 3.5)
+    const stance = zombie ? infectedPose(a) : null
+    const impact = a.impact
+    const response = impact ? impactFrame(impact) : null
+    const fall = response ? response.loose : Math.min(1, a.dead * 3.5)
+    const recoil = response ? response.recoil * impact.power : 0
+    const front = response?.front ?? 1,
+      side = response?.side ?? 0
+    const tip = response ? response.tip : fall
+    const bounce = response?.bounce ?? 0
     this.root.position.set(a.x, 0, a.z)
-    this.root.rotation.y = g.hips + (a.hp <= 0 ? wrap(a.fall - g.hips) * fall : 0)
-    this.pivot.rotation.x = fall * 1.596
-    this.pivot.position.y = 0.188 * fall
-    this.shadow.scale.y = 1.31 + fall * 2.2
-    this.shadow.position.z = fall * 0.94
-    castShadow(this, a, fall)
-    lowerBody(this, a, g, t, fall)
+    this.root.rotation.y = g.hips + (!zombie && a.hp <= 0 ? wrap(a.fall - g.hips) * fall : 0)
+    // Rotate around the axis perpendicular to the incoming projectile.
+    // Keep the original facing, so a frontal hit really throws the body back.
+    const angle = tip * PI * 0.5 - 0.125 * bounce
+    this.pivot.quaternion.setFromAxisAngle(joint.set(front, 0, -side), angle)
+    this.pivot.position.y =
+      (stance?.jump ?? 0) * (1 - fall) + (0.166 + 0.092 * side ** 2) * Math.sin(angle) + bounce * 0.056
+    this.shadow.scale.y = 1.31 + tip * 2.19
+    this.shadow.position.set(side * tip * 0.893, 0.015, front * tip * 0.893)
+    this.shadow.rotation.set(-PI / 2, Math.atan2(side, front), 0, 'YXZ')
+    castShadow(this, a, tip)
+    lowerBody(this, a, g, t, fall, stance, response)
 
     const armed = !!a.weapon,
       w = weapons[a.weapon],
@@ -184,86 +202,103 @@ export class Actor {
       this.weapon = a.weapon
     }
     const reload = a.loading && w?.reload ? Math.sin((PI * a.loading) / w.reload) : 0
-    const breath = Math.sin(t * 2.6 + 0.61 * a.x)
-    const slouch = zombie ? 0.234 + 0.047 * a.variant + 0.063 * Math.cos(phase + a.variant) : 0.091
-    const lean =
-      slouch +
-      0.119 * weight * g.front +
-      0.013 * breath +
-      0.013 * bob -
-      0.26 * a.hit +
-      (zombie ? 0.24 : -0.073) * a.kick
+    const breath = Math.sin((zombie ? a.clock : t) * 2.6)
     const yaw = wrap(g.aim - g.hips)
-    const twist = melee
-      ? 2.08 * a.kick - 0.58
-      : armed
-        ? -0.166 + 0.048 * sway
-        : -0.17 * weight * Math.cos(phase)
-    const bank =
-      -0.093 * g.side * weight +
-      0.049 * sway -
-      0.084 * g.bank +
-      (zombie ? 0.093 * Math.sin(phase * 0.5 + a.variant) : 0)
+    let lean, twist, bank
+    if (zombie) {
+      lean = stance.lean + 0.052 * g.front * weight + 0.022 * breath
+      twist = stance.twist + 0.062 * g.bank
+      bank = stance.bank - 0.067 * g.bank
+    } else {
+      lean =
+        0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.26 * a.hit - 0.079 * a.kick
+      twist = melee ? 2.08 * a.kick - 0.58 : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
+      bank = -0.081 * g.side * weight - 0.037 * g.load - 0.092 * g.bank
+    }
     body.quaternion
       .copy(pelvis.quaternion)
       .invert()
       .multiply(end.setFromEuler(angles.set(lean, yaw + twist, bank, 'YXZ')))
+    if (impact) {
+      const force = recoil * (impact.lethal ? 0.46 : 0.33)
+      body.quaternion.premultiply(
+        end.setFromEuler(angles.set(front * force, impact.spin * recoil, -side * force, 'YXZ')),
+      )
+    }
     if (fall)
       body.quaternion.slerp(
-        end.setFromEuler(angles.set(0, 0.29 * Math.sin(3 * a.z), 0.21 * Math.cos(a.x))),
+        end.setFromEuler(angles.set(-0.032 * front, 0.23 * (impact?.spin ?? 0), 0.041 * side)),
         fall,
       )
     head.rotation.set(
-      -lean * (zombie ? 0.52 : 0.91) + 0.016 * breath + 0.184 * reload,
-      -twist * 0.78,
-      -bank * 0.67 + (zombie ? 0.147 * Math.sin(2 + a.variant) + 0.092 * sway : 0),
+      -lean * (zombie ? 0.54 : 0.91) +
+        0.014 * breath +
+        0.17 * reload +
+        (stance?.nod ?? 0) +
+        0.21 * front * recoil,
+      -twist * 0.74 + 0.14 * g.bank,
+      -bank * 0.6 - 0.19 * side * recoil + (zombie ? 0.124 * Math.sin(2 + a.variant) : 0),
       'YXZ',
     )
+    if (fall) head.quaternion.slerp(end.setFromEuler(angles.set(0.042, 0.46 * Math.cos(a.x), -0.094)), fall)
+
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
-      -0.061 - 0.031 * reload,
-      (melee ? 0.293 : 0.382) + 0.012 * bob - 0.048 * a.kick - 0.051 * reload,
-      (melee ? 0.338 : pistol ? 0.461 : 0.326) - 0.109 * a.kick - 0.068 * reload,
+      -0.061 - 0.029 * reload + 0.016 * g.load - 0.023 * g.bank,
+      (melee ? 0.293 : 0.382) + 0.019 * (g.stepLift - 0.48 * weight) - 0.048 * a.kick - 0.051 * reload,
+      (melee ? 0.338 : pistol ? 0.461 : 0.326) - 0.109 * a.kick - 0.068 * reload - 0.033 * Math.abs(g.bank),
     )
     if (melee) grip.rotation.set(0.51 + a.kick * 1.26, 0, 0.33, 'YXZ')
-    else {
-      // Counter-rotate the weapon against torso lean and shoulder sway.
+    else if (armed) {
+      // The hands share a grip frame. Body sway does not move the aim ray.
+      const gunYaw = wrap(g.gun - g.hips)
       grip.quaternion
         .copy(body.quaternion)
         .invert()
         .multiply(inverse.copy(pelvis.quaternion).invert())
-        .multiply(end.setFromEuler(angles.set(-0.69 * reload - 0.244 * a.kick, yaw, 0.51 * reload, 'YXZ')))
+        .multiply(
+          end.setFromEuler(
+            angles.set(-0.69 * reload - 0.244 * a.kick, gunYaw, 0.51 * reload - 0.06 * g.bank, 'YXZ'),
+          ),
+        )
     }
     for (const l of limbs) {
       const { s, arm, fore, hand } = l
       if (armed) {
         const offset = s < 0 ? 0 : melee ? 0.119 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
         reach(l, grip, melee, offset)
+      } else if (zombie) {
+        infectedArm(l, g, stance)
+        arm.rotation.x -= 0.39 * recoil * front
+        arm.rotation.z -= 0.365 * side * recoil
+        arm.rotation.z += s * 0.56 * (response?.buckle ?? 0)
       } else {
-        const swing = -s * Math.cos(phase) * weight
-        if (zombie) {
-          const drift = 0.22 * Math.sin(t * 3.4 + s + a.variant)
-          arm.rotation.set(
-            -0.48 - 0.135 * (a.variant % 3) + 0.45 * swing + drift - 1.18 * a.kick,
-            s * 0.118,
-            s * (0.216 + drift * 0.58),
-          )
-          fore.rotation.set(-0.412 - 0.27 * drift - 0.13 * a.kick, 0, -s * 0.14)
-          hand.rotation.set(0.38 + 0.23 * sway, s * 0.12, -s * 0.096)
-        } else {
-          arm.rotation.set(
-            0.164 + 0.58 * swing * g.front,
-            s * 0.05,
-            s * (0.15 + 0.066 * weight) + 0.211 * g.side * swing,
-          )
-          fore.rotation.set(-0.39 - 0.81 * weight + 0.11 * swing, 0, -s * 0.104)
-          hand.rotation.set(-0.057, 0, 0)
-        }
+        const swing = -s * g.armDrive
+        arm.rotation.set(
+          0.167 + 0.715 * swing + 0.086 * s * g.bank,
+          s * 0.054 - 0.18 * g.bank,
+          s * (0.146 + 0.083 * weight) + 0.207 * g.passing - 0.071 * g.bank,
+          'YXZ',
+        )
+        fore.rotation.set(-0.352 - 0.751 * weight + 0.217 * swing, 0, -s * 0.106)
+        hand.rotation.set(-0.063 + 0.11 * swing, 0, -0.067 * g.bank)
       }
       if (fall) {
-        const side = Math.sin(a.x * 2 + s * 1.6)
-        arm.quaternion.slerp(end.setFromEuler(angles.set(-0.066, 0, s * (0.928 + 0.744 * side))), fall)
-        fore.quaternion.slerp(end.setFromEuler(angles.set(0.17, 0, s * (0.82 - 0.32 * side))), fall)
+        // At rest the impact axis points into the ground. The higher
+        // shoulder needs more reach down than the one under the body.
+        const spread = 0.41 * Math.sin(a.x + s * 2.37) - 0.32
+        basis.copy(pelvis.quaternion).multiply(body.quaternion)
+        const normal = pole.set(side, 0, front)
+        const y = this.pivot.position.y - aim.copy(arm.position).applyQuaternion(basis).dot(normal)
+        const drop = clamp((y - 0.074) / 0.626, -0.36, 0.78)
+        joint
+          .set(s * front, spread, -s * side)
+          .setLength(Math.sqrt(1 - drop * drop))
+          .addScaledVector(normal, drop)
+          .applyQuaternion(basis.invert())
+        arm.quaternion.slerp(end.setFromUnitVectors(down, joint), fall)
+        fore.quaternion.slerp(end.setFromEuler(angles.set(-0.072, 0, s * 0.16)), fall)
+        hand.quaternion.slerp(identity, fall)
       }
     }
   }
