@@ -240,3 +240,28 @@ test('use is ignored during a grip even beside an open door', () => {
   assert.equal(p.hp, hp - 44)
   assert.equal(g.events.filter((e) => e.type === 'grab').length, 1)
 })
+
+test('the range holds four biters on separate clear firing lines until chase starts', () => {
+  const g = session({ rangeTest: true })
+  const p = g.players[0]
+  const distances = [2, 6, 12, 18]
+  assert.ok(g.open && g.started)
+  assert.equal(g.interaction(p), undefined)
+  assert.equal(p.weapon, 'Revolver')
+  tick(g, 12, {})
+  assert.equal(g.enemies.length, distances.length)
+  for (const [i, a] of g.enemies.entries()) {
+    assert.equal(a.style, behaviours[0])
+    assert.ok(Math.abs(distance(p, a) - distances[i]) < 1e-6)
+    p.angle = Math.atan2(a.x - p.x, a.z - p.z)
+    g.shoot(p, weapons.Revolver, { slope: 0 })
+    assert.ok(a.impact?.lethal)
+  }
+  assert.equal(p.kills, 4)
+  const moving = session({ rangeTest: true, rangeWeapon: 'SMG' })
+  assert.equal(moving.players[0].ammo, weapons.SMG.capacity)
+  moving.holdTargets = false
+  tick(moving, 0.4, {})
+  for (const [i, a] of moving.enemies.entries())
+    assert.ok(distance(moving.players[0], a) < distances[i] - 0.1)
+})

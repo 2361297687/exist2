@@ -105,7 +105,8 @@ function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot) {
 test('aim selects skull, torso, hands and legs on both sides of the live skeleton', () => {
   for (const [key, part, limb] of [
     ['skull', 'head', 0],
-    ['waist', 'chest', 0],
+    ['waist', 'abdomen', 0],
+    ['collar', 'chest', 0],
     ['hand-1', 'arm', -1],
     ['hand1', 'arm', 1],
     ['shin-1', 'leg', -1],
@@ -521,4 +522,70 @@ test('a raised elbow can finish rolling after the usual rest time without a seco
   const ticks = rag.ticks
   advance(1)
   assert.equal(rag.ticks, ticks)
+})
+
+test('a distant killing shot moves an approaching target throughout its fall, even from a crouch', () => {
+  for (const gun of ['SMG', 'Revolver']) {
+    for (const part of ['head', 'chest', 'arm', 'leg', 'abdomen']) {
+      const { g, a, p, advance } = setupTarget(18, gun, (actor) => {
+        actor.model.position.y = 0.72
+        actor.body.rotation.x = 0.64
+        for (const l of actor.limbs) {
+          l.thigh.rotation.x = -0.84
+          l.shin.rotation.x = 1.41
+          l.arm.rotation.x = -1.91
+        }
+      })
+      a.pose.vz = 1.1
+      const key = { head: 'skull', chest: 'sternum', arm: 'fore1', leg: 'shin1', abdomen: 'waist' }[part]
+      const point = a.rig[key]
+      p.angle = Math.PI
+      g.damage(a, 150, p, p.angle, 0, 18, { part, side: 1, point, slope: (point.y - 1.38) / 18 })
+      const rag = a.ragdoll
+      const travel = () => rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
+      let last = 0
+      while (!rag.landed && a.dead < 0.5) {
+        advance(0.05)
+        const now = travel()
+        assert.ok(now - last > 0.023, gun + ' ' + part + ' stalled at ' + a.dead)
+        last = now
+      }
+      assert.ok(rag.contactTime < 0.43, gun + ' ' + part + ' delayed landing ' + rag.contactTime)
+      advance(1.6)
+      assert.ok(rag.settled && travel() > 0.35 && travel() < 1.1)
+      assert.ok(travel() > last + 0.01)
+    }
+  }
+})
+
+test('abdominal hits drive the hips back while the chest folds forward', () => {
+  const belly = posedTarget('waist', 18)
+  const chest = posedTarget('collar', 18)
+  function pitch({ a, advance }) {
+    const { collar, waist } = a.ragdoll.targets
+    const start = collar.z - waist.z
+    advance(0.075)
+    return collar.z - waist.z - start
+  }
+  assert.equal(belly.a.impact.part, 'abdomen')
+  assert.equal(chest.a.impact.part, 'chest')
+  assert.ok(pitch(belly) > 0.08)
+  assert.ok(pitch(chest) < -0.08)
+})
+
+test('the running stride carries sideways through a distant head hit without cancelling recoil', () => {
+  const { g, p, a, advance } = setupTarget(22, 'SMG')
+  a.pose.vx = 2
+  a.pose.vz = 3
+  p.angle = Math.PI
+  g.damage(a, 100, p, p.angle, 0, 22, { part: 'head', point: a.rig.skull, slope: 0 })
+  const rag = a.ragdoll
+  const v = momentum(rag).divideScalar(rag.mass)
+  assert.ok(v.x > 0.5 && v.z < -0.6)
+  const foot = rag.nodes.find((n) => n.name === 'foot1')
+  const skull = rag.nodes.find((n) => n.name === 'skull')
+  assert.ok(foot.v.z > 0 && skull.v.z < v.z)
+  advance(0.1)
+  assert.ok(rag.targets.waist.x > a.rig.waist.x + 0.03)
+  assert.ok(rag.targets.skull.z < a.rig.skull.z - 0.15)
 })

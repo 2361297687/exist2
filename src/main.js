@@ -8,7 +8,7 @@ const audio = new Sound()
 const keys = new Set(),
   pressed = new Set()
 const pointer = { x: innerWidth * 0.61, y: innerHeight * 0.46, active: false, down: false }
-let game = new Game(),
+let game = new Game(Math.random, { rangeTest: new URLSearchParams(location.search).has('range') }),
   view,
   paused = false,
   muted = false,
@@ -32,7 +32,11 @@ function showOverlay(value) {
     { escaped: 'Last ride home', fallen: 'You fell', missed: 'Last car missed' }[end] || 'Night Service'
   $('instructions').hidden = !!end
   $('resume').hidden = !!end
-  $('join').hidden = !!end || game.players.length === 2
+  $('join').hidden = !!end || game.rangeTest || game.players.length === 2
+  $('range').textContent = game.rangeTest ? 'New game' : 'Range test'
+  $('restart').textContent = game.rangeTest ? 'Reset range' : 'Restart'
+  $('chase').hidden = !!end || !game.holdTargets || !game.enemies.some((a) => a.hp > 0)
+  $('instructions').lastElementChild.hidden = game.rangeTest
   $('summary').textContent = end
     ? game.players.reduce((n, p) => n + p.kills, 0) +
       ' infected down  ·  ' +
@@ -42,12 +46,13 @@ function showOverlay(value) {
   audio.update(muted || paused, game.started)
   document.body.style.cursor = value ? 'auto' : 'none'
 }
-function restart() {
-  game = new Game()
+function restart(rangeTest = game.rangeTest) {
+  game = new Game(Math.random, { rangeTest, rangeWeapon: game.players[0].weapon })
   view.reset()
   pointer.active = false
   showOverlay(false)
   view.draw(game, 0)
+  hud()
 }
 function mute() {
   muted = !muted
@@ -56,7 +61,12 @@ function mute() {
 }
 $('pause').onclick = () => showOverlay(true)
 $('resume').onclick = () => showOverlay(false)
-$('restart').onclick = restart
+$('restart').onclick = () => restart()
+$('range').onclick = () => restart(!game.rangeTest)
+$('chase').onclick = () => {
+  game.holdTargets = false
+  showOverlay(false)
+}
 $('join').onclick = () => {
   game.join()
   showOverlay(false)
@@ -69,6 +79,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Tab') e.preventDefault()
   if (e.repeat || !view) return
   audio.start()
+  if (game.rangeTest && e.code === 'KeyT') return restart()
   if (e.code === 'Enter' && game.end) {
     restart()
     return
@@ -76,7 +87,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !game.end) showOverlay(!paused)
   if (e.code === 'KeyM') mute()
   if (paused) return
-  if (e.code === 'KeyJ') game.join()
+  if (e.code === 'KeyJ' && !game.rangeTest) game.join()
+  if (e.code === 'KeyG' && game.rangeTest) game.holdTargets = false
   keys.add(e.code)
   pressed.add(e.code)
 })
@@ -92,7 +104,7 @@ $('game').addEventListener(
     if (!view || paused || game.players.length > 1 || e.ctrlKey) return
     e.preventDefault()
     const steps = e.deltaMode === 0 ? e.deltaY * 0.0015 : Math.sign(e.deltaY) * 0.12
-    view.playerZoom = Math.max(0.36, Math.min(1, view.playerZoom * Math.exp(steps)))
+    view.zoomAt(game, { x: e.clientX, y: e.clientY }, Math.exp(steps))
   },
   { passive: false },
 )
@@ -212,6 +224,19 @@ function prompt(el, p) {
   el.style.top = pos.y + 'px'
   el.lastElementChild.textContent = item.name
 }
+function distances(p) {
+  const labels = $('distances')
+  const targets = game.rangeTest ? game.enemies.filter((a) => a.hp > 0 && a.rig) : []
+  while (labels.childElementCount > targets.length) labels.lastChild.remove()
+  targets.forEach((a, i) => {
+    const label = labels.children[i] || labels.appendChild(document.createElement('span'))
+    const pos = view.screen(a.rig.skull, 0.42)
+    label.className = 'label'
+    label.style.left = pos.x + 'px'
+    label.style.top = pos.y + 'px'
+    label.textContent = distance(a, p).toFixed(1) + ' m'
+  })
+}
 function hud() {
   const [p, q] = game.players
   const armed = p.weapon || q?.weapon
@@ -224,10 +249,16 @@ function hud() {
       : distance(p, stop) < 5
         ? 'Board the 310 streetcar'
         : 'Get to the streetcar stop at Queen and Spadina'
+  if (game.rangeTest || $('distances').childElementCount) distances(p)
+  if (game.rangeTest)
+    $('task').textContent =
+      game.holdTargets && game.enemies.some((a) => a.hp > 0)
+        ? 'G  Chase   ·   T  Reset range'
+        : 'T  Reset range'
   if (p.grabbedBy || q?.grabbedBy) $('task').textContent = 'Pull away or hit the infected to break free'
-  $('clock').hidden = !game.started
+  $('clock').hidden = !game.started || game.rangeTest
   $('clock').textContent = timer(game.time)
-  $('district').textContent = district
+  $('district').textContent = game.rangeTest ? 'Firing range' : district
   $('reticle').hidden = !pointer.active || !p.weapon
   const cross = reticle(p, pointer, innerHeight)
   $('reticle').style.left = cross.x + 'px'
@@ -239,7 +270,8 @@ function hud() {
   ammo($('ammo'), p)
   ammo($('ammo2'), q)
   const compass = $('compass')
-  compass.hidden = !game.started || distance(p, stop) < 2.5 || !(keys.has('Tab') || p.x > 45)
+  compass.hidden =
+    game.rangeTest || !game.started || distance(p, stop) < 2.5 || !(keys.has('Tab') || p.x > 45)
   if (!compass.hidden) {
     const target =
       p.x < 14

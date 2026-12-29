@@ -5,6 +5,7 @@ import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infe
 import { reaction, transfer, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
+export const shotRange = 23
 export const weapons = {
   SMG: {
     muzzle: 0.79,
@@ -220,9 +221,11 @@ function field(player, blocked) {
 }
 
 export class Game {
-  constructor(random = Math.random, { biteOnly = true } = {}) {
+  constructor(random = Math.random, { biteOnly = true, rangeTest = false, rangeWeapon } = {}) {
     this.random = random
-    this.biteOnly = biteOnly
+    this.biteOnly = biteOnly || rangeTest
+    this.rangeTest = rangeTest
+    this.holdTargets = rangeTest
     this.players = [person(8.76, 2.56)]
     this.enemies = []
     this.events = []
@@ -230,9 +233,35 @@ export class Game {
     this.elapsed = 0
     this.nextWave = 6
     this.spawnCount = 0
-    this.started = false
+    this.started = rangeTest
     this.end = ''
-    this.setDoor(false)
+    this.setDoor(rangeTest)
+    if (rangeTest) {
+      const p = this.players[0]
+      const weapon = weapons[rangeWeapon]?.muzzle ? rangeWeapon : 'Revolver'
+      Object.assign(p, {
+        x: door.x + 1,
+        z: door.z,
+        angle: Math.PI / 4,
+        weapon,
+        ammo: weapons[weapon].capacity,
+      })
+      p.pose = startPose(p)
+      // Separate the four lines of fire and leave room to slide past
+      // each target without hitting furniture or the far wall.
+      const lanes = [
+        [2, 8],
+        [6, -14],
+        [12, 48],
+        [18, 60],
+      ]
+      for (const [variant, [meters, degrees]] of lanes.entries()) {
+        const dir = (degrees * Math.PI) / 180
+        const x = p.x + meters * Math.cos(dir),
+          z = p.z + meters * Math.sin(dir)
+        this.spawn(x, z, true, 0, variant, angleTo({ x, z }, p))
+      }
+    }
   }
 
   setDoor(open) {
@@ -271,7 +300,7 @@ export class Game {
     if (p.hp <= 0 || p.grabbedBy) return
     const down = this.players.find((a) => a.hp <= 0 && distance(a, p) < 1.55)
     if (down) return { ...down, name: 'Revive', target: down, y: 1 }
-    if (distance(p, door) < 2.05 && (p.weapon || this.started))
+    if (!this.rangeTest && distance(p, door) < 2.05 && (p.weapon || this.started))
       return { ...door, name: this.open ? 'Close door' : 'Open door', y: 2.65 }
     if (this.started && distance(p, stop) < 2.5) return { ...stop, name: 'Board 310', y: 2 }
     return racks
@@ -408,7 +437,7 @@ export class Game {
       const slope = pitch + (w.pellets ? spread * 0.69 * (this.random() * 2 - 1) : 0)
       const dx = Math.sin(angle),
         dz = Math.cos(angle)
-      let reach = ray(p.x, p.z, dx, dz, w.melee || 23, this.blocks)
+      let reach = ray(p.x, p.z, dx, dz, w.melee || shotRange, this.blocks)
       let victim, contact
       for (const a of this.enemies) {
         const rig = targets(a)
@@ -441,7 +470,16 @@ export class Game {
         }
       }
       if (!w.melee)
-        this.events.push({ type: 'trail', x: p.x, z: p.z, dx, dz, slope, reach, wall: !victim && reach < 23 })
+        this.events.push({
+          type: 'trail',
+          x: p.x,
+          z: p.z,
+          dx,
+          dz,
+          slope,
+          reach,
+          wall: !victim && reach < shotRange,
+        })
       if (victim) {
         const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
         const previous = hits.get(victim)
@@ -483,12 +521,13 @@ export class Game {
         : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle)) * Math.hypot(1, slope)
     const hit = reaction(
       a,
-      (weapon?.impulse ?? 0.74) * share,
+      weapon?.impulse ?? 0.74,
       range,
       angle,
       offset,
       (x, z, dir, limit) => ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
       slope,
+      share,
     )
     hit.part = contact?.part ?? 'chest'
     hit.limb = contact?.side ?? 0
@@ -619,7 +658,7 @@ export class Game {
     }
     a.impact = null
     a.interrupted = null
-    if (d > 32) return
+    if (this.holdTargets || d > 32) return
     a.cool = Math.max(0, a.cool - dt)
     a.hit = Math.max(0, a.hit - dt)
     a.kick = Math.max(0, a.kick - dt * 3)
@@ -667,7 +706,7 @@ export class Game {
     this.elapsed += dt
     this.players.forEach((p, i) => this.player(p, inputs[i] || {}, dt))
     if (!this.started || this.end) return
-    this.time = Math.max(0, this.time - dt)
+    if (!this.rangeTest) this.time = Math.max(0, this.time - dt)
     if (!this.time) {
       this.end = 'missed'
       return

@@ -84,7 +84,12 @@ export function shotContact(a, p, dx, dz, slope, sight) {
     const cost = aimed ? -1 : depth - Math.sqrt(r * r - d)
     if (cost >= score) continue
     score = cost
-    contact = { part, side, depth, point: closest.clone(), slope }
+    // Use the projected point on the moving torso, so a hunched or
+    // sideways target keeps the same abdominal region as an upright one.
+    const abdomen =
+      part === 'chest' &&
+      bone.distanceToSquared(rig.waist) < 0.36 ** 2 * rig.collar.distanceToSquared(rig.waist)
+    contact = { part: abdomen ? 'abdomen' : part, side, depth, point: closest.clone(), slope }
   }
   return contact
 }

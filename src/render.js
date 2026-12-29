@@ -5,7 +5,7 @@ import { house, setLens, frameCamera } from './house.js'
 import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
-import { distance } from './game.js'
+import { distance, shotRange } from './game.js'
 import { sightLine } from './targeting.js'
 
 export async function loadAssets() {
@@ -69,12 +69,21 @@ export class View {
     const v = new T.Vector3(x, (y || 0) + offset, z).project(this.camera)
     return { x: (0.5 + v.x * 0.5) * innerWidth, y: (0.5 - v.y * 0.5) * innerHeight }
   }
-  aim(p, pointer) {
+  zoomAt(game, pointer, factor) {
+    if (game.rangeTest && this.playerZoom === 1 && factor < 1) {
+      this.rangeFocus = this.aimPoint(pointer)
+    }
+    this.playerZoom = Math.max(0.36, Math.min(1, this.playerZoom * factor))
+  }
+  aimPoint(pointer) {
     this.ray.setFromCamera(
       { x: (pointer.x * 2) / innerWidth - 1, y: 1 - (pointer.y * 2) / innerHeight },
       this.camera,
     )
-    const v = this.ray.ray.intersectPlane(this.plane, new T.Vector3())
+    return this.ray.ray.intersectPlane(this.plane, new T.Vector3())
+  }
+  aim(p, pointer) {
+    const v = this.aimPoint(pointer)
     if (!v || Math.hypot(v.x - p.x, v.z - p.z) < 0.125 * this.zoom) return p.angle
     return Math.atan2(v.x - p.x, v.z - p.z)
   }
@@ -111,7 +120,8 @@ export class View {
     for (const a of active) {
       if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1], this.characterMaterial))
       const actor = actors.get(a)
-      actor.root.visible = !a.monster || game.players.some((k) => distance(a, k) < 18)
+      actor.root.visible =
+        !a.monster || !!a.ragdoll?.falling || game.players.some((k) => distance(a, k) < shotRange + 4)
       if (!actor.root.visible && a.hp > 0) a.rig = null
       if (actor.root.visible) {
         const distant = a.monster && game.players.every((k) => distance(k, a) > 5.5)
@@ -124,12 +134,20 @@ export class View {
     for (const e of events) this.fx.event(e)
     const k = this.fx.shake
     const target = new T.Vector3((p.x + q.x) / 2 + (outside ? 0.24 : 0.44), 0, (p.z + q.z) / 2 + 0.1)
+    let zoom = p === q ? this.playerZoom : Math.max(1, 0.72 + distance(p, q) / 13)
+    if (game.rangeTest && p === q) {
+      // Frame the full shooting lane even on narrow screens. Wheel zoom
+      // keeps the chosen point in view, including the farthest target.
+      zoom *= Math.max(1, Math.min(1.24, 1.6 / camera.aspect))
+      target.x += 6.05
+      target.z += 6.45
+      if (this.rangeFocus) target.lerp(this.rangeFocus, 1 - this.playerZoom)
+    }
     if (game.elapsed === 0) {
       this.focus.copy(target)
-      this.zoom = 1
+      this.zoom = zoom
     }
     this.focus.lerp(target, 1 - Math.exp(-dt * 9))
-    const zoom = p === q ? this.playerZoom : Math.max(1, 0.72 + distance(p, q) / 13)
     this.zoom += (zoom - this.zoom) * (1 - Math.exp(-dt * 6))
     const x = this.focus.x,
       z = this.focus.z
@@ -150,6 +168,7 @@ export class View {
   }
   reset() {
     this.fx.update(100)
+    this.rangeFocus = null
     this.playerZoom = 1
   }
 }

@@ -24,6 +24,17 @@ export function transfer(a, hit) {
   // the foot solver already follows the shove, so don't count gait twice.
   hit.vx = staggered ? old.pushX : 0.16 * a.pose.vx
   hit.vz = staggered ? old.pushZ : 0.16 * a.pose.vz
+  if (hit.lethal && hit.range != null && !staggered) {
+    // Preserve sideways travel. A runner's last step can absorb some of
+    // the kick, but should never erase the hit on a distant target.
+    const dx = Math.sin(hit.angle),
+      dz = Math.cos(hit.angle)
+    hit.gaitX = 0.42 * a.pose.vx
+    hit.gaitZ = 0.42 * a.pose.vz
+    const absorbed = Math.min(0, hit.gaitX * dx + hit.gaitZ * dz + 0.16 * speed)
+    hit.vx = hit.gaitX - dx * absorbed
+    hit.vz = hit.gaitZ - dz * absorbed
+  }
   if (!hit.lethal) {
     hit.pushX = hit.vx + Math.sin(hit.angle) * speed
     hit.pushZ = hit.vz + Math.cos(hit.angle) * speed
@@ -48,16 +59,24 @@ function landingOffset(a, angle, travel, spin, clearance) {
   }
   return 0
 }
-export function reaction(a, impulse, range, angle, offset, clearance, slope = 0) {
-  // Attenuate the impulse over the muzzle-to-hit range in metres. Damage
-  // stays independent of this curve, including for multi-pellet shots.
-  const power = range == null ? impulse : 1.64 * impulse * Math.exp(-range / falloffLength)
+// Only the round that removes support gets a minimum recoil. Scale by
+// pellet share afterwards so a glancing pellet never gets a full blast.
+function shotPower(impulse, range, killingBlow) {
+  if (range == null) return impulse
+  const muzzle = 1.64 * impulse
+  if (!killingBlow) return muzzle * Math.exp(-range / falloffLength)
+  const floor = 0.335 + 0.07 * impulse
+  return floor + (Math.max(0.86, muzzle) - floor) * Math.exp(-range / 7.2)
+}
+
+export function reaction(a, impulse, range, angle, offset, clearance, slope = 0, share = 1) {
+  const lethal = a.hp <= 0
+  const power = share * shotPower(impulse, range, lethal && !a.ragdoll)
   const strength = smooth((power - 0.29) / 1.38)
   // Measure the impact in the victim’s original facing before any movement.
   const side = Math.sin(angle - a.pose.hips),
     front = Math.cos(angle - a.pose.hips)
   const spin = Math.max(-0.58, Math.min(0.58, offset * 1.28 + side * 0.13))
-  const lethal = a.hp <= 0
   const duration = lethal ? 0.52 - 0.24 * strength : 0.245
   const momentum = impulseScale * power
   const glide =

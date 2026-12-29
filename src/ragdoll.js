@@ -99,6 +99,7 @@ export class Ragdoll {
     // Keep the solver's 120 Hz step and impulse budget. Spend less game
     // time per step on hard hits, without speeding up the rest of the game.
     this.rate = fallRate(hit.strength)
+    this.distanceBlend = clamp(((hit.range ?? 0) - 3) / 8, 0, 1)
     this.ticks = 0
     this.elapsed = 0
     this.landed = false
@@ -183,6 +184,8 @@ export class Ragdoll {
       fingers1: new Vector3(),
     }
     this.updateTargets()
+    const crouch = clamp((0.9 - this.targets.waist.y) / 0.2, 0, 1)
+    this.supportLimit = 0.3 - this.distanceBlend * (0.03 + 0.15 * crouch)
     this.strike(hit)
   }
 
@@ -205,6 +208,7 @@ export class Ragdoll {
     const pts = this.points
     const d = new Vector3(Math.sin(h.angle), 0, Math.cos(h.angle))
     const impulse = d.clone().setY(h.slope).normalize()
+    this.tipping = null
     const centre = new Vector3()
     for (const n of this.nodes) centre.addScaledVector(n.p, 1 / n.inv)
     centre.divideScalar(this.mass)
@@ -213,20 +217,24 @@ export class Ragdoll {
     const torque = lever.cross(impulse)
     // Pitch from the moment about the centre of mass. Near a foot the
     // moment reverses: the leg is swept away under the falling torso.
-    const speed = (3.86 * h.power) / (0.48 + h.power)
+    // Loss of support determines the initial rotation separately from
+    // the bullet's linear impulse. Later rounds add only their own spin.
+    const initial = h === this.hit && h.range != null
+    const speed = Math.max(initial ? 2.2 : 0, (3.86 * h.power) / (0.48 + h.power))
     const pitch = up.clone().cross(d)
-    // Later rounds use the current lever arm unassisted.
     const moment = clamp(torque.dot(pitch) * 1.64, -1.46, 1.46)
     let turn = moment * speed
     if (h === this.hit) {
+      if (h.part === 'abdomen') turn = -0.52 * speed
       if (h.part === 'leg') turn = Math.min(turn, -0.87 * speed)
       if (h.part === 'arm') turn = Math.max(turn, 0.18 * speed)
       if (h.part === 'head' || h.part === 'chest') {
         // A hunched attacker can otherwise stop upright on bent knees.
         // Bias pitch against the lean, capped by the available impulse.
         const lean = Math.max(0, tmp.subVectors(this.targets.waist, this.targets.collar).dot(d))
-        const tip = (h.part === 'head' ? 1.1 : 0.88) * speed + 6 * lean
-        turn = Math.min(4.3, 1.8 * speed, Math.max(turn, tip))
+        const tip = (h.part === 'head' ? 1.1 : 0.88) * speed + 6 * lean + this.distanceBlend * 0.4
+        turn = Math.min(4.3, (1.8 + 0.2 * this.distanceBlend) * speed, Math.max(turn, tip))
+        if (this.distanceBlend && lean > 0.08) this.tipping = d
       }
     }
     const omega = pitch.multiplyScalar(turn)
@@ -266,6 +274,10 @@ export class Ragdoll {
               : 0
         if (local) v.y -= speed * 0.82
       }
+      if (h.part === 'abdomen') {
+        local = name.startsWith('hip') ? 1.45 : name === 'sternum' ? 0.72 : 0
+        if (name.startsWith('arm')) v.y -= 0.42 * speed
+      }
       if (h.part === 'chest') local = name === 'sternum' ? 1.41 : name.startsWith('arm') ? 0.62 : 0
       // Concentrate the hit near the actual point on the limb. A hand
       // shot pulls the elbow along, whereas a shoulder shot turns the ribs.
@@ -277,6 +289,16 @@ export class Ragdoll {
       // A small axial push separates the knees from the line of support.
       if (h === this.hit && name.startsWith('shin'))
         v.addScaledVector(side, (name === 'shin1' ? 1 : -1) * (0.29 + 0.18 * h.strength))
+      // Keep the unstruck half moving through the last stride. Subtracting
+      // the mean below makes this a relative motion, not extra translation.
+      if (initial && h.gaitX != null) {
+        const lower = name.startsWith('shin') || name.startsWith('foot')
+        const lowHit = h.part === 'leg' || h.part === 'abdomen'
+        if (lower !== lowHit) {
+          v.x += h.gaitX
+          v.z += h.gaitZ
+        }
+      }
       mean.addScaledVector(v, 1 / n.inv)
     }
     // Separate internal motion from translation. The mass-weighted sum
@@ -294,7 +316,7 @@ export class Ragdoll {
     while (this.ticks < maxTicks) {
       // Only compress a prolonged loss of balance while still upright.
       // Ease back to normal on the way down, before impact and friction.
-      const hang = this.landed ? 0 : clamp((this.ticks * step - 0.3) * 6, 0, 2)
+      const hang = this.landed ? 0 : clamp((this.ticks * step - this.supportLimit) * 6, 0, 2)
       const upright = clamp((this.points.skull.y - 0.38) / 0.64, 0, 1)
       const next = this.elapsed + step / (this.rate * (1 + hang * upright))
       if (next > seconds + 1e-9) break
@@ -318,7 +340,24 @@ export class Ragdoll {
   integrate() {
     const { nodes, links, points, hit } = this
     const t = this.ticks * step
+    // As the knees give way, the shoes and palms can slip instead of
+    // locking the upper body over a planted limb.
+    const yieldWeight = this.landed ? 0 : this.distanceBlend * clamp(t / 0.14, 0, 1)
     const drag = this.landed && t > 0.69 ? 0.952 : 0.993
+    // An attacker leaning deeply forward can rock back to vertical on
+    // both knees. Keep the shoulders turning over the buckling hips until
+    // gravity takes over. The equal and opposite impulses add no drift.
+    if (this.tipping && !this.landed && t > 0.075 && t < 0.49) {
+      const d = this.tipping
+      for (const { hip, shoulder } of this.limbs) {
+        const tilt = tmp.subVectors(shoulder.p, hip.p).dot(d)
+        const rate = tmp.subVectors(shoulder.v, hip.v).dot(d)
+        const drive = clamp(1.65 - rate, 0, 24 * step) * clamp((0.33 - tilt) / 0.13, 0, 1)
+        const impulse = (drive * this.distanceBlend) / (hip.inv + shoulder.inv)
+        hip.v.addScaledVector(d, -impulse * hip.inv)
+        shoulder.v.addScaledVector(d, impulse * shoulder.inv)
+      }
+    }
     meanVelocity(nodes, drift)
     if (
       this.ticks === 0 &&
@@ -342,7 +381,7 @@ export class Ragdoll {
     forward.crossVectors(cross, spine).normalize()
     cross.crossVectors(spine, forward)
     // Let a struck arm fold sooner so the elbow cannot prop up the chest.
-    const releaseStart = hit.part === 'arm' ? 0.38 : 0.58
+    const releaseStart = (hit.part === 'arm' ? 0.38 : 0.58) - this.distanceBlend * 0.2
     const release = clamp(((this.contactTick ?? this.ticks) * step - releaseStart) * 0.67, 0, 0.27)
     const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
     for (let iter = 0; iter < 7; iter++) {
@@ -420,32 +459,43 @@ export class Ragdoll {
         }
       }
     }
-    let touching = false
+    let touching = false,
+      torsoContact = false
     let energy = 0
     for (const { p, prev, v, radius, inv } of nodes) {
       const vy = v.y
       v.subVectors(p, prev).multiplyScalar(drag / step)
+      // Allow a centimetre of contact tolerance for a shoulder supported
+      // by its folded arm. Actual floor friction still needs a loaded limb.
+      if (radius > 0.12 && p.y <= radius + 0.01) torsoContact = true
       if (p.y <= radius + 0.001) {
         touching = true
-        if (radius > 0.12 && !this.landed) {
-          this.landed = true
-          this.contactTick = this.ticks
-          this.contactTime = this.elapsed
-        }
         const friction = clamp(1 - (0.72 * Math.abs(vy)) / (Math.hypot(v.x, v.z) + 0.01), 0.38, 0.91)
-        v.x *= friction
-        v.z *= friction
+        const grip = friction + (1 - friction) * yieldWeight * 0.72
+        v.x *= grip
+        v.z *= grip
         v.y = vy < -1.6 ? -vy * 0.087 : 0
       }
       v.clampLength(0, 11)
       energy += v.lengthSq() / inv
+    }
+    // A prone body can be supported on two forearms and bent knees
+    // without a large particle actually touching the road.
+    if (
+      !this.landed &&
+      touching &&
+      (torsoContact || this.limbs.every(({ hip, shoulder }) => hip.p.y < 0.26 && shoulder.p.y < 0.3))
+    ) {
+      this.landed = true
+      this.contactTick = this.ticks
+      this.contactTime = this.elapsed
     }
     // Contact damping settles each limb, but should brake the whole body
     // only once. Preserve the ray's horizontal momentum until the torso
     // lands or the knees and hands start supporting its weight.
     if (hit.range != null) {
       const speed = drift.length()
-      const supported = this.landed || (touching && t >= supportTime)
+      const supported = this.landed || (touching && t >= supportTime && points.sternum.y < 0.5)
       if (speed) drift.multiplyScalar(brake(speed, supported) / speed)
       this.sliding = drift.lengthSq() > 0.0004
       meanVelocity(nodes, tmp).y = 0
@@ -459,7 +509,7 @@ export class Ragdoll {
     for (const n of nodes) n.v.multiplyScalar(scale).add(drift)
 
     // Dissipate motion relative to the parent bone, not overall recoil.
-    const resistance = this.landed ? 0.254 : 0.079
+    const resistance = this.landed ? 0.254 : 0.079 - this.distanceBlend * 0.042 * clamp(1 - t / 0.28, 0, 1)
     for (const { hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {
       damp(hip, knee, resistance * 0.55)
       damp(knee, ankle, resistance)
