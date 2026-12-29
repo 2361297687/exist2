@@ -194,3 +194,13 @@ test('automatic fire moves the sight, changes the next trajectory, then recovers
   g.player(p, {}, 1)
   assert.ok(Math.abs(reticle(p, mouse, 800).y - first.y) < 0.2)
 })
+
+test('a culled enemy gets a fresh skeleton when it enters the draw range', () => {
+  const root = new Group()
+  const actor = { root, ...dress(root, new MeshBasicMaterial(), 0) }
+  const initial = capture(actor)
+  root.position.x = 4
+  const visible = capture(actor, null)
+  assert.equal(visible.waist.x - initial.waist.x, 4)
+  assert.equal(capture(actor, visible), visible)
+})

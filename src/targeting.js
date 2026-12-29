@@ -16,7 +16,9 @@ const parts = [
 const names = [
   ...new Set([...parts.flatMap(([, , start, end]) => [start, end]), 'skull', 'sternum', 'hand-1', 'hand1']),
 ]
-export function capture(actor, rig = Object.fromEntries(names.map((key) => [key, new Vector3()]))) {
+export function capture(actor, rig) {
+  // An actor re-entering the draw range has had its previous rig cleared.
+  rig ??= Object.fromEntries(names.map((key) => [key, new Vector3()]))
   actor.root.updateMatrixWorld(true)
   const { pelvis, body, head, limbs } = actor
   function point(key, node, y = 0, z = 0) {
