@@ -24,6 +24,31 @@ const particles = [
 ]
 export const bodyMass = particles.reduce((total, [, mass]) => total + mass, 0)
 
+// Limits rotate with the chest, including when the body rolls onto its side.
+// Distribute corrections by inverse mass to preserve the centre of mass.
+function limitSpan(a, b, dir, low, high, k) {
+  const span = delta.subVectors(b.p, a.p).dot(dir)
+  const error = span - clamp(span, low, high)
+  if (!error) return
+  const shift = (k * clamp(error, -0.022, 0.022)) / (a.inv + b.inv)
+  a.p.addScaledVector(dir, shift * a.inv)
+  b.p.addScaledVector(dir, -shift * b.inv)
+}
+function hinge(a, b, c, dir, low, high, k) {
+  const offset = delta.copy(a.p).lerp(c.p, 0.5).sub(b.p).dot(dir)
+  const error = offset - clamp(offset, low, high)
+  if (!error) return
+  const shift = (k * clamp(error, -0.022, 0.022)) / (b.inv + 0.25 * (a.inv + c.inv))
+  a.p.addScaledVector(dir, -0.5 * shift * a.inv)
+  b.p.addScaledVector(dir, shift * b.inv)
+  c.p.addScaledVector(dir, -0.5 * shift * c.inv)
+}
+function damp(a, b, k) {
+  delta.subVectors(b.v, a.v).multiplyScalar(k / (a.inv + b.inv))
+  a.v.addScaledVector(delta, a.inv)
+  b.v.addScaledVector(delta, -b.inv)
+}
+
 // Inverse mass controls how much of a distance error each particle absorbs.
 // All contacts are in world space, starting at the last visible walking pose.
 export class Ragdoll {
@@ -35,6 +60,7 @@ export class Ragdoll {
     this.nodes = []
     this.mass = bodyMass
     this.links = []
+    this.limbs = []
     for (const [name, mass, radius, side = 0] of particles) {
       const p = rig[name].clone()
       this.points[name] = p
@@ -50,8 +76,9 @@ export class Ragdoll {
       })
     }
     const map = Object.fromEntries(this.nodes.map((n) => [n.name, n]))
-    const link = (a, b, length, stiffness = 1, minimum = false) => {
-      this.links.push({ a: map[a], b: map[b], length, stiffness, minimum })
+    spine.copy(rig['arm-1']).add(rig.arm1).sub(rig['hip-1']).sub(rig.hip1).normalize()
+    const link = (a, b, length, stiffness = 1, minimum = false, maximum = false) => {
+      this.links.push({ a: map[a], b: map[b], length, stiffness, minimum, maximum })
     }
     link('hip-1', 'hip1', 0.188)
     link('arm-1', 'arm1', 0.414)
@@ -63,6 +90,18 @@ export class Ragdoll {
         hand = 'hand' + s,
         shin = 'shin' + s,
         foot = 'foot' + s
+      // Bound the initial swing relative to the posture at impact.
+      const start = clamp(delta.subVectors(rig[fore], rig[arm]).dot(spine), -0.302, 0.16)
+      this.limbs.push({
+        s,
+        start,
+        hip: map[hip],
+        knee: map[shin],
+        ankle: map[foot],
+        shoulder: map[arm],
+        elbow: map[fore],
+        wrist: map[hand],
+      })
       link(hip, arm, 0.493)
       link(hip, 'arm' + -s, 0.567, 0.48)
       link(hip, 'sternum', 0.336, 0.65)
@@ -72,8 +111,8 @@ export class Ragdoll {
       link(shin, foot, 0.43)
       link(arm, fore, 0.302)
       link(fore, hand, 0.324)
-      link(hip, foot, 0.32, 0.86, true)
-      link(arm, hand, 0.188, 0.8, true)
+      link(hip, foot, 0.52, 0.86, true)
+      link(arm, hand, 0.316, 0.8, true)
       link(arm, shin, 0.405, 0.7, true)
       link('sternum', fore, 0.194, 0.65, true)
       link('sternum', hand, 0.166, 0.62, true)
@@ -85,6 +124,8 @@ export class Ragdoll {
     link('shin-1', 'shin1', 0.175, 0.8, true)
     link('foot-1', 'foot1', 0.154, 0.8, true)
     link('hand-1', 'hand1', 0.133, 0.7, true)
+    link('foot-1', 'foot1', 0.71, 0.39, false, true)
+    link('shin-1', 'shin1', 0.47, 0.34, false, true)
     // These landmarks track the falling skeleton, not the last standing pose.
     this.targets = {
       ...this.points,
@@ -129,7 +170,7 @@ export class Ragdoll {
     const speed = (3.86 * h.power) / (0.48 + h.power)
     const pitch = up.clone().cross(d)
     const sign = h.part === 'leg' ? -1 : 1
-    const minimum = { head: 0.89, leg: 0.87, arm: 0.18, chest: 0.43 }[h.part]
+    const minimum = { head: 0.89, leg: 0.87, arm: 0.18, chest: 0.64 }[h.part]
     // After losing support, use the current lever arm even if the torso
     // is already horizontal or the shot comes from the other side.
     const moment = clamp(sign * torque.dot(pitch) * 1.64, h === this.hit ? minimum : -1.46, 1.46)
@@ -207,35 +248,52 @@ export class Ragdoll {
   integrate() {
     const { nodes, links, points, hit } = this
     const t = this.ticks * step
-    const drag = t < 0.69 ? 0.993 : 0.958
+    const drag = this.landed && t > 0.69 ? 0.952 : 0.993
+    let budget = 0
     for (const n of nodes) {
       n.prev.copy(n.p)
       n.v.y -= 9.81 * step
+      budget += n.v.lengthSq() / n.inv
       n.p.addScaledVector(n.v, step)
     }
+    // Keep one anatomical frame throughout a substep. Rebuilding it
+    // after every joint correction feeds hip twist back into the knees.
+    spine.copy(points['arm-1']).add(points.arm1).sub(points['hip-1']).sub(points.hip1).normalize()
+    cross.subVectors(points.arm1, points['arm-1']).add(points.hip1).sub(points['hip-1'])
+    forward.crossVectors(cross, spine).normalize()
+    cross.crossVectors(spine, forward)
     for (let iter = 0; iter < 7; iter++) {
-      for (const { a, b, length, stiffness, minimum } of links) {
+      for (const { a, b, length, stiffness, minimum, maximum } of links) {
         delta.subVectors(b.p, a.p)
         const len = delta.length()
-        if (len < 1e-6 || (minimum && len >= length)) continue
+        if (len < 1e-6 || (minimum && len >= length) || (maximum && len <= length)) continue
         delta.multiplyScalar(((len - length) * stiffness) / (len * (a.inv + b.inv)))
         a.p.addScaledVector(delta, a.inv)
         b.p.addScaledVector(delta, -b.inv)
       }
-      // Use the front of the ribcage as the knee pole. Prevent the lower
-      // leg folding forward through the thigh when a foot catches.
-      axis.copy(points['hip-1']).lerp(points.hip1, 0.5).multiplyScalar(0.4)
-      axis.addScaledVector(points['arm-1'], 0.3).addScaledVector(points.arm1, 0.3)
-      axis.subVectors(points.sternum, axis).normalize()
-      for (const s of sides) {
-        const knee = points['shin' + s],
-          foot = points['foot' + s],
-          hip = points['hip' + s]
-        const bend = delta.copy(hip).lerp(foot, 0.5).sub(knee).dot(axis)
-        if (bend > 0.026) {
-          knee.addScaledVector(axis, (bend - 0.026) * 0.43)
-          foot.addScaledVector(axis, -(bend - 0.026) * 0.41)
-        }
+      // A soft hinge builds up over the first few frames so a bent attack
+      // pose can unwind without being wrenched straight at the instant of death.
+      const k = 0.33 * Math.min(1, (t + step) / 0.115)
+      for (const { s, start, hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {
+        axis.copy(cross).multiplyScalar(s)
+        limitSpan(hip, knee, axis, -0.031, 0.137, k)
+        limitSpan(hip, ankle, axis, -0.046, 0.218, k)
+        limitSpan(hip, knee, spine, -0.43, -0.13, k)
+        limitSpan(hip, knee, forward, -0.146, 0.4, k)
+        hinge(hip, knee, ankle, axis, -0.062, 0.04, k)
+        hinge(hip, knee, ankle, forward, -0.345, -0.008, k)
+        // Elbows can spread and fold inwards. Keep the upper arm away
+        // from the ribs and prevent flinging wrists behind the shoulder.
+        limitSpan(shoulder, elbow, axis, -0.06, 0.25, k)
+        limitSpan(shoulder, wrist, axis, -0.295, 0.4, k)
+        limitSpan(shoulder, elbow, forward, -0.154, 0.303, k)
+        limitSpan(shoulder, wrist, forward, -0.188, 0.626, k)
+        // A planted elbow can otherwise prop the torso up indefinitely.
+        const release = clamp((Math.min(t, (this.contactTick ?? this.ticks) * step) - 0.58) * 0.67, 0, 0.27)
+        const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
+        limitSpan(shoulder, elbow, spine, Math.max(-0.302, start - slack), Math.min(0.16, start + slack), k)
+        hinge(shoulder, elbow, wrist, forward, -0.042, 0.265, k)
+        hinge(shoulder, elbow, wrist, axis, -0.199, 0.055, k)
       }
       // A body rolling onto its arm is supported by the elbow/rib cage.
       // Limit axial roll as the shoulder descends, keeping the loaded
@@ -270,7 +328,8 @@ export class Ragdoll {
         }
       }
     }
-    for (const { p, prev, v, radius } of nodes) {
+    let energy = 0
+    for (const { p, prev, v, radius, inv } of nodes) {
       const vy = v.y
       v.subVectors(p, prev).multiplyScalar(drag / step)
       if (p.y <= radius + 0.001) {
@@ -284,6 +343,21 @@ export class Ragdoll {
         v.y = vy < -1.6 ? -vy * 0.087 : 0
       }
       v.clampLength(0, 11)
+      energy += v.lengthSq() / inv
+    }
+    // Friction and joint stops are passive. A collision correction may
+    // change direction but cannot add energy and launch a grounded limb.
+    if (energy > budget) {
+      const scale = Math.sqrt(budget / energy)
+      for (const n of nodes) n.v.multiplyScalar(scale)
+    }
+    // Dissipate motion relative to the parent bone, not overall recoil.
+    const resistance = this.landed ? 0.254 : 0.079
+    for (const { hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {
+      damp(hip, knee, resistance * 0.55)
+      damp(knee, ankle, resistance)
+      damp(shoulder, elbow, resistance * 0.75)
+      damp(elbow, wrist, resistance)
     }
   }
 }
@@ -326,6 +400,18 @@ export function drawRagdoll(actor, a, ragdoll) {
   frame(pelvis.quaternion, p['hip-1'], p.hip1)
   frame(chest, p['arm-1'], p.arm1)
   body.quaternion.copy(pelvis.quaternion).invert().multiply(chest)
+  // Relax the face and fingers over the first part of the fall.
+  const relax = Math.min(1, ragdoll.ticks / 30)
+  if (!ragdoll.face)
+    ragdoll.face = {
+      z: head.position.z,
+      jaw: actor.jaw.rotation.x,
+      curl: limbs.map((l) => l.knuckles.rotation.z),
+    }
+  head.position.z = ragdoll.face.z * (1 - relax) + 0.044 * relax
+  actor.jaw.rotation.x = ragdoll.face.jaw * (1 - relax) + 0.127 * relax
+  for (const [i, l] of limbs.entries())
+    l.knuckles.rotation.z = ragdoll.face.curl[i] * (1 - relax) - l.s * 0.31 * relax
   const neck = tmp
     .copy(head.position)
     .applyQuaternion(chest)
@@ -340,7 +426,7 @@ export function drawRagdoll(actor, a, ragdoll) {
     orient(shin, p['shin' + s], p['foot' + s], pose)
     // Let the toe rotate out to the side when the shin rolls face down.
     const ground = axis.set(0, 0, 1).applyQuaternion(pose).y
-    foot.rotation.set(0.15 + Math.max(0, -ground) * 1.14, s * 0.27, 0)
+    foot.rotation.set(0.1 + Math.max(0, -ground) * 0.63, s * 0.19, 0)
     orient(arm, p['arm' + s], p['fore' + s], chest)
     orient(fore, p['fore' + s], p['hand' + s], pose)
     hand.rotation.set(0.13, s * 0.09, 0)

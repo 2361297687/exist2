@@ -1,3 +1,4 @@
+import { beginReload, advanceReload } from './reload.js'
 import { Ragdoll } from './ragdoll.js'
 import { kick, shotContact, targets } from './targeting.js'
 import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
@@ -12,7 +13,7 @@ export const weapons = {
     delay: 0.085,
     spread: 0.061,
     damage: 37,
-    reload: 1.5,
+    reload: 2.04,
     auto: true,
   },
   Shotgun: {
@@ -22,7 +23,7 @@ export const weapons = {
     delay: 0.59,
     spread: 0.17,
     damage: 39,
-    reload: 1.9,
+    reload: 3.08,
     pellets: 9,
   },
   Revolver: {
@@ -32,10 +33,10 @@ export const weapons = {
     delay: 0.31,
     spread: 0.009,
     damage: 140,
-    reload: 1.14,
+    reload: 1.32,
   },
   Bat: { impulse: 0.73, capacity: Infinity, delay: 0.46, spread: 0.86, damage: 115, melee: 2.15 },
-  Pistol: { muzzle: 0.79, impulse: 0.52, capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.1 },
+  Pistol: { muzzle: 0.79, impulse: 0.52, capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.48 },
   Rifle: {
     muzzle: 0.926,
     impulse: 0.76,
@@ -43,7 +44,7 @@ export const weapons = {
     delay: 0.115,
     spread: 0.03,
     damage: 62,
-    reload: 1.7,
+    reload: 2.38,
     auto: true,
   },
   'Fire axe': { impulse: 0.91, capacity: Infinity, delay: 0.65, spread: 1.04, damage: 210, melee: 2.4 },
@@ -54,7 +55,7 @@ export const weapons = {
     delay: 0.32,
     spread: 0.004,
     damage: 174,
-    reload: 1.4,
+    reload: 1.78,
   },
   LMG: {
     muzzle: 0.926,
@@ -63,7 +64,7 @@ export const weapons = {
     delay: 0.081,
     spread: 0.064,
     damage: 51,
-    reload: 3,
+    reload: 3.84,
     auto: true,
   },
 }
@@ -144,6 +145,7 @@ function person(x, z) {
     weapon: null,
     ammo: 0,
     loading: 0,
+    refill: null,
     kills: 0,
     dead: 0,
     invincible: 0,
@@ -279,6 +281,7 @@ export class Game {
       p.climb = p.drift = 0
       p.ammo = weapons[p.weapon].capacity
       p.loading = 0
+      p.refill = null
       p.cool = 0.17
       this.events.push({ type: 'equip' })
     } else {
@@ -371,6 +374,7 @@ export class Game {
   }
 
   shoot(p, w, sight) {
+    if (p.loading || (!w.melee && p.ammo <= 0)) return
     p.cool = w.delay
     p.ammo--
     p.kick = 1
@@ -526,12 +530,9 @@ export class Game {
     const w = weapons[p.weapon]
     if (!w) return
     if (p.loading > 0) {
-      p.loading = Math.max(0, p.loading - dt)
-      p.ammo = Math.ceil(w.capacity * (1 - p.loading / w.reload) - 0.0001)
-      if (!p.loading) p.ammo = w.capacity
+      advanceReload(p, w, dt, this.events)
     } else if ((input.reload || (!p.ammo && !p.cool)) && p.ammo < w.capacity) {
-      p.loading = w.reload * (1 - p.ammo / w.capacity)
-      this.events.push({ type: 'equip' })
+      beginReload(p, w, this.events)
     } else if (!p.cool && p.ammo > 0 && (input.pressed || (input.fire && w.auto)))
       this.shoot(p, w, input.sight)
   }

@@ -358,3 +358,28 @@ test('a steep leg shot changes whole-body momentum along the actual 3D shot ray'
   assert.ok(axis.y < -0.5)
   assert.ok(momentum(a.ragdoll).distanceTo(axis.multiplyScalar(hit.momentum)) < 1e-8)
 })
+
+test('falling limbs remain within reach without a second launch after ground contact', () => {
+  for (const key of ['skull', 'shin-1', 'hand1', 'waist']) {
+    const { a, advance } = posedTarget(key, 1.4, 'Shotgun', (actor) => {
+      actor.limbs[0].arm.rotation.set(-2.5, 0.2, -0.34)
+      actor.limbs[1].arm.rotation.set(-1.3, 0.55, 0.26)
+    })
+    const rag = a.ragdoll
+    for (let f = 0; f < 192; f++) {
+      advance(1 / 120)
+      if (f < 12) continue
+      assert.ok(rag.points.foot1.distanceTo(rag.points['foot-1']) < 0.73)
+      for (const { hip, knee, ankle, shoulder, elbow, wrist } of rag.limbs) {
+        assert.ok(hip.p.distanceTo(ankle.p) > 0.49)
+        assert.ok(shoulder.p.distanceTo(wrist.p) > 0.286)
+        assert.ok(Math.abs(knee.p.distanceTo(ankle.p) - 0.43) < 0.03)
+        assert.ok(Math.abs(elbow.p.distanceTo(wrist.p) - 0.324) < 0.035)
+      }
+      if (rag.landed && f > rag.contactTick + 15) {
+        for (const n of rag.nodes) assert.ok(n.prev.distanceTo(n.p) < 0.065)
+      }
+    }
+    assert.ok(rag.landed)
+  }
+})

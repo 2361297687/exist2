@@ -9,7 +9,7 @@ function footprint(a, g, f, lead) {
   const heading = g.hips + clamp(g.turnRate * lead * 0.4, -0.29, 0.29)
   const c = Math.cos(heading),
     s = Math.sin(heading)
-  const width = f.side * ((a.monster ? 0.096 : 0.117) + 0.092 * Math.abs(g.side))
+  const width = f.side * ((a.monster ? 0.096 : 0.117) + 0.061 * Math.abs(g.side))
   // Stagger the feet during lateral travel so the trailing leg can pass
   // behind the leading one. Walking backward preserves the shooting stance.
   const stagger = f.side * (0.039 + 0.033 * Math.abs(g.side))
@@ -62,7 +62,6 @@ function land(f) {
   f.contact = true
   f.height = 0
   f.pitch = 0
-  f.settle = 0
 }
 function sweep(f, u, height, direction) {
   const t = curve(u)
@@ -75,42 +74,33 @@ function sweep(f, u, height, direction) {
   f.pitch = direction * arc * arc * (0.25 + 0.44 * Math.cos(Math.PI * u))
 }
 
-function settle(a, g, dt) {
-  // Finish the last stride and step around the planted foot on a standing turn.
-  let first = null,
-    dist = 0.045
+// Rotate the stance as a single rigid pair around the pelvis. Braking may
+// lower an airborne foot, but yaw alone never initiates a new step.
+function stand(a, g, lastYaw, dt) {
+  const delta = wrap(g.hips - lastYaw)
+  const c = Math.cos(delta),
+    s = Math.sin(delta)
+  const ease = 1 - Math.exp(-dt * 24)
   for (const f of g.feet) {
     footprint(a, g, f, 0)
-    const error = Math.hypot(f.tx - f.x, f.tz - f.z) + 0.105 * Math.abs(wrap(f.heading - f.angle))
-    if (error > dist) {
-      first = f
-      dist = error
-    }
-    if (f.swing && !f.settle) {
-      lift(f)
-      f.settle = 0.001
+    const x = f.x - a.x,
+      z = f.z - a.z
+    f.x = mix(a.x + x * c + z * s, f.tx, ease)
+    f.z = mix(a.z + z * c - x * s, f.tz, ease)
+    f.angle = f.heading + wrap(f.angle + delta - f.heading) * (1 - ease)
+    f.height = Math.max(0, f.height - dt * 2.4)
+    f.pitch *= 1 - ease
+    if (f.height === 0) f.pitch = 0
+    f.swing = false
+    f.contact = f.height === 0
+    if (Math.hypot(f.x - f.tx, f.z - f.tz) < 0.0001) {
+      f.x = f.tx
+      f.z = f.tz
+      f.angle = f.heading
     }
   }
-  if (first && !g.feet.some((f) => f.swing) && !first.swing) {
-    lift(first)
-    first.settle = 0.001
-  }
-  for (const f of g.feet)
-    if (f.swing) {
-      f.settle += dt * (6.8 + Math.min(6, Math.abs(g.turnRate)))
-      if (f.settle >= 1) {
-        land(f)
-        f.settle = 0
-      } else {
-        sweep(f, f.settle, 0.051, 0.25)
-        const c = Math.cos(g.hips),
-          s = Math.sin(g.hips)
-        const outward = Math.sin(f.settle * Math.PI) * Math.min(0.097, Math.abs(g.turnRate) * 0.013) * f.side
-        f.x += outward * c
-        f.z -= outward * s
-        f.pitch += f.fromPitch * (1 - f.settle) ** 2
-      }
-    }
+  g.moving = false
+  coordinate(g, dt)
 }
 
 export function advanceFeet(a, dx, dz, dt) {
@@ -124,6 +114,16 @@ export function advanceFeet(a, dx, dz, dt) {
   const v = Math.hypot(g.vx, g.vz)
   const x = g.vx / Math.max(v, 0.3),
     z = g.vz / Math.max(v, 0.3)
+  const lastYaw = g.hips
+  if (!moving && !a.monster) {
+    g.hips = g.aim = g.gun = wrap(a.angle)
+    g.turnRate = 0
+    g.bank = 0
+    g.front *= 1 - rate
+    g.side *= 1 - rate
+    g.weight *= 1 - rate
+    return stand(a, g, lastYaw, dt)
+  }
   const aimDiff = wrap(a.angle - g.aim)
   // A smooth turn begins at the gaze and propagates to the shoulders,
   // pelvis, then the next step. Never rotate a support foot with the mouse.
@@ -145,12 +145,7 @@ export function advanceFeet(a, dx, dz, dt) {
   g.front = mix(g.front, moving ? front : 0, rate)
   g.side = mix(g.side, moving ? side : 0, rate)
   g.weight = mix(g.weight, Math.min(1, speed / (a.monster ? 1.45 : 3.3)), 1 - Math.exp(-dt * 12))
-  if (!moving) {
-    settle(a, g, dt)
-    g.moving = false
-    coordinate(g, dt)
-    return
-  }
+  if (!moving) return stand(a, g, lastYaw, dt)
   const hz = Math.min(
     2.72,
     (a.style?.cadence ?? 1) * (0.58 + 0.286 * speed + 0.21 * Math.sqrt(speed) + 0.315 * Math.abs(side)),
@@ -159,7 +154,7 @@ export function advanceFeet(a, dx, dz, dt) {
   // releases before the other hip moves across it.
   const lateralSpeed = Math.abs(Math.cos(g.hips) * x - Math.sin(g.hips) * z)
   const turning = Math.abs(g.turnRate) / 9
-  const stride = (0.586 - 0.238 * Math.max(Math.abs(side), lateralSpeed)) * (1 - 0.32 * turning)
+  const stride = (0.54 - 0.213 * Math.max(Math.abs(side), lateralSpeed)) * (1 - 0.32 * turning)
   const contact = clamp((stride * hz) / speed, 0.115, 0.575)
   const hold = (contact * 0.5) / hz
   if (!g.moving) {
@@ -167,7 +162,6 @@ export function advanceFeet(a, dx, dz, dt) {
     g.phase = ((l.x - r.x) * dx + (l.z - r.z) * dz > 0 ? 0 : 0.5) + contact * 0.54
     for (const f of g.feet) {
       f.swing = false
-      f.settle = 0
       f.contact = true
     }
   }
@@ -195,7 +189,7 @@ export function advanceFeet(a, dx, dz, dt) {
       footprint(a, g, f, hold + (1 - phase) / hz)
       const limp =
         a.style?.name === 'limper' && f.side === (a.variant % 2 ? 1 : -1) ? 0.21 : (a.style?.lift ?? 1)
-      const height = limp * (0.057 + Math.min(v, 5.45) * (0.031 - 0.013 * Math.abs(g.side)))
+      const height = limp * (0.045 + Math.min(v, 5.45) * (0.025 - 0.011 * Math.abs(g.side)))
       sweep(f, u, height, g.front)
       // During a side shuffle the free leg follows the moving pelvis.
       // Keep the supporting foot anchored and avoid crossing the shins.
@@ -203,7 +197,7 @@ export function advanceFeet(a, dx, dz, dt) {
         s = Math.sin(g.hips)
       const lateral = f.side * ((f.x - a.x) * c - (f.z - a.z) * s)
       const ease = curve(Math.min(1, u * 5, (1 - u) * 5))
-      const correction = f.side * (clamp(lateral, 0.084, 0.405) - lateral) * ease
+      const correction = f.side * (clamp(lateral, 0.085, 0.321) - lateral) * ease
       f.x += c * correction
       f.z -= s * correction
       f.pitch += f.fromPitch * (1 - u) ** 3

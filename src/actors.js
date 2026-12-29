@@ -1,3 +1,4 @@
+import { reloadFrame } from './reload.js'
 import { infectedPose, infectedArm } from './infectedPose.js'
 import { impactFrame } from './impact.js'
 import { Ragdoll, drawRagdoll } from './ragdoll.js'
@@ -38,13 +39,47 @@ function solve(a, b, tip, length, lower) {
   b.quaternion.setFromUnitVectors(down, aim.normalize())
   tip.quaternion.copy(b.quaternion).invert().multiply(inverse).multiply(end)
 }
-function reach(limb, grip, melee, offset) {
+// The support hand and the detachable part share one path, computed in
+// weapon space. Transform the belt pickup from the chest into that frame.
+const well = new T.Vector3(),
+  pouch = new T.Vector3(),
+  support = new T.Vector3()
+function handleAmmo(grip, feed, weapon, frame) {
+  feed.position.set(0, 0, 0)
+  feed.rotation.z = 0
+  const shell = weapon === 'Shotgun'
+  feed.visible = !shell || !!frame?.shell
+  if (!frame) return
+  const { slide, belt, rack } = frame
+  pouch.set(0.245, -0.031, 0.103).sub(grip.position).applyQuaternion(inverse.copy(grip.quaternion).invert())
+  if (weapon === 'Revolver') {
+    // Rotate about the cylinder axis, then swing it clear of the frame.
+    const turn = frame.rotation
+    feed.rotation.z = turn
+    feed.position.set(0.11 * frame.cylinder + 0.044 * Math.sin(turn), 0.044 * (1 - Math.cos(turn)), 0)
+    support.set(0.144, 0.042, -0.021 - slide)
+  } else {
+    if (shell) well.set(0, -0.031, 0.119)
+    else if (weapon === 'Pistol') well.set(0, -0.136, -0.02)
+    else well.set(0, -0.133, 0.139)
+    support.copy(well)
+    support.y -= slide
+    support.lerp(pouch, belt)
+    feed.position.copy(support)
+    if (!shell) feed.position.sub(well)
+    support.x += 0.027
+    support.lerp(well.set(0.045, 0.057, 0.076 - 0.078 * rack), rack)
+  }
+}
+function reach(limb, grip, melee, offset, frame) {
   const { arm, fore, hand, s } = limb
   aim.set(0.021 * s, melee ? offset : -0.013, melee ? 0 : offset)
+  if (frame && s > 0) aim.lerp(support, frame.assist)
   aim.applyQuaternion(grip.quaternion).add(grip.position).sub(arm.position)
   pole.set(s * 0.47, -1, -0.24)
   end.copy(grip.quaternion)
   if (!melee && offset > 0.12) end.multiply(basis.setFromEuler(angles.set(0, 0, -s * 1.26)))
+  if (frame && s > 0) end.slerp(basis.setFromEuler(angles.set(-0.51, 0.2, -0.32)), frame.assist)
   solve(arm, fore, hand, 0.302, 0.324)
 }
 
@@ -98,8 +133,10 @@ function lowerBody(actor, a, g, t, fall, stance, response) {
       { s, thigh, shin, foot } = l
     aim.set(l.x - pelvis.position.x, 0.09 + f.height - height, l.z)
     aim.applyQuaternion(basis).sub(thigh.position)
-    pole.set(0.164 * s + 0.31 * side, 0, 1)
-    end.setFromEuler(angles.set(f.pitch, wrap(f.angle - g.hips), 0, 'YXZ')).premultiply(basis)
+    pole.set(0.14 * s + 0.17 * side, 0, 1)
+    end
+      .setFromEuler(angles.set(f.pitch, clamp(wrap(f.angle - g.hips), -0.57, 0.57), 0, 'YXZ'))
+      .premultiply(basis)
     solve(thigh, shin, foot, 0.43, 0.43)
     const pose = response?.pose
     if (pose && pose['shin' + s]) {
@@ -231,10 +268,13 @@ export class Actor {
       melee = w?.melee
     if (a.weapon !== this.weapon) {
       grip.clear()
-      if (armed) firearm(grip, a.weapon)
+      this.feed = armed ? firearm(grip, a.weapon).getObjectByName('feed') : null
       this.weapon = a.weapon
     }
-    const reload = a.loading && w?.reload ? Math.sin((PI * a.loading) / w.reload) : 0
+    const cycle = reloadFrame(a)
+    const reload = cycle?.raise ?? 0
+    const rack = cycle?.rack ?? 0
+    const pickup = cycle?.belt ?? 0
     const breath = Math.sin((zombie ? a.clock : t) * 2.6)
     const yaw = wrap(g.aim - g.hips)
     let lean, twist, bank
@@ -248,6 +288,8 @@ export class Actor {
       twist = melee ? 2.08 * a.kick - 0.58 : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
       bank = -0.081 * g.side * weight - 0.037 * g.load - 0.092 * g.bank
     }
+    twist += 0.315 * reload - 0.12 * pickup
+    lean += 0.093 * reload + 0.051 * pickup
     body.quaternion
       .copy(pelvis.quaternion)
       .invert()
@@ -259,19 +301,33 @@ export class Actor {
         end.setFromEuler(angles.set(-0.032 * front, 0.23 * (impact?.spin ?? 0), 0.041 * side)),
         fall,
       )
+    head.position.z = 0.044 + (stance?.reach ?? 0)
+    this.jaw.rotation.x = stance?.jaw ?? 0
     head.rotation.set(
-      -lean * (zombie ? 0.54 : 0.91) + 0.014 * breath + 0.17 * reload + (stance?.nod ?? 0) + (pose?.nod ?? 0),
+      -lean * (zombie ? 0.54 : 0.91) +
+        0.014 * breath +
+        0.371 * reload +
+        (stance?.nod ?? 0) +
+        (pose?.nod ?? 0),
       -twist * 0.74 + 0.14 * g.bank,
-      -bank * 0.6 + (pose?.tilt ?? 0) + (zombie ? 0.124 * Math.sin(2 + a.variant) : 0),
+      -bank * 0.6 + (pose?.tilt ?? 0) + (stance?.tilt ?? 0),
       'YXZ',
     )
     if (fall) head.quaternion.slerp(end.setFromEuler(angles.set(0.042, 0.46 * Math.cos(a.x), -0.094)), fall)
 
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
-      -0.061 - 0.029 * reload + 0.016 * g.load - 0.023 * g.bank,
-      (melee ? 0.293 : 0.382) + 0.019 * (g.stepLift - 0.48 * weight) - 0.048 * a.kick - 0.051 * reload,
-      (melee ? 0.338 : pistol ? 0.461 : 0.326) - 0.109 * a.kick - 0.068 * reload - 0.033 * Math.abs(g.bank),
+      -0.061 - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank,
+      (melee ? 0.293 : 0.382) +
+        0.019 * (g.stepLift - 0.48 * weight) -
+        0.048 * a.kick -
+        0.063 * reload +
+        0.026 * rack,
+      (melee ? 0.338 : pistol ? 0.461 : 0.326) -
+        0.109 * a.kick -
+        (pistol ? 0.166 : 0.067) * reload -
+        0.035 * rack -
+        0.033 * Math.abs(g.bank),
     )
     if (melee) grip.rotation.set(0.51 + a.kick * 1.26, 0, 0.33, 'YXZ')
     else if (armed) {
@@ -284,19 +340,24 @@ export class Actor {
         .multiply(
           end.setFromEuler(
             angles.set(
-              -0.69 * reload - 0.244 * a.kick - clamp(a.aimPitch ?? 0, -0.67, 0.45),
-              gunYaw,
-              0.51 * reload - 0.06 * g.bank,
+              -0.552 * reload -
+                0.138 * rack -
+                0.116 * pickup -
+                0.244 * a.kick -
+                (1 - reload) * clamp(a.aimPitch ?? 0, -0.67, 0.45),
+              gunYaw + 0.65 * reload - 0.182 * pickup,
+              0.883 * reload - 0.06 * g.bank,
               'YXZ',
             ),
           ),
         )
     }
+    if (this.feed) handleAmmo(grip, this.feed, a.weapon, cycle)
     for (const l of limbs) {
       const { s, arm, fore, hand } = l
       if (armed) {
         const offset = s < 0 ? 0 : melee ? 0.119 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
-        reach(l, grip, melee, offset)
+        reach(l, grip, melee, offset, cycle)
       } else if (zombie) {
         infectedArm(l, g, stance)
         if (pose) {

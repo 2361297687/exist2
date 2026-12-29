@@ -15,7 +15,8 @@ const names = [
   'pelvis',
   'chest',
   'head',
-  ...sides.flatMap((s) => ['thigh', 'shin', 'foot', 'arm', 'fore', 'hand'].map((n) => n + s)),
+  'jaw',
+  ...sides.flatMap((s) => ['thigh', 'shin', 'foot', 'arm', 'fore', 'hand', 'knuckles'].map((n) => n + s)),
 ]
 const patterns = new Map()
 const jacketDye = [0x99a3ba, 0x7eacc6, 0xc67869, 0xe2e2db, 0xa48b69, 0x86ad98]
@@ -32,6 +33,12 @@ function portrait(c, { v, female, zombie, skin }) {
       [0.611, 0.039, 0.046, 0.071],
       [0.632, 0.056, 0.065, 0.055],
       [0.654, 0.069, 0.083, 0.036],
+      ...(zombie
+        ? [
+            [0.658, 0.071, 0.085, 0.034],
+            [0.663, 0.072, 0.088, 0.03],
+          ]
+        : []),
       [0.685, 0.076, 0.098, 0.017],
       [0.712, 0.081, 0.103, 0.009],
       [0.741, 0.082, 0.105, 0.004],
@@ -43,7 +50,7 @@ function portrait(c, { v, female, zombie, skin }) {
       [0.862, 0.004, 0.011, -0.009],
     ],
     mat,
-    'head',
+    zombie ? (p) => ['head', 'jaw', (1 - soft(p.y, 0.651, 0.663)) * soft(p.z, 0.061, 0.131)] : 'head',
     {
       sides: 40,
       sub: 3,
@@ -66,6 +73,7 @@ function portrait(c, { v, female, zombie, skin }) {
             0.004 * lips -
             socket * (zombie ? 0.012 : 0.008) -
             0.009 * bell(x, 0.05, 0.018) * bell(y, 0.671, 0.018))
+        if (zombie) p.z -= 0.018 * mask * bell(x, 0, 0.036) * bell(y, 0.657, 0.006)
         p.z += 0.049
         const side = soft(p.cos, -0.18, 0.4)
         p.u = 0.5 + p.x * 5.22 * side + Math.sign(p.sin) * 0.349 * (1 - side)
@@ -75,6 +83,41 @@ function portrait(c, { v, female, zombie, skin }) {
       },
     },
   )
+  if (zombie) {
+    // Bridge the moving jaw to the upper lip with a recessed mouth lining.
+    c.sew(
+      [
+        [0.651, 0.029, 0.007, 0.162],
+        [0.663, 0.031, 0.007, 0.162],
+      ],
+      [9, 0x370f12, 1, 0.25],
+      (p) => ['jaw', 'head', p.f],
+      { sides: 12 },
+    )
+    for (const lower of [false, true]) {
+      const bone = lower ? 'jaw' : 'head',
+        y = lower ? 0.652 : 0.663
+      const teeth = []
+      for (let i = -3; i <= 3; i++) {
+        const x = i * 0.0087,
+          z = 0.17 - 0.005 * (i / 3) ** 2
+        teeth.push([x, y, z])
+        if (!c.coarse)
+          c.cord(
+            [
+              [x, y, z],
+              [x, y + (lower ? 0.006 : -0.007), z + 0.001],
+            ],
+            0.0038,
+            [9, 0xdebe91, 0.95, 0.22],
+            bone,
+            1,
+            5,
+          )
+      }
+      c.cord(teeth, 0.0029, [9, 0xb59776, 1, 0.28], bone)
+    }
+  }
   for (const s of sides) {
     c.sew(
       [
@@ -594,10 +637,10 @@ function leg(c, s, { v, jeans, zombie, female }) {
       [-0.864, 0.063, 0.093, 0.012],
       [-0.826, 0.062, 0.078],
       [-0.79, 0.068, 0.072],
-      [-0.773, 0.07, 0.072],
+      [-0.757, 0.067, 0.068],
     ],
     shoe,
-    foot,
+    (p) => [foot, shin, soft(p.y, -0.853, -0.788)],
     {
       power: 0.775,
       x: hip,
@@ -721,7 +764,7 @@ function sleeve(c, s, { v, skin, jacket, zombie, female }) {
   for (let i = 0; i < 4; i++) {
     const z = 0.032 - i * 0.021,
       d = 0.019 * Math.abs(1 - i)
-    const end = zombie ? -0.238 + d * 0.45 : -0.194
+    const end = zombie ? -0.244 + d * 0.45 : -0.194
     c.cord(
       [
         [x, -0.154, z, 0.014],
@@ -731,7 +774,7 @@ function sleeve(c, s, { v, skin, jacket, zombie, female }) {
       ],
       0.009,
       glove,
-      hand,
+      zombie ? (p) => [hand, 'knuckles' + s, 1 - soft(p.y, -0.187, -0.154)] : hand,
       1,
       6,
     )
@@ -797,6 +840,7 @@ export function dress(parent, material, variant = -1, second = false) {
   const pelvis = joint('pelvis', model, 0, 0)
   const body = joint('chest', pelvis, 0, 0.092)
   const head = joint('head', body, 0, 0.489, 0.044)
+  const jaw = joint('jaw', head, 0, 0.093, 0.034)
   const limbs = sides.map((s) => {
     const thigh = joint('thigh' + s, pelvis, s * 0.094, 0)
     const shin = joint('shin' + s, thigh, 0, -0.43)
@@ -804,11 +848,12 @@ export function dress(parent, material, variant = -1, second = false) {
     const arm = joint('arm' + s, body, s * 0.207, 0.388)
     const fore = joint('fore' + s, arm, 0, -0.302)
     const hand = joint('hand' + s, fore, 0, -0.324)
-    return { s, thigh, shin, foot, arm, fore, hand }
+    const knuckles = joint('knuckles' + s, hand, 0, -0.064)
+    return { s, thigh, shin, foot, arm, fore, hand, knuckles }
   })
   model.updateMatrixWorld(true)
   model.bind(new T.Skeleton(names.map((n) => bones[n])))
   model.boundingSphere = new T.Sphere(new T.Vector3(), 1.54)
   parent.add(model)
-  return { body, head, pelvis, limbs, model, geometry }
+  return { body, head, jaw, pelvis, limbs, model, geometry }
 }

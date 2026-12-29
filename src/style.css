@@ -184,6 +184,20 @@ canvas,
   filter: grayscale(1);
   opacity: 0.23;
 }
+.ammo.refilling::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  width: 100%;
+  height: max(2px, 0.045em);
+  background: linear-gradient(90deg, #efd299 var(--loaded), #d0af7638 var(--loaded));
+}
+.ammo.refilling small {
+  white-space: nowrap;
+  color: #f4d799;
+  font-size: 0.207em;
+  letter-spacing: 0.12em;
+}
 .ammo small {
   position: absolute;
   right: 1%;

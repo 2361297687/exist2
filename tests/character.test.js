@@ -124,3 +124,36 @@ test('sprinting through repeated turns keeps ankles apart and arm phase follows 
   }
   assert.ok(left > 8 && right > 8)
 })
+
+test('stationary aim rotates the complete stance in the same tick without stepping', () => {
+  const a = pose()
+  for (const heading of [1.66, -2.58, Math.PI, -Math.PI + 0.07, 0]) {
+    a.angle = heading
+    for (let i = 0; i < 36; i++) {
+      move(a, 0, 0)
+      for (const angle of [a.pose.hips, a.pose.aim, a.pose.gun])
+        assert.ok(Math.abs(wrap(angle - heading)) < 1e-10)
+      for (const f of a.pose.feet) {
+        assert.ok(f.contact && !f.swing && !f.height && !f.pitch)
+        const c = Math.cos(heading),
+          s = Math.sin(heading)
+        assert.ok(Math.abs(f.x * c - f.z * s - 0.117 * f.side) < 1e-10)
+        assert.ok(Math.abs(f.x * s + f.z * c - 0.039 * f.side) < 1e-10)
+      }
+      assert.equal(a.pose.stepLift, 0)
+      assert.equal(a.pose.phase, 0)
+    }
+  }
+})
+
+test('turning immediately after sprinting lowers the free foot without a new stride', () => {
+  const a = pose()
+  for (let i = 0; i < 74; i++) move(a, 0, 5.45)
+  for (let i = 0; i < 55; i++) {
+    const h = a.pose.feet.map((f) => f.height)
+    a.angle = i * 0.23
+    move(a, 0, 0)
+    assert.equal(a.pose.hips, a.pose.aim)
+    a.pose.feet.forEach((f, k) => assert.ok(f.height <= h[k] && !f.swing))
+  }
+})

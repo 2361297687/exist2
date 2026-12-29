@@ -1,11 +1,11 @@
 // Behaviour and costume are independent. Each group of six spawns has a mix
 // of different rhythms, ranges and silhouette changes.
 export const behaviours = [
-  { name: 'shambler', speed: 1.08, cadence: 0.79, lift: 0.68, attack: 'bite' },
+  { name: 'shambler', speed: 0.92, cadence: 0.72, lift: 0.57, attack: 'bite' },
   { name: 'runner', speed: 1.66, cadence: 1.07, lift: 1.04, attack: 'tackle' },
-  { name: 'limper', speed: 1.23, cadence: 0.94, lift: 0.77, attack: 'hook' },
+  { name: 'limper', speed: 1.08, cadence: 0.86, lift: 0.69, attack: 'hook' },
   { name: 'stalker', speed: 1.53, cadence: 1.14, lift: 0.85, attack: 'pounce' },
-  { name: 'brute', speed: 1.14, cadence: 0.85, lift: 0.97, attack: 'hammer' },
+  { name: 'brute', speed: 1.02, cadence: 0.77, lift: 0.83, attack: 'hammer' },
   { name: 'weaver', speed: 1.79, cadence: 1.05, lift: 0.97, attack: 'rake' },
 ]
 
@@ -89,7 +89,13 @@ export function attackFrame(action) {
   const pull = smooth(t / wind),
     swing = smooth((t - wind) / drive)
   const release = smooth((t - wind - drive) / rest)
+  // The arms follow through after contact while the jaw closes sharply.
+  const after = t - wind - drive
+  const follow = smooth(after / 0.115) * (1 - smooth((after - 0.115) / (rest - 0.115)))
+  const clampJaw = smooth((after + 0.032) / 0.068) * (1 - smooth((after - 0.135) / 0.14))
   return {
+    follow,
+    clampJaw,
     windup: pull * (1 - swing),
     strike: swing * (1 - release),
     flight: Math.sin(Math.PI * swing),
@@ -126,12 +132,12 @@ export function chase(a, d, clear, dt, events) {
   if (a.hit || a.roar || d < 0.71) return { dx: 0, dz: 0 }
   let v = a.pace,
     side = 0
-  if (type === 'shambler') v *= 1 - 0.18 * Math.sin(2 * phase + 0.53)
+  if (type === 'shambler') v *= 1 - 0.31 * Math.sin(2 * phase + 0.53)
   if (type === 'limper') v *= 1 + 0.42 * Math.sin(phase) * (a.variant % 2 ? -1 : 1)
-  if (type === 'runner') v += a.runBlend * 2.06
+  if (type === 'runner') v += a.runBlend * (2.28 + 0.26 * Math.sin(2 * phase))
   if (type === 'stalker') v *= 1 + 0.13 * Math.sin(2 * phase)
   if (type === 'weaver' && clear && d > 1.55) side = 0.81 * Math.sin(a.clock * 4.1)
-  if (type === 'brute') v *= 1 + 0.133 * Math.cos(phase * 2)
+  if (type === 'brute') v *= 1 + 0.24 * Math.cos(phase * 2)
   const s = Math.sin(a.angle),
     c = Math.cos(a.angle)
   return { dx: s * v + c * side, dz: c * v - s * side }

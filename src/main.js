@@ -180,7 +180,10 @@ function ammo(el, p) {
   const w = weapons[p?.weapon]
   el.hidden = !w || !!w.melee
   if (el.hidden) return
-  const id = p.weapon + p.ammo + !!p.loading
+  const countdown = p.loading ? (Math.ceil(p.loading * 10) / 10).toFixed(1) : ''
+  el.classList.toggle('refilling', !!p.loading)
+  if (p.loading) el.style.setProperty('--loaded', (1 - p.loading / p.refill.total) * 100 + '%')
+  const id = p.weapon + ':' + p.ammo + ':' + countdown
   if (el.dataset.state === id) return
   el.dataset.state = id
   const n = Math.min(16, w.capacity)
@@ -197,7 +200,7 @@ function ammo(el, p) {
       (_, i) => '<i class="' + ((i * w.capacity) / n >= p.ammo ? 'spent' : '') + '"></i>',
     ).join('') +
     '</span><small>' +
-    (p.loading ? 'Reloading' : p.ammo ? '' : 'Empty') +
+    (p.loading ? 'Reloading ' + countdown + 's' : p.ammo ? '' : 'Empty') +
     '</small>'
 }
 function prompt(el, p) {

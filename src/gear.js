@@ -43,18 +43,18 @@ function handTool(g, bat) {
   for (let i = 0; i < 12; i++) cyl(g, rubber, 0, -0.088 + i * 0.021, 0, 0.027, 0.019)
 }
 
-function sidearm(g, revolver) {
+function sidearm(g, revolver, feed) {
   const length = revolver ? 0.296 : 0.202
   box(g, revolver ? wood : rubber, 0, -0.051, -0.007, 0.052, 0.154, 0.071, 0.013).rotation.x = 0.24
   box(g, iron, 0, 0.029, 0.042, 0.067, 0.065, 0.177, 0.011)
   ring(g, iron, 0, -0.012, 0.066, 0.039, 0.007, 14).rotation.y = PI / 2
   rod(g, steel, [0, 0.052, 0.072], [0, 0.052, length], 0.024)
   if (revolver) {
-    rod(g, edge, [0, 0.044, -0.007], [0, 0.044, 0.096], 0.056)
+    rod(feed, edge, [0, 0.044, -0.007], [0, 0.044, 0.096], 0.056)
     for (let i = 0; i < 6; i++) {
       const t = (i * PI) / 3
       rod(
-        g,
+        feed,
         steel,
         [Math.cos(t) * 0.048, 0.044 + Math.sin(t) * 0.048, 0.003],
         [Math.cos(t) * 0.048, 0.044 + Math.sin(t) * 0.048, 0.076],
@@ -65,13 +65,15 @@ function sidearm(g, revolver) {
     rod(g, steel, [0, 0.026, 0.074], [0, 0.026, 0.235], 0.013)
     rod(g, iron, [0, 0.061, -0.034], [0, 0.095, -0.074], 0.011)
   } else {
+    box(feed, steel, 0, -0.082, -0.012, 0.036, 0.134, 0.053, 0.005).rotation.x = 0.24
+    box(feed, iron, 0, -0.141, -0.027, 0.057, 0.014, 0.069, 0.004)
     box(g, steel, 0, 0.055, 0.066, 0.062, 0.058, 0.259, 0.009)
     for (let i = 0; i < 6; i++) box(g, iron, 0, 0.056, i * 0.009 - 0.053, 0.064, 0.046, 0.005)
   }
   box(g, iron, 0, 0.092, length - 0.018, 0.01, 0.029, 0.019)
   ring(g, edge, 0, 0.052, length, 0.018, 0.005, 12)
 }
-function longGun(g, name) {
+function longGun(g, name, feed) {
   const shotgun = name === 'Shotgun',
     smg = name === 'SMG',
     scope = name === 'Carbine',
@@ -102,12 +104,16 @@ function longGun(g, name) {
   butt.rotation.x = PI / 2
   if (smg) butt.scale.y = 0.66
   box(g, rubber, 0, -0.017, smg ? -0.231 : -0.355, 0.081, 0.18, 0.017)
-  if (shotgun) rod(g, iron, [0, 0.013, 0.206], [0, 0.013, 0.623], 0.021)
-  else if (heavy) box(g, finish('enamel', 0x545240), 0, -0.085, 0.141, 0.195, 0.21, 0.152, 0.023)
+  if (shotgun) {
+    rod(g, iron, [0, 0.013, 0.206], [0, 0.013, 0.623], 0.021)
+    rod(feed, finish('enamel', 0xa33222), [0, 0, -0.034], [0, 0, 0.038], 0.014)
+    rod(feed, brass, [0, 0, -0.04], [0, 0, -0.022], 0.015)
+    feed.visible = false
+  } else if (heavy) box(feed, finish('enamel', 0x545240), 0, -0.085, 0.141, 0.195, 0.21, 0.152, 0.023)
   else {
-    box(g, iron, 0, -0.095, 0.139, 0.047, 0.238, 0.073, 0.008).rotation.x = -0.193
+    box(feed, iron, 0, -0.095, 0.139, 0.047, 0.238, 0.073, 0.008).rotation.x = -0.193
     for (let i = 0; i < 3; i++)
-      box(g, steel, 0, -0.112, 0.13 + i * 0.018, 0.049, 0.167, 0.006).rotation.x = -0.193
+      box(feed, steel, 0, -0.112, 0.13 + i * 0.018, 0.049, 0.167, 0.006).rotation.x = -0.193
   }
   const end = smg ? 0.275 : shotgun ? 0.428 : 0.452
   rod(g, stock, [0, 0.023, 0.196], [0, 0.032, end], 0.052, 0.043)
@@ -130,10 +136,17 @@ function longGun(g, name) {
 export function firearm(parent, name) {
   if (!models.has(name)) {
     const g = group(parent)
+    const feed = group(g)
+    feed.removeFromParent()
     if (weapons[name].melee) handTool(g, name === 'Bat')
-    else if (name === 'Revolver' || name === 'Pistol') sidearm(g, name === 'Revolver')
-    else longGun(g, name)
+    else if (name === 'Revolver' || name === 'Pistol') sidearm(g, name === 'Revolver', feed)
+    else longGun(g, name, feed)
     batch(g)
+    if (feed.children.length) {
+      feed.name = 'feed'
+      batch(feed)
+      g.add(feed)
+    }
     g.removeFromParent()
     models.set(name, g)
   }

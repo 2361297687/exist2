@@ -1,8 +1,9 @@
+import { Bone } from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, weapons, door } from '../src/game.js'
 import { behaviours, attacks, attackFrame } from '../src/infected.js'
-import { infectedPose } from '../src/infectedPose.js'
+import { infectedPose, infectedArm } from '../src/infectedPose.js'
 import { impactFrame } from '../src/impact.js'
 import { startPose } from '../src/motion.js'
 
@@ -163,4 +164,45 @@ test('a wall shortens knockback and redirects the landing without reversing the 
   assert.ok(a.x > 24.46 && !game.solid(a.x, a.z))
   assert.ok(Math.abs(side) < 0.01)
   assert.ok(!game.solid(a.x + side * 1.75, a.z + front * 1.75))
+})
+
+test('a bite opens the jaw, lunges, clamps and pulls away before returning to idle', () => {
+  const { a } = duel(0)
+  const spec = attacks.bite
+  const at = (time) => {
+    a.action = { kind: 'bite', time, hand: 1 }
+    return infectedPose(a)
+  }
+  const wind = at(spec.wind)
+  const contact = at(spec.wind + spec.drive)
+  const clamp = at(spec.wind + spec.drive + 0.055)
+  const pull = at(spec.wind + spec.drive + 0.115)
+  const rest = at(spec.wind + spec.drive + spec.rest)
+  assert.ok(wind.jaw > 0.62 && clamp.jaw < 0.06)
+  assert.ok(contact.reach > wind.reach + 0.075)
+  assert.ok(pull.lean < contact.lean && pull.twist < contact.twist)
+  assert.ok(rest.jaw > 0.05 && rest.jaw < 0.2)
+  assert.ok(Math.abs(rest.reach) < 1e-8)
+})
+
+test('a claw arcs across the target and the fingers close through contact on either side', () => {
+  for (const style of [2, 5]) {
+    const { a } = duel(style)
+    const kind = a.style.attack,
+      spec = attacks[kind]
+    for (const s of [-1, 1]) {
+      const limb = { s, arm: new Bone(), fore: new Bone(), hand: new Bone(), knuckles: new Bone() }
+      const at = (time) => {
+        a.action = { kind, time, hand: s }
+        const pose = infectedPose(a)
+        infectedArm(limb, a.pose, pose)
+        return { yaw: s * (pose.twist + limb.arm.rotation.y), curl: -s * limb.knuckles.rotation.z }
+      }
+      const wind = at(spec.wind),
+        hit = at(spec.wind + spec.drive),
+        after = at(spec.wind + spec.drive + 0.115)
+      assert.ok(wind.yaw > 1.1 && hit.yaw < 0 && after.yaw < hit.yaw - 0.4)
+      assert.ok(hit.curl > wind.curl + 0.6)
+    }
+  }
 })

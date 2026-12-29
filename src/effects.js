@@ -273,7 +273,19 @@ export class Sound {
   }
   play({ type, weapon, kind, strength }) {
     if (type === 'roar') return this.roar(strength)
-    if (type === 'swipe') return this.noise(kind === 'hammer' ? 388 : 1190, 0.22, 0.14)
+    if (type === 'reload') {
+      if (kind === 'round') return this.noise(weapon === 'Revolver' ? 4760 : 2630, 0.163, 0.064)
+      if (kind === 'open') return this.noise(1530, 0.24, 0.13)
+      this.noise(kind === 'seat' ? 761 : 3250, 0.37, 0.102)
+      return this.noise(4370, 0.215, 0.08, 0.064)
+    }
+    if (type === 'swipe') {
+      if (kind === 'bite') {
+        this.noise(630, 0.29, 0.092)
+        return this.noise(2130, 0.189, 0.053, 0.026)
+      }
+      return this.noise(kind === 'hammer' ? 388 : kind === 'tackle' ? 536 : 1420, 0.24, 0.153)
+    }
     if (type === 'land')
       return this.noise(268 - 60 * strength, 0.32 + 0.44 * strength, 0.14 + 0.09 * strength)
     if (type === 'shot') {
