@@ -1,3 +1,5 @@
+import { attacks } from './infected.js'
+
 // Distances are in world metres. Feet remain planted in world space during
 // contact, even if the player changes aim while passing over the planted foot.
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -35,6 +37,7 @@ export function startPose(a) {
     passing: 0,
     armDrive: 0,
     stepLift: 0,
+    struggle: 0,
     feet: [-1, 1].map((side) => ({ side, height: 0, pitch: 0, swing: false, contact: true })),
   }
   for (const f of g.feet) {
@@ -103,18 +106,48 @@ function stand(a, g, lastYaw, dt) {
   coordinate(g, dt)
 }
 
+// Anchor the feet as the pelvis moves forward. Predicting a walking stride
+// from the lunge would kick a foot out in front of the target. Roll the
+// rear heel up, then recover one foot at a time.
+function brace(a, g, dt) {
+  const act = a.action
+  const { wind, drive } = attacks[act.kind]
+  if (!act.plants) {
+    act.plants = g.feet.map(({ x, z }) => ({ x, z }))
+    act.origin = { x: a.x, z: a.z }
+  }
+  const after = act.time - wind - drive
+  const push = clamp(Math.hypot(a.x - act.origin.x, a.z - act.origin.z) / 0.25, 0, 1)
+  for (const [i, f] of g.feet.entries()) {
+    const rear = f.side < 0
+    const u = clamp((after - (rear ? 0.025 : 0.19)) / 0.16, 0, 1)
+    const lift = (4 * u * (1 - u)) ** 2 * push
+    footprint(a, g, f, 0)
+    f.x = mix(act.plants[i].x, f.tx, curve(u))
+    f.z = mix(act.plants[i].z, f.tz, curve(u))
+    f.pitch = (rear ? 0.27 : 0.07) * push * (1 - curve(u))
+    f.height = 0.15 * f.pitch + 0.046 * lift
+    f.swing = lift > 0.001
+    f.contact = !f.swing
+  }
+  coordinate(g, dt)
+}
+
 export function advanceFeet(a, dx, dz, dt) {
   if (a.pose.feet.every((f) => Math.hypot(f.x - a.x, f.z - a.z) > 1.12)) a.pose = startPose(a)
   const g = a.pose
-  const speed = Math.hypot(dx, dz) / dt
+  const act = a.action
+  const planted = (act?.kind === 'bite' || act?.kind === 'hook') && !act.cancelled
+  const speed = planted ? 0 : Math.hypot(dx, dz) / dt
   const moving = speed > 0.045
   const rate = 1 - Math.exp(-dt * 19)
-  g.vx = mix(g.vx, dx / dt, rate)
-  g.vz = mix(g.vz, dz / dt, rate)
+  g.vx = mix(g.vx, planted ? 0 : dx / dt, rate)
+  g.vz = mix(g.vz, planted ? 0 : dz / dt, rate)
   const v = Math.hypot(g.vx, g.vz)
   const x = g.vx / Math.max(v, 0.3),
     z = g.vz / Math.max(v, 0.3)
   const lastYaw = g.hips
+  if (!a.monster) g.struggle = mix(g.struggle, a.grabbedBy ? 1 : 0, rate)
   if (!moving && !a.monster) {
     g.hips = g.aim = g.gun = wrap(a.angle)
     g.turnRate = 0
@@ -145,6 +178,7 @@ export function advanceFeet(a, dx, dz, dt) {
   g.front = mix(g.front, moving ? front : 0, rate)
   g.side = mix(g.side, moving ? side : 0, rate)
   g.weight = mix(g.weight, Math.min(1, speed / (a.monster ? 1.45 : 3.3)), 1 - Math.exp(-dt * 12))
+  if (planted && act.time >= attacks[act.kind].wind - 0.04) return brace(a, g, dt)
   if (!moving) return stand(a, g, lastYaw, dt)
   const hz = Math.min(
     2.72,

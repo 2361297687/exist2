@@ -269,8 +269,9 @@ test('a bite catches with staggered hands, grips before the jaw closes, then pul
     a.action = { kind: 'bite', time: wind + drive + offset, hand: 1, span: start - travel }
     return [right(a), left(a)]
   }
-  const reach = at(-0.165),
-    grip = at(0),
+  const caught = attacks.bite.grip - wind - drive
+  const reach = at(caught - 0.13),
+    grip = at(caught),
     tug = at(0.15)
   assert.ok(reach[0].wrist.z > reach[1].wrist.z + 0.05)
   for (let i = 0; i < 2; i++) {
@@ -316,4 +317,105 @@ test('a short lunge uses the full drive time and a hammer reaches the target at 
     const gap = brute.p.z - brute.a.z - tip.z
     assert.ok(gap < 0.16 && gap > -0.16)
   }
+})
+
+test('a shambler swipes at arm’s length and grips with both hands before opening its jaw up close', () => {
+  const { game, a, p } = duel(0, 1.24)
+  game.started = true
+  const hits = []
+  let hasGrip = false
+  for (let frame = 0; frame < 2.8 * 120; frame++) {
+    game.tick(dt)
+    if (p.grabbedBy && !hasGrip) {
+      assert.equal(p.grabbedBy, a)
+      assert.equal(a.action.kind, 'bite')
+      assert.ok(infectedPose(a).jaw < 0.2)
+      for (const s of [-1, 1]) {
+        const hand = armProbe(s)(a)
+        assert.ok(hand.curl > 0.8 && Math.abs(hand.wrist.z - (p.z - a.z)) < 0.12)
+      }
+      hasGrip = true
+    }
+    if (infectedPose(a).jaw > 0.6) assert.ok(hasGrip)
+    for (const e of game.events.splice(0)) if (e.type === 'hurt') hits.push(e.kind)
+  }
+  assert.ok(hasGrip)
+  assert.deepEqual(hits, ['hook', 'bite'])
+  assert.equal(p.hp, 100 - attacks.hook.damage - attacks.bite.damage)
+  assert.equal(p.grabbedBy, null)
+})
+
+test('held players keep 80% movement speed and can escape sideways, backwards or with use', () => {
+  for (const input of [{ dx: 1 }, { dz: 1, run: true }, { use: true }]) {
+    const { game, a, p, advance } = duel(0, 0.78)
+    advance(attacks.bite.grip + dt)
+    assert.equal(p.grabbedBy, a)
+    assert.equal(game.interaction(p).name, 'Break free')
+    const x = p.x,
+      z = p.z
+    game.player(p, input, dt)
+    if (!input.use)
+      assert.ok(Math.abs(Math.hypot(p.x - x, p.z - z) - dt * 0.8 * (input.run ? 5.45 : 3.82)) < 1e-8)
+    for (let i = 0; i < 15; i++) {
+      advance(dt)
+      if (!p.grabbedBy) break
+      game.player(p, input, dt)
+    }
+    assert.equal(p.grabbedBy, null)
+    const before = p.x
+    game.player(p, { dx: 1 }, dt)
+    assert.ok(Math.abs(p.x - before - dt * 3.82) < 1e-8)
+    Object.assign(p, { x, z })
+    advance(0.6)
+    assert.equal(p.hp, 100)
+    assert.ok(!game.events.some((e) => e.type === 'hurt'))
+  }
+})
+
+test('a missed reach, a stagger and a lethal shot all prevent a delayed bite', () => {
+  for (const damage of [0, 20, 140]) {
+    const { game, a, p, advance } = duel(0, 0.76)
+    if (!damage) {
+      advance(0.22)
+      p.x += 0.52
+      advance(0.1)
+      p.x -= 0.52
+    } else {
+      advance(0.42)
+      assert.equal(p.grabbedBy, a)
+      game.damage(a, damage, p)
+    }
+    assert.equal(p.grabbedBy, null)
+    advance(0.62)
+    assert.equal(p.hp, 100)
+    assert.ok(!game.events.some((e) => e.type === 'hurt'))
+  }
+})
+
+test('short claw and bite lunges pivot on fixed feet, then recover without a forward kick', () => {
+  for (const range of [0.84, 1.24])
+    for (const hz of [30, 90, 144]) {
+      const { game, a, p } = duel(0, range)
+      const spec = range < 0.86 ? attacks.bite : attacks.hook
+      const start = a.z
+      let plants
+      for (let i = 0; i < (spec.wind + spec.drive + spec.rest) * hz; i++) {
+        game.pursue(a, [p], 1 / hz)
+        const feet = a.pose.feet
+        for (const foot of feet) {
+          assert.ok(foot.z - a.z < 0.08)
+          assert.ok(foot.height < 0.1)
+        }
+        const t = a.action?.time
+        if (t >= spec.wind && t <= spec.wind + spec.drive) {
+          plants ??= feet.map((f) => [f.x, f.z])
+          assert.deepEqual(
+            feet.map((f) => [f.x, f.z]),
+            plants,
+          )
+        }
+      }
+      assert.ok(plants && a.z > start + 0.09)
+      assert.ok(a.pose.feet.every((f) => f.contact && f.height === 0))
+    }
 })

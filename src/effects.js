@@ -279,6 +279,10 @@ export class Sound {
       this.noise(kind === 'seat' ? 761 : 3250, 0.37, 0.102)
       return this.noise(4370, 0.215, 0.08, 0.064)
     }
+    if (type === 'grab') {
+      this.noise(480, 0.22, 0.078)
+      return this.noise(1240, 0.11, 0.068, 0.031)
+    }
     if (type === 'swipe') {
       if (kind === 'bite') {
         this.noise(630, 0.29, 0.092)

@@ -14,7 +14,7 @@ export function infectedPose(a) {
   const spec = attacks[attack]
   const hand = action?.hand ?? a.hand
   const frame = attack ? attackFrame(action) : neutral
-  const w = a.interrupted?.weight ?? 1
+  const w = action?.weight ?? 1
   const fade = w * w * (3 - 2 * w)
   const pull = frame.windup * fade,
     hit = frame.strike * fade,
@@ -92,14 +92,17 @@ export function infectedPose(a) {
   }
   const active = pull + hit
   switch (attack) {
-    case 'bite':
+    case 'bite': {
       // The hands arrive first. Clamp the jaw at contact, pull the
       // shoulders back with the bite, then let the grip slip away.
       lean = lean * (1 - active) + 0.326 * pull + 0.786 * hit - 0.157 * follow
       twist = twist * (1 - active) + hand * (0.178 * pull - 0.056 * hit - 0.235 * follow)
       nod = nod * (1 - active) - 0.406 * pull - 0.227 * hit + 0.29 * clampJaw - 0.194 * follow
       tilt = blend(tilt, -0.237 * hand, hit)
-      jaw = blend(jaw, 0.7, active) * (1 - 0.96 * clampJaw)
+      // Hold the mouth almost closed until both hands have made contact.
+      // On release the jaw relaxes to idle without opening a second time.
+      jaw = blend(jaw, 0.07, active)
+      jaw = blend(jaw, 0.7, frame.gape * fade) * (1 - 0.96 * clampJaw)
       reach =
         Math.max(0.015, 0.091 - 0.46 * Math.max(0, 0.76 - (action.span ?? 0.76))) * hit -
         0.018 * pull -
@@ -107,6 +110,7 @@ export function infectedPose(a) {
       crouch += 0.048 * pull + 0.037 * follow
       shift += hand * (0.033 * pull - 0.043 * hit)
       break
+    }
     case 'tackle':
       lean = lean * (1 - active) + 0.617 * pull + 0.826 * hit - 0.126 * follow
       crouch += 0.078 * pull + 0.043 * hit
@@ -161,6 +165,8 @@ export function infectedPose(a) {
     after,
     fade,
     span: action?.span,
+    gripX: action?.gripX ?? 0,
+    gripZ: action?.gripZ,
     wave,
     sway,
     shout,

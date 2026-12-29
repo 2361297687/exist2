@@ -115,10 +115,14 @@ export function infectedArm(l, g, pose, height = 0.97) {
       break
   }
   if (attack) {
-    const { wind, drive, rest } = attacks[attack]
+    const { wind, drive, rest, grip } = attacks[attack]
     const leadArm = s === lead
     const delay = leadArm ? 0 : 0.052
-    const enter = ease(t, -wind - drive + delay, -drive + 0.025 + delay)
+    const toGrip = t + wind + drive - (grip ?? 0)
+    const enter =
+      attack === 'bite'
+        ? ease(toGrip, -grip + delay, delay - 0.052)
+        : ease(t, -wind - drive + delay, -drive + 0.025 + delay)
     const release = ease(t, Math.min(rest * 0.42, 0.176) - delay * 0.43, rest)
     const active = enter * (1 - release) * fade
     const close = ease(t, -0.061, 0.032) * (1 - ease(t, 0.123, rest * 0.9))
@@ -133,14 +137,16 @@ export function infectedArm(l, g, pose, height = 0.97) {
       case 'bite': {
         // One hand finds a shoulder before the other. Maintain the grip
         // while the jaw closes, then bend the elbows to pull the prey in.
-        const catchHand = ease(t, -drive - 0.112 + delay, -0.068 + delay)
+        const catchHand = ease(toGrip, -0.25 + delay, -0.052 + delay)
         const tug = ease(t, 0.016 + delay * 0.32, 0.155 + delay * 0.32)
         x = 0.394 - 0.162 * catchHand - 0.077 * tug
         y = mix(0.127, 1.294 - height + (leadArm ? 0.074 : -0.035), catchHand) - 0.116 * tug
-        z = mix(0.402, span - 0.071, catchHand) - 0.151 * tug
+        // Counter the shoulder shift to keep the two hands on the victim.
+        x += s * (pose.gripX - pose.shift) * catchHand
+        z = mix(0.402, Math.max(0.49, (pose.gripZ ?? span) - 0.071), catchHand) - 0.151 * tug
         flex = 0.65 + 0.31 * catchHand
         rotate = 0.226 + 0.5 * catchHand
-        fingers = ease(t, -0.145 + delay, -0.019 + delay) * (1 - ease(t, 0.174 + delay, 0.359 + delay))
+        fingers = ease(toGrip, -0.119 + delay, -0.038 + delay) * (1 - ease(t, 0.174 + delay, 0.359 + delay))
         break
       }
       case 'tackle': {

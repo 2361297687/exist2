@@ -276,6 +276,9 @@ export class Actor {
     const rack = cycle?.rack ?? 0
     const pickup = cycle?.belt ?? 0
     const breath = Math.sin((zombie ? a.clock : t) * 2.6)
+    // Pull the weapon back below the attacker's hands during a hold.
+    // Keep the aiming direction and reload hand path independent.
+    const struggle = g.struggle * (1 - reload)
     const yaw = wrap(g.aim - g.hips)
     let lean, twist, bank
     if (zombie) {
@@ -287,6 +290,8 @@ export class Actor {
         0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.26 * a.hit - 0.079 * a.kick
       twist = melee ? 2.08 * a.kick - 0.58 : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
       bank = -0.081 * g.side * weight - 0.037 * g.load - 0.092 * g.bank
+      lean -= 0.071 * struggle
+      twist -= 0.105 * struggle
     }
     twist += 0.315 * reload - 0.12 * pickup
     lean += 0.093 * reload + 0.051 * pickup
@@ -317,17 +322,19 @@ export class Actor {
 
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
-      -0.061 - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank,
+      -0.061 - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank - 0.059 * struggle,
       (melee ? 0.293 : 0.382) +
         0.019 * (g.stepLift - 0.48 * weight) -
         0.048 * a.kick -
         0.063 * reload +
-        0.026 * rack,
+        0.026 * rack -
+        0.158 * struggle,
       (melee ? 0.338 : pistol ? 0.461 : 0.326) -
         0.109 * a.kick -
         (pistol ? 0.166 : 0.067) * reload -
         0.035 * rack -
-        0.033 * Math.abs(g.bank),
+        0.033 * Math.abs(g.bank) -
+        0.093 * struggle,
     )
     if (melee) grip.rotation.set(0.51 + a.kick * 1.26, 0, 0.33, 'YXZ')
     else if (armed) {

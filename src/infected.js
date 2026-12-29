@@ -13,13 +13,14 @@ export const behaviours = [
 // between collision detection, the articulated pose and the sound effects.
 export const attacks = {
   bite: {
-    start: 1.12,
-    reach: 0.93,
+    start: 0.86,
+    reach: 0.94,
     arc: 0.67,
-    wind: 0.36,
+    grip: 0.3,
+    wind: 0.68,
     drive: 0.18,
     rest: 0.46,
-    travel: 0.36,
+    travel: 0.11,
     damage: 22,
     cool: 0.48,
   },
@@ -84,7 +85,7 @@ const smooth = (x) => {
   return x * x * (3 - 2 * x)
 }
 export function attackFrame(action) {
-  const { wind, drive, rest } = attacks[action.kind]
+  const { wind, drive, rest, grip } = attacks[action.kind]
   const t = action.time
   const pull = smooth(t / wind),
     swing = smooth((t - wind) / drive)
@@ -93,7 +94,9 @@ export function attackFrame(action) {
   const after = t - wind - drive
   const follow = smooth(after / 0.115) * (1 - smooth((after - 0.115) / (rest - 0.115)))
   const clampJaw = smooth((after + 0.032) / 0.068) * (1 - smooth((after - 0.135) / 0.14))
+  const gape = grip ? smooth((t - grip - 0.045) / 0.26) * (1 - smooth(after / 0.1)) : 0
   return {
+    gape,
     follow,
     clampJaw,
     windup: pull * (1 - swing),
@@ -103,16 +106,32 @@ export function attackFrame(action) {
   }
 }
 
+function release(a) {
+  const target = a.action?.target
+  if (target?.grabbedBy === a) target.grabbedBy = null
+}
+
+// A missed catch or an escape is final for this attack. Fade from the
+// current hand positions instead of playing the bite against empty air.
+export function breakGrip(a) {
+  release(a)
+  a.action.cancelled = true
+  a.action.weight = 1
+}
+
 // Cancel damage immediately but retain the last pose for the recoil.
 export function interrupt(a) {
   if (!a.action && !a.roar) return
+  release(a)
   a.interrupted = {
     kind: a.action?.kind,
     hand: a.action?.hand,
     time: a.action?.time,
     roar: a.roar,
     span: a.action?.span,
-    weight: 1,
+    gripX: a.action?.gripX,
+    gripZ: a.action?.gripZ,
+    weight: a.action?.weight ?? 1,
   }
   a.action = null
   a.roar = 0
@@ -154,16 +173,18 @@ export function chase(a, d, clear, dt, events) {
 // victims mid-swing. Test the swept distance again when the blow lands.
 export function startAttack(a, p, d, clear) {
   if (!clear || a.hit || a.cool || a.roar || a.action) return
-  const kind = a.style.attack
+  const kind = a.style.attack === 'bite' && d > attacks.bite.start ? 'hook' : a.style.attack
   if (d > attacks[kind].start) return
   if (Math.cos(a.angle - a.pose.aim) < 0.74) return
   // Remember the anticipated contact plane. Once the lunge commits,
   // the hands must not track a player who has dodged the strike.
   // Scale the full drive curve at short range instead of stopping it
   // halfway through when the attacker reaches the target.
-  const travel = Math.min(attacks[kind].travel, Math.max(0, d - 0.57))
+  const gap = kind === 'bite' ? 0.68 : 0.57
+  const travel = Math.min(attacks[kind].travel, Math.max(0, d - gap))
   const span = Math.max(0.57, d - travel)
   a.action = { kind, time: 0, angle: a.angle, target: p, hand: a.hand, span, travel }
+  if (kind === 'bite') a.action.gripZ = d
   a.hand *= -1
 }
 
@@ -171,6 +192,15 @@ export function advanceAttack(a, dt, game, unobstructed) {
   const act = a.action
   const spec = attacks[act.kind]
   const p = act.target
+  if (act.cancelled) {
+    act.weight = Math.max(0, act.weight - dt / 0.24)
+    game.move(a, 0, 0, dt)
+    if (!act.weight) {
+      a.action = null
+      a.cool = spec.cool
+    }
+    return
+  }
   const before = attackFrame(act).swing
   act.time += dt
   const frame = attackFrame(act)
@@ -180,9 +210,40 @@ export function advanceAttack(a, dt, game, unobstructed) {
   const sep = Math.hypot(p.x - a.x, p.z - a.z)
   const travel = Math.min(act.travel * (frame.swing - before), Math.max(0, sep - 0.57))
   game.move(a, travel * dx, travel * dz, dt)
+  // Check both hands before opening the jaw and throughout the hold.
+  // The player can still move, so leaving the grasp cancels the bite.
+  if (act.kind === 'bite' && !act.resolved) {
+    const x = p.x - a.x,
+      z = p.z - a.z
+    const across = x * dz - z * dx,
+      forward = x * dx + z * dz
+    if (act.time >= spec.grip) {
+      if (
+        p.hp <= 0 ||
+        p.invincible ||
+        (p.grabbedBy && p.grabbedBy !== a) ||
+        forward < 0 ||
+        Math.abs(across) > 0.27 ||
+        Math.hypot(x, z) >= spec.reach ||
+        !unobstructed(a, p)
+      )
+        return breakGrip(a)
+      if (!p.grabbedBy) {
+        p.grabbedBy = a
+        game.events.push({ type: 'grab' })
+      }
+    }
+    // Follow small shifts in the target's shoulders, not a dodging target.
+    // Smooth the approach so neither wrist snaps on the catch frame.
+    const track = 1 - Math.exp(-38 * dt)
+    const side = Math.max(-0.22, Math.min(0.22, across))
+    act.gripX = (act.gripX ?? 0) * (1 - track) + side * track
+    act.gripZ += (Math.max(0.54, Math.min(spec.reach, forward)) - act.gripZ) * track
+  }
   const contact = spec.wind + spec.drive
   if (!act.resolved && act.time >= contact) {
     act.resolved = true
+    release(a)
     const x = p.x - a.x,
       z = p.z - a.z,
       r = Math.hypot(x, z)
@@ -195,6 +256,7 @@ export function advanceAttack(a, dt, game, unobstructed) {
       unobstructed(a, p)
     ) {
       p.hp = Math.max(0, p.hp - spec.damage)
+      if (p.grabbedBy) breakGrip(p.grabbedBy)
       p.hit = 0.55
       p.invincible = 0.82
       p.fall = act.angle
