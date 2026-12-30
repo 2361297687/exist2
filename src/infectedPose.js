@@ -1,4 +1,4 @@
-import { attackFrame } from './infected.js'
+import { attackFrame, attacks } from './infected.js'
 export { infectedArm } from './infectedArms.js'
 
 const blend = (a, b, t) => a + (b - a) * t
@@ -114,15 +114,40 @@ export function infectedPose(a) {
       shift += hand * (0.033 * pull - 0.043 * hit)
       break
     }
-    case 'tackle':
-      lean = lean * (1 - active) + 0.617 * pull + 0.826 * hit - 0.126 * follow
-      crouch += 0.078 * pull + 0.043 * hit
-      twist = twist * (1 - active) + hand * (0.169 * pull - 0.286 * hit - 0.136 * follow)
-      bank += hand * 0.168 * hit
-      shift += hand * (0.031 * pull - 0.055 * hit)
-      nod -= 0.126 * hit
-      jaw = blend(jaw, 0.533, active)
+    case 'tackle': {
+      // Coil low, drive the shoulders first, then snap the chin shut.
+      // A missed lunge overbalances instead of pulling against the victim.
+      const yank = action.connected ? follow : 0
+      const stumble = action.connected ? 0 : follow
+      const stride = Math.min(1, (action.travel ?? 1) / attacks.tackle.travel)
+      const bite = Math.max(0, Math.min(1, ((action.span ?? 0.72) - 0.57) / 0.15))
+      lean =
+        lean * (1 - active) +
+        0.452 * pull +
+        (0.718 + 0.061 * bite) * hit +
+        0.104 * flight -
+        0.266 * yank +
+        0.205 * stumble
+      crouch = crouch * (1 - active) + 0.169 * pull - 0.018 * hit - 0.04 * flight + 0.053 * follow
+      jump = 0.062 * stride * flight
+      twist = twist * (1 - active) + hand * (0.19 * pull - 0.244 * hit - 0.136 * yank + 0.076 * stumble)
+      bank = bank * (1 - active) + hand * (0.08 * pull - 0.087 * hit - 0.122 * follow)
+      shift += hand * (0.038 * pull - 0.068 * hit - 0.014 * yank)
+      nod =
+        nod * (1 - active) -
+        0.303 * pull -
+        0.347 * hit -
+        0.126 * flight +
+        0.376 * clampJaw -
+        0.226 * yank +
+        0.124 * stumble
+      tilt = blend(tilt, -hand * 0.199, hit)
+      reach = -0.036 * pull + (0.066 + 0.084 * bite) * hit - 0.069 * yank
+      jaw = blend(jaw, 0.484, pull)
+      jaw = blend(jaw, 0.795, hit) + 0.139 * flight
+      jaw *= 1 - 0.965 * clampJaw
       break
+    }
     case 'hook':
     case 'rake': {
       const high = attack === 'rake'
@@ -168,6 +193,7 @@ export function infectedPose(a) {
     after,
     fade,
     span: action?.span,
+    connected: action?.connected,
     elapsed: action?.time,
     gripX: action?.gripX ?? 0,
     gripZ: action?.gripZ,

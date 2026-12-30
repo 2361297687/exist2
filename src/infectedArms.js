@@ -150,13 +150,20 @@ export function infectedArm(l, g, pose, height = 0.97) {
         break
       }
       case 'tackle': {
-        const gather = ease(t, -drive + 0.034, 0.064)
-        const pull = ease(t, 0.029, 0.188)
-        x = 0.479 - 0.27 * gather
-        y = 1.31 - height + (leadArm ? 0.038 : -0.043) - 0.114 * pull
-        z =
-          mix(0.684, Math.max(0.526, span - 0.036), gather) + 0.13 * Math.sin(Math.PI * gather) - 0.112 * pull
-        rotate = 0.623
+        // Catch the shoulders just ahead of the jaw. The elbows absorb
+        // the impact while the fingers tighten and draw the target in.
+        const closeAt = leadArm ? -0.038 : -0.016
+        const shoot = ease(t, -drive, -0.074)
+        const gather = ease(t, -0.149, closeAt)
+        const tug = pose.connected ? pose.follow : 0
+        const slip = pose.connected ? 0 : pose.follow
+        x = 0.493 - 0.256 * gather - 0.048 * tug + 0.093 * slip + s * (0.014 * shoot - pose.shift * gather)
+        y = 1.234 - height + (leadArm ? 0.044 : -0.036) + 0.112 * shoot - 0.118 * tug - 0.268 * slip
+        z = mix(0.48, 0.846, shoot)
+        z = mix(z, Math.max(0.565, span - 0.015), ease(t, -0.078, 0.012)) - 0.123 * tug + 0.076 * slip
+        fingers = ease(t, closeAt - 0.026, closeAt + 0.042) * (1 - ease(t, 0.138, 0.34))
+        flex = 0.81 + 0.29 * gather
+        rotate = 0.32 + 0.478 * gather
         break
       }
       case 'rake':

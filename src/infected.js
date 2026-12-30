@@ -28,9 +28,10 @@ export const attacks = {
     start: 1.78,
     reach: 1.08,
     arc: 0.58,
-    wind: 0.22,
-    drive: 0.26,
-    rest: 0.51,
+    // Faster launch, same complete attack cycle and time between hits.
+    wind: 0.18,
+    drive: 0.2,
+    rest: 0.61,
     travel: 1.06,
     damage: 21,
     cool: 0.51,
@@ -134,6 +135,8 @@ export function interrupt(a) {
     time: a.action?.time,
     roar: a.roar,
     span: a.action?.span,
+    connected: a.action?.connected,
+    travel: a.action?.travel,
     gripX: a.action?.gripX,
     gripZ: a.action?.gripZ,
     weight: a.action?.weight ?? 1,
@@ -189,11 +192,26 @@ export function startAttack(a, p, d, clear) {
   const travel = Math.min(attacks[kind].travel, Math.max(0, d - gap))
   const span = Math.max(0.57, d - travel)
   a.action = { kind, time: 0, angle: a.angle, target: p, hand: a.hand, span, travel }
+  if (kind === 'tackle') {
+    a.action.carry = 0.14 * a.runBlend
+    a.action.origin = { x: a.x, z: a.z }
+  }
   if (kind === 'bite') {
     a.action.gripZ = d
     a.action.nextBite = attacks.bite.wind + attacks.bite.drive
   }
   a.hand *= -1
+}
+
+// A charging runner spends a small part of the existing travel budget
+// planting the push foot, then hits at speed instead of easing to a stop.
+function travelFraction(act, spec) {
+  const u = (act.time - spec.wind) / spec.drive
+  if (act.kind !== 'tackle') return smooth(u)
+  const carry = act.carry ?? 0
+  if (u < 0) return carry * (1 - (1 - act.time / spec.wind) ** 4)
+  if (u >= 1) return 1
+  return carry + (1 - carry) * u * u * (2 - u)
 }
 
 export function advanceAttack(a, dt, game, unobstructed) {
@@ -209,9 +227,9 @@ export function advanceAttack(a, dt, game, unobstructed) {
     }
     return
   }
-  const before = smooth((act.time - spec.wind) / spec.drive)
+  const before = travelFraction(act, spec)
   act.time += dt
-  const drive = smooth((act.time - spec.wind) / spec.drive)
+  const drive = travelFraction(act, spec)
   const dx = Math.sin(act.angle),
     dz = Math.cos(act.angle)
   // Don't let the attacker run through the victim during a short-range leap.
@@ -268,7 +286,14 @@ export function advanceAttack(a, dt, game, unobstructed) {
       p.hit = 0.55
       p.invincible = 0.82
       p.fall = act.angle
-      game.events.push({ type: 'hurt', kind: act.kind })
+      if (act.kind === 'tackle') {
+        act.connected = true
+        // A short-range snap has less momentum than a full run-up.
+        const distance = Math.hypot(a.x - act.origin.x, a.z - act.origin.z)
+        const strength = 0.48 + 0.52 * Math.min(1, distance / spec.travel)
+        p.tackleHit = { strength, time: 0, angle: act.angle }
+        game.events.push({ type: 'hurt', kind: act.kind, strength })
+      } else game.events.push({ type: 'hurt', kind: act.kind })
     }
   }
   if (act.resolved && act.time >= contact + spec.rest) {

@@ -596,6 +596,10 @@ export class Game {
   }
 
   player(p, input, dt) {
+    if (p.tackleHit) {
+      p.tackleHit.time += dt
+      if (p.hit <= dt || p.hp <= 0) p.tackleHit = null
+    }
     if (p.hp <= 0) {
       p.swing = p.saw = p.drive = null
       p.dead += dt

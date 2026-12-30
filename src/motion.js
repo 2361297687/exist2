@@ -139,6 +139,32 @@ function brace(a, g, dt) {
   coordinate(g, dt)
 }
 
+// Push off from the crouch. Limit how far each foot trails the pelvis,
+// then land the front foot at contact and bring the rear foot through.
+function tackleFeet(a, g, dt) {
+  const act = a.action
+  const { wind, drive } = attacks.tackle
+  const after = act.time - wind - drive
+  const dx = Math.sin(act.angle),
+    dz = Math.cos(act.angle)
+  const travel = Math.max(0, (a.x - act.origin.x) * dx + (a.z - act.origin.z) * dz - act.travel * act.carry)
+  const push = Math.min(1, travel / 0.31)
+  for (const f of g.feet) {
+    footprint(a, g, f, 0)
+    const rear = f.side < 0
+    const u = clamp(rear ? (after - 0.018) / 0.18 : (after + 0.09) / 0.09, 0, 1)
+    const trail = Math.min(travel, rear ? 0.26 : 0.13) * (1 - curve(u))
+    f.x = f.tx - dx * trail
+    f.z = f.tz - dz * trail
+    f.angle = f.heading
+    f.pitch = trail * (rear ? 1.61 : 1.22)
+    f.height = 0.15 * f.pitch + 0.066 * push * (4 * u * (1 - u)) ** 2
+    f.swing = f.height > 0.001
+    f.contact = !f.swing
+  }
+  coordinate(g, dt)
+}
+
 // Integrate input velocity separately from the measured stride. Braking to
 // zero before reversing avoids a sideways arc on an abrupt change of keys.
 export function playerStep(p, dx, dz, running, dt) {
@@ -234,6 +260,10 @@ export function advanceFeet(a, dx, dz, dt) {
     1 - Math.exp(-dt * (a.monster ? 12 : 23)),
   )
   if (planted && act.time >= attacks[act.kind].wind - 0.04) return brace(a, g, dt)
+  if (act?.kind === 'tackle') {
+    if (act.time < attacks.tackle.wind) return stand(a, g, lastYaw, dt)
+    return tackleFeet(a, g, dt)
+  }
   if (!moving) return stand(a, g, lastYaw, dt)
   const hz = Math.min(
     2.72,

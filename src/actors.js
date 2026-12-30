@@ -347,13 +347,20 @@ export class Actor {
       twist = stance.twist
       bank = stance.bank
     } else {
-      lean =
-        0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.26 * a.hit - 0.079 * a.kick
+      lean = 0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.079 * a.kick
       lean += 0.091 * g.sprint + 0.073 * g.push - 0.069 * g.brake + (tool?.lean ?? 0)
       twist = tool ? tool.twist : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
       bank = -0.081 * g.side * weight - 0.037 * g.load - 0.139 * g.bank - 0.025 * g.lag
       lean += (0.19 * a.hit - 0.071) * struggle
       twist -= 0.105 * struggle
+      if (a.tackleHit) {
+        // Recoil along the incoming charge without moving the player or aim.
+        const { time, strength, angle } = a.tackleHit
+        const pulse = strength * (1 - Math.exp(-time * 65)) * Math.max(0, 1 - time / 0.26) ** 2
+        const direction = angle - g.aim - twist
+        lean += 0.32 * pulse * Math.cos(direction)
+        bank -= 0.29 * pulse * Math.sin(direction)
+      } else lean -= 0.26 * a.hit
     }
     twist += 0.315 * reload - 0.12 * pickup
     lean += 0.093 * reload + 0.051 * pickup

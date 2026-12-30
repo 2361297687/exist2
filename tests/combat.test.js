@@ -474,3 +474,66 @@ test('short claw and bite lunges pivot on fixed feet, then recover without a for
       assert.ok(a.pose.feet.every((f) => f.contact && f.height === 0))
     }
 })
+
+test('runner catches the shoulders at speed, snaps its jaw and recoils on contact', () => {
+  const { a, p, game, advance } = duel(1, 1.77)
+  const hands = [-1, 1].map(armProbe)
+  a.runBlend = 1
+  advance(0.18)
+  assert.ok(infectedPose(a).crouch > 0.15)
+  for (const hand of hands) assert.ok(Math.abs(hand(a).wrist.x) > 0.36)
+  advance(0.17)
+  const open = infectedPose(a)
+  const z = a.z
+  assert.ok(open.jaw > 0.7)
+  assert.equal(p.hp, 100)
+  for (const hand of hands) assert.ok(Math.abs(hand(a).wrist.x) < 0.3)
+  advance(4 * dt)
+  assert.ok(a.z - z > 0.12)
+  assert.equal(p.hp, 79)
+  assert.ok(!p.grabbedBy)
+  assert.ok(p.tackleHit.strength > 0.99)
+  assert.equal(p.tackleHit.angle, 0)
+  advance(0.05)
+  const shut = infectedPose(a)
+  assert.ok(shut.jaw < 0.05 && shut.nod - open.nod > 0.23)
+  for (const hand of hands) assert.ok(hand(a).curl > 0.9)
+  advance(0.56)
+  assert.equal(game.events.filter((e) => e.type === 'hurt').length, 1)
+  for (let i = 0; i < 70; i++) game.player(p, {}, dt)
+  assert.equal(p.tackleHit, null)
+  assert.deepEqual([p.x, p.z, p.angle], [19, 8, Math.PI])
+})
+
+test('a missed tackle pitches forward without a hit reaction or a second bite', () => {
+  const miss = duel(1, 1.76)
+  const hit = duel(1, 1.76)
+  for (const d of [miss, hit]) d.advance(0.22)
+  miss.p.x += 1.35
+  for (const d of [miss, hit]) d.advance(0.28)
+  assert.ok(infectedPose(miss.a).lean > infectedPose(hit.a).lean + 0.4)
+  assert.equal(miss.a.x, 19)
+  miss.p.x = 19
+  miss.advance(0.55)
+  assert.equal(miss.p.hp, 100)
+  assert.ok(!miss.p.tackleHit)
+  assert.ok(!miss.game.events.some((e) => e.type === 'hurt'))
+})
+
+test('tackle keeps the feet under or behind the hips and scales impact with actual travel', () => {
+  for (const fps of [30, 90, 144]) {
+    for (const distance of [0.67, 1.77]) {
+      const { game, a, p } = duel(1, distance)
+      for (let i = 0; i < 0.69 * fps; i++) {
+        game.pursue(a, [p], 1 / fps)
+        for (const f of a.pose.feet) {
+          assert.ok(f.z - a.z < 0.06 && f.z - a.z > -0.32)
+        }
+      }
+      assert.ok(a.pose.feet.every((f) => f.contact))
+      assert.ok(distance < 1 ? p.tackleHit.strength < 0.55 : p.tackleHit.strength > 0.99)
+      assert.ok(Math.abs(p.z - a.z - Math.max(0.57, distance - 1.06)) < 1e-6)
+      assert.equal(p.hp, 79)
+    }
+  }
+})

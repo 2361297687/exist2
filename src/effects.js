@@ -54,6 +54,7 @@ export class Effects {
 
   event(e) {
     const g = this.root
+    if (e.type === 'hurt' && e.kind === 'tackle') this.shake = Math.max(this.shake, 0.14 * e.strength)
     if (e.type === 'clash')
       this.shake = Math.max(this.shake, e.weapon === 'Chainsaw' ? 0.019 : e.weapon === 'Bat' ? 0.046 : 0.072)
     if (e.type === 'shot' && !weapons[e.weapon].melee) {
@@ -323,6 +324,11 @@ export class Sound {
       this.noise(340, 1.9, weapon === 'Shotgun' ? 0.72 : 0.49)
       this.noise(1500, 0.13, 0.45, 0.076)
       if (weapon === 'Shotgun') this.noise(4100, 0.27, 0.135, 0.37)
+    }
+    if (type === 'hurt' && kind === 'tackle') {
+      this.noise(195, 1.1 * strength, 0.2)
+      this.noise(2450, 0.33 * strength, 0.053, 0.018)
+      return this.noise(660, 0.46 * strength, 0.1, 0.04)
     }
     if (type === 'door' || type === 'hurt') this.noise(375, 0.85, 0.64)
     if (type === 'equip') {
