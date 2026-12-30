@@ -9,6 +9,7 @@ import { lamps } from './surfaces.js'
 import { firearm } from './gear.js'
 import { weapons } from './game.js'
 import { dress } from './people.js'
+import { meleeFrame, tools } from './melee.js'
 import { wrap } from './motion.js'
 
 const down = new T.Vector3(0, -1, 0),
@@ -71,33 +72,72 @@ function handleAmmo(grip, feed, weapon, frame) {
     support.lerp(well.set(0.045, 0.057, 0.076 - 0.078 * rack), rack)
   }
 }
-function reach(limb, grip, melee, offset, frame) {
+function reach(limb, grip, offset, frame) {
   const { arm, fore, hand, s } = limb
-  aim.set(0.021 * s, melee ? offset : -0.013, melee ? 0 : offset)
+  aim.set(0.021 * s, -0.013, offset)
   if (frame && s > 0) aim.lerp(support, frame.assist)
   aim.applyQuaternion(grip.quaternion).add(grip.position).sub(arm.position)
   pole.set(s * 0.47, -1, -0.24)
   end.copy(grip.quaternion)
-  if (!melee && offset > 0.12) end.multiply(basis.setFromEuler(angles.set(0, 0, -s * 1.26)))
+  if (offset > 0.12) end.multiply(basis.setFromEuler(angles.set(0, 0, -s * 1.26)))
   if (frame && s > 0) end.slerp(basis.setFromEuler(angles.set(-0.51, 0.2, -0.32)), frame.assist)
   solve(arm, fore, hand, 0.302, 0.324)
 }
 
-function lowerBody(actor, a, g, t, fall, stance, response) {
+// The tool frame and collision capsules live in world coordinates. Convert
+// back into the moving chest frame only once, then solve both arms to it.
+function holdTool(actor, tool) {
+  const { body, grip } = actor
+  body.updateWorldMatrix(true, false)
+  grip.position.copy(tool.base)
+  body.worldToLocal(grip.position)
+  body.getWorldQuaternion(inverse).invert()
+  grip.quaternion.copy(inverse).multiply(tool.q)
+  for (const { arm, fore, hand, knuckles, s } of actor.limbs) {
+    aim.set(s * 0.019, -0.047 + (s > 0 ? tool.gap : 0), -0.032)
+    aim.applyQuaternion(grip.quaternion).add(grip.position).sub(arm.position)
+    pole.set(s * (0.63 + 0.24 * tool.grip), -1, -0.39)
+    end.copy(grip.quaternion).multiply(basis.setFromEuler(angles.set(-Math.PI / 2, 0, 0)))
+    solve(arm, fore, hand, 0.302, 0.324)
+    knuckles.rotation.z = -s * (0.09 + 0.23 * tool.grip)
+  }
+}
+
+function lowerBody(actor, a, g, t, fall, stance, response, tool) {
   const { pelvis, limbs, model } = actor
   const weight = g.weight,
     side = g.side
   const crouch = weight * (0.049 - 0.043 * g.stepLift) + 0.022 * Math.abs(g.bank)
   const breath = 0.003 * Math.sin(t * 2.66)
+  const load = 0.028 * g.brake + 0.021 * g.push + 0.034 * g.landing
+  const drift = a.monster ? 0 : 0.009 * Math.sin(t * 1.86) * (1 - weight)
+  // When stationary, plant the leading foot and roll the trailing heel.
+  // During locomotion keep the actual step cycle instead of adding a kick.
+  const brace = tool ? 1 - weight : 0
+  const stride = tool?.plant ?? 0
+  const heel = tool?.heel ?? 0
   const fold = (0.35 - 0.246 * (a.impact?.strength ?? 0)) * (response?.buckle ?? 0)
   // A crouched attacker is already low, so its knees have less travel.
   const crouched = stance?.crouch ?? 0
-  let height = 0.899 - crouch + breath - crouched - fold * (1 - 1.83 * crouched)
-  pelvis.position.set((-0.031 * g.load + 0.022 * g.bank + (stance?.shift ?? 0)) * (1 - fall), 0, 0)
+  let height =
+    0.899 - load - (tool?.compress ?? 0) - crouch + breath - crouched - fold * (1 - 1.83 * crouched)
+  const pivot = tool ? tool.heading - g.hips : 0
+  const push = tool?.push ?? 0
+  pelvis.position.set(
+    (push * Math.sin(pivot) -
+      0.031 * g.load +
+      (a.monster ? 0.022 : 0.041) * g.bank +
+      drift +
+      (tool?.shift ?? 0) +
+      (stance?.shift ?? 0)) *
+      (1 - fall),
+    0,
+    push * Math.cos(pivot),
+  )
   // The hip on the reaching side leads, while the opposite shoulder follows.
   pelvis.rotation.set(
     0.021 * weight,
-    0.144 * g.drive + 0.056 * g.passing * side,
+    0.144 * g.drive + 0.056 * g.passing * side + (tool?.hip ?? 0),
     0.047 * g.load + 0.025 * side,
     'YXZ',
   )
@@ -112,9 +152,11 @@ function lowerBody(actor, a, g, t, fall, stance, response) {
       dz = f.z - (a.impact?.lethal ? a.impact.z : a.z)
     const hip = aim.copy(l.thigh.position).applyQuaternion(pelvis.quaternion).add(pelvis.position)
     l.x = dx * c - dz * sn
-    l.z = dx * sn + dz * c
+    l.z = dx * sn + dz * c + (l.s > 0 ? 0.245 * brace * stride : 0)
+    l.roll = l.s < 0 ? 0.318 * heel * brace : 0
+    l.lift = l.s > 0 ? 0.051 * 4 * stride * (1 - stride) * brace : 0.156 * l.roll
     const d = (l.x - hip.x) ** 2 + (l.z - hip.z) ** 2
-    const ankle = 0.09 + f.height
+    const ankle = 0.09 + f.height + l.lift
     height = Math.min(height, ankle - hip.y + Math.sqrt(Math.max(0.461, 0.856 ** 2 - d)))
   }
   // Smooth the hip response to short or asymmetric strides, especially
@@ -123,7 +165,7 @@ function lowerBody(actor, a, g, t, fall, stance, response) {
   actor.lastPose = t
   const target = height
   height = actor.hipHeight ?? target
-  height += (target - height) * (1 - Math.exp(-delta * 28))
+  height += (target - height) * (1 - Math.exp(-delta * (a.monster ? 28 : 48)))
   actor.hipHeight = height
   const rise = fall
   model.position.y = height * (1 - rise) + 0.882 * rise
@@ -131,11 +173,11 @@ function lowerBody(actor, a, g, t, fall, stance, response) {
     const f = g.feet[i],
       l = limbs[i],
       { s, thigh, shin, foot } = l
-    aim.set(l.x - pelvis.position.x, 0.09 + f.height - height, l.z)
+    aim.set(l.x - pelvis.position.x, 0.09 + f.height + l.lift - height, l.z - pelvis.position.z)
     aim.applyQuaternion(basis).sub(thigh.position)
     pole.set(0.14 * s + 0.17 * side, 0, 1)
     end
-      .setFromEuler(angles.set(f.pitch, clamp(wrap(f.angle - g.hips), -0.57, 0.57), 0, 'YXZ'))
+      .setFromEuler(angles.set(f.pitch + l.roll, clamp(wrap(f.angle - g.hips), -0.57, 0.57), 0, 'YXZ'))
       .premultiply(basis)
     solve(thigh, shin, foot, 0.43, 0.43)
     const pose = response?.pose
@@ -264,14 +306,17 @@ export class Actor {
     this.shadow.position.set(side * tip * 0.893, 0.015, front * tip * 0.893)
     this.shadow.rotation.set(-PI / 2, Math.atan2(side, front), 0, 'YXZ')
     castShadow(this, a, tip)
-    lowerBody(this, a, g, t, fall, stance, response)
 
     const armed = !!a.weapon,
       w = weapons[a.weapon],
       melee = w?.melee
+    const tool = melee && !fall ? meleeFrame(a) : null
+    lowerBody(this, a, g, t, fall, stance, response, tool)
     if (a.weapon !== this.weapon) {
       grip.clear()
-      this.feed = armed ? firearm(grip, a.weapon).getObjectByName('feed') : null
+      const item = armed ? firearm(grip, a.weapon) : null
+      if (melee) item.scale.y = tools[a.weapon].scale
+      this.feed = item?.getObjectByName('feed')
       this.weapon = a.weapon
     }
     const cycle = reloadFrame(a)
@@ -282,7 +327,7 @@ export class Actor {
     // Pull the weapon back below the attacker's hands during a hold.
     // Keep the aiming direction and reload hand path independent.
     const struggle = g.struggle * (1 - reload)
-    const yaw = wrap(g.aim - g.hips)
+    const yaw = wrap((a.swing?.heading ?? g.aim) - g.hips)
     let lean, twist, bank
     if (zombie) {
       lean = stance.lean
@@ -291,8 +336,9 @@ export class Actor {
     } else {
       lean =
         0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.26 * a.hit - 0.079 * a.kick
-      twist = melee ? 2.08 * a.kick - 0.58 : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
-      bank = -0.081 * g.side * weight - 0.037 * g.load - 0.092 * g.bank
+      lean += 0.091 * g.sprint + 0.073 * g.push - 0.069 * g.brake + (tool?.lean ?? 0)
+      twist = tool ? tool.twist : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
+      bank = -0.081 * g.side * weight - 0.037 * g.load - 0.139 * g.bank - 0.025 * g.lag
       lean += (0.19 * a.hit - 0.071) * struggle
       twist -= 0.105 * struggle
     }
@@ -326,20 +372,20 @@ export class Actor {
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
       -0.061 - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank - 0.059 * struggle,
-      (melee ? 0.293 : 0.382) +
+      0.382 +
         0.019 * (g.stepLift - 0.48 * weight) -
         0.048 * a.kick -
         0.063 * reload +
         0.026 * rack -
         0.158 * struggle,
-      (melee ? 0.338 : pistol ? 0.461 : 0.326) -
+      (pistol ? 0.461 : 0.326) -
         0.109 * a.kick -
         (pistol ? 0.166 : 0.067) * reload -
         0.035 * rack -
         0.033 * Math.abs(g.bank) -
         0.093 * struggle,
     )
-    if (melee) grip.rotation.set(0.51 + a.kick * 1.26, 0, 0.33, 'YXZ')
+    if (tool) holdTool(this, tool)
     else if (armed) {
       // The hands share a grip frame. Body sway does not move the aim ray.
       const gunYaw = wrap(g.gun - g.hips)
@@ -365,9 +411,11 @@ export class Actor {
     if (this.feed) handleAmmo(grip, this.feed, a.weapon, cycle)
     for (const l of limbs) {
       const { s, arm, fore, hand } = l
+      if (tool) continue
+      l.knuckles.rotation.z = 0
       if (armed) {
-        const offset = s < 0 ? 0 : melee ? 0.119 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
-        reach(l, grip, melee, offset, cycle)
+        const offset = s < 0 ? 0 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
+        reach(l, grip, offset, cycle)
       } else if (zombie) {
         infectedArm(l, g, stance, this.model.position.y + body.position.y)
         if (pose) {

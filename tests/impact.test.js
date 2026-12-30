@@ -26,6 +26,10 @@ function rangeTest() {
     })
     Object.assign(a, { x: 19, z: 6, hp, dead: 0, impact: null })
     g.shoot(p, w)
+    if (w.melee) {
+      for (let i = 0; i < 90 && p.swing; i++) g.tick(1 / 120)
+      p.chain = 0
+    }
     assert.ok(a.impact, weapon)
     return a.impact
   }
@@ -64,7 +68,10 @@ test('point blank shotgun pellets produce one bounded knockback, while melee ign
     const near = shoot(weapon, 0.72)
     const far = shoot(weapon, 1.9)
     assert.equal(near.range, null)
-    assert.equal(near.travel, far.travel)
+    // Impulse is independent of distance, though a downward strike
+    // projects less of that impulse onto the ground plane.
+    assert.equal(near.momentum, far.momentum)
+    assert.ok(near.travel > 0 && far.travel > 0)
   }
   const graze = shoot('Pistol', 0.3, 100)
   assert.ok(!graze.lethal && graze.travel > shoot('Pistol', 12, 100).travel)
@@ -276,10 +283,13 @@ function lethalTravel(weapon, distance, slope = 0) {
   return measureFall(g, a, advance)
 }
 
-function measureFall(g, a, advance) {
-  const start = a.z
+function measureFall(g, a, advance, angle = Math.PI) {
+  // Melee transfers most of its impulse across the aim line. Track progress
+  // along that blow, with the original -Z axis for the gun fixtures.
+  const project = (end, start) => (end.x - start.x) * Math.sin(angle) + (end.z - start.z) * Math.cos(angle)
+  const start = { x: a.x, z: a.z }
   const rag = a.ragdoll
-  const offset = () => rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
+  const offset = () => rag.nodes.reduce((sum, n) => sum + project(n.p, a.rig[n.name]) / n.inv, 0) / rag.mass
   let clearance = 0,
     last = 0,
     touchdown
@@ -296,7 +306,7 @@ function measureFall(g, a, advance) {
   const marks = g.events.filter((e) => e.type === 'skid')
   assert.equal(marks.length, 1)
   assert.equal(marks[0].waist.z, a.z)
-  return { travel: last, slide: last - touchdown, hips: start - a.z, clearance }
+  return { travel: last, slide: last - touchdown, hips: project(a, start), clearance }
 }
 
 test('an isolated fatal bullet carries the whole body past touchdown with range-dependent travel', () => {
@@ -680,8 +690,9 @@ test('melee strikes carry the weight of a lunging attacker past landing without 
     p.angle = Math.PI
     a.pose.vz = 3.9
     g.shoot(p, weapons[name])
+    for (let i = 0; i < 80 && !a.impact; i++) g.tick(1 / 120)
     assert.equal(p.kills, 1)
-    const fall = measureFall(g, a, advance)
+    const fall = measureFall(g, a, advance, a.impact.angle)
     assert.ok(fall.hips > 0.35 && fall.slide > 0.1, name)
     assert.ok(fall.clearance < 0.1 && a.ragdoll.contactTime < 0.41, name)
     travel.push(fall.travel)

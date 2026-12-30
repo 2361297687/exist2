@@ -1,9 +1,10 @@
 import { beginReload, advanceReload } from './reload.js'
 import { Ragdoll } from './ragdoll.js'
+import { advanceMelee, startSwing } from './melee.js'
 import { kick, shotContact, targets } from './targeting.js'
 import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
 import { reaction, transfer, displace, landingTime } from './impact.js'
-import { startPose, advanceFeet } from './motion.js'
+import { startPose, advanceFeet, playerStep } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const shotRange = 23
 export const weapons = {
@@ -318,6 +319,9 @@ export class Game {
     } else if (item.name === 'Board 310') {
       this.end = 'escaped'
     } else if (weapons[item.name]) {
+      p.swing = null
+      p.chain = p.tuck = p.guard = 0
+      p.equip = 0.24
       p.weapon = item.name
       p.climb = p.drift = 0
       p.ammo = weapons[p.weapon].capacity
@@ -424,12 +428,12 @@ export class Game {
 
   shoot(p, w, sight) {
     if (p.loading || (!w.melee && p.ammo <= 0)) return
+    if (w.melee) return startSwing(p, w)
     p.cool = w.delay
     p.ammo--
     p.kick = 1
     const pitch = sight?.slope ?? (sight ? 0 : p.climb * 0.92)
     this.events.push({ type: 'shot', x: p.x, z: p.z, angle: p.angle, weapon: p.weapon, slope: pitch })
-    const victims = new Set()
     const hits = new Map()
     for (let i = 0; i < (w.pellets || 1); i++) {
       const spread = sight?.focus && !w.pellets ? w.spread * (0.22 + 9 * p.climb) : w.spread
@@ -437,23 +441,16 @@ export class Game {
       const slope = pitch + (w.pellets ? spread * 0.69 * (this.random() * 2 - 1) : 0)
       const dx = Math.sin(angle),
         dz = Math.cos(angle)
-      let reach = ray(p.x, p.z, dx, dz, w.melee || shotRange, this.blocks)
+      let reach = ray(p.x, p.z, dx, dz, shotRange, this.blocks)
       let victim, contact
       for (const a of this.enemies) {
         const rig = targets(a)
-        if (a.hp <= 0 && (w.melee || !rig)) continue
+        if (a.hp <= 0 && !rig) continue
         const x = a.x - p.x,
           z = a.z - p.z
         const depth = x * dx + z * dz
         if (Math.hypot(x, z) < 10) a.alert = true
-        if (w.melee) {
-          if (
-            Math.hypot(x, z) < w.melee &&
-            Math.cos(angleTo(p, a) - p.angle) > 0.48 &&
-            ray(p.x, p.z, x, z, 1, this.blocks) >= 1
-          )
-            victims.add(a)
-        } else if (rig) {
+        if (rig) {
           if (depth < -1 || depth > reach + 1.3 || Math.abs(dz * x - dx * z) > 1.35) continue
           const hit = shotContact(a, p, dx, dz, slope, sight?.focus)
           if (!hit || hit.depth >= reach) continue
@@ -469,17 +466,16 @@ export class Game {
           contact = null
         }
       }
-      if (!w.melee)
-        this.events.push({
-          type: 'trail',
-          x: p.x,
-          z: p.z,
-          dx,
-          dz,
-          slope,
-          reach,
-          wall: !victim && reach < shotRange,
-        })
+      this.events.push({
+        type: 'trail',
+        x: p.x,
+        z: p.z,
+        dx,
+        dz,
+        slope,
+        reach,
+        wall: !victim && reach < shotRange,
+      })
       if (victim) {
         const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
         const previous = hits.get(victim)
@@ -503,8 +499,7 @@ export class Game {
         h.count / (w.pellets || 1),
       )
     }
-    if (!w.melee) kick(p, w)
-    for (const a of victims) this.damage(a, w.damage, p)
+    kick(p, w)
   }
 
   damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a), contact = null, share = 1) {
@@ -575,9 +570,11 @@ export class Game {
 
   player(p, input, dt) {
     if (p.hp <= 0) {
+      p.swing = p.drive = null
       p.dead += dt
       return
     }
+    p.clock = this.elapsed
     if (input.use) this.use(p)
     p.cool = Math.max(0, p.cool - dt)
     p.hit = Math.max(0, p.hit - dt)
@@ -586,15 +583,30 @@ export class Game {
     const recovery = Math.exp(-dt * 5.7)
     p.climb *= recovery
     p.drift *= recovery
-    const speed = (input.run ? 5.45 : 3.82) * (p.grabbedBy ? 0.3 : 1)
     const dx = input.dx || 0,
       dz = input.dz || 0
     if (input.angle != null) p.angle = input.angle
     else if (dx || dz) p.angle = Math.atan2(dx, dz)
     p.aimPitch += (Math.atan(input.sight?.slope ?? 0) - p.aimPitch) * (1 - Math.exp(-dt * 23))
-    this.move(p, dx * dt * speed, dz * dt * speed, dt)
+    const drive = playerStep(p, dx, dz, input.run, dt)
+    const x = p.x,
+      z = p.z
+    this.move(p, drive.x * dt, drive.z * dt, dt)
+    if (p.x === x) drive.x = 0
+    if (p.z === z) drive.z = 0
     const w = weapons[p.weapon]
     if (!w) return
+    if (w.melee) {
+      return advanceMelee(
+        this,
+        p,
+        w,
+        input.pressed,
+        dt,
+        (origin, target) =>
+          ray(origin.x, origin.z, target.x - origin.x, target.z - origin.z, 1, this.blocks, 0.044) < 1,
+      )
+    }
     if (p.loading > 0) {
       advanceReload(p, w, dt, this.events)
     } else if ((input.reload || (!p.ammo && !p.cool)) && p.ammo < w.capacity) {

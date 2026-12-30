@@ -77,6 +77,11 @@ test('every weapon has an accessible rack and can be used', () => {
     assert.equal(p.weapon, r.name)
     tick(g, 0.25)
     g.tick(0.01, [{ pressed: true }])
+    if (weapons[r.name].melee) {
+      assert.ok(p.swing)
+      assert.ok(!g.events.some((e) => e.type === 'shot'))
+      tick(g, 0.21)
+    }
     assert.ok(g.events.some((e) => e.type === 'shot' && e.weapon === r.name))
     if (!weapons[r.name].melee) assert.equal(p.ammo, weapons[r.name].capacity - 1)
   }

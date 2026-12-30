@@ -104,3 +104,44 @@ export function kick(p, w) {
   p.climb = Math.min(0.067, p.climb + amount)
   p.drift = Math.max(-0.024, Math.min(0.024, p.drift + amount * (0.31 * Math.sin(p.ammo * 1.81) + 0.13)))
 }
+
+// Unlike bullets, a shaft ends at the mesh tip. If the closest point on
+// the infinite ray lies past it, use the distance from that endpoint.
+const endPoint = new Vector3(),
+  segment = new Vector3()
+const low = new Vector3(),
+  high = new Vector3()
+export function toolContact(a, frame, radius) {
+  const rig = a.rig
+  function sweep(start, end, width) {
+    ray.origin.copy(start)
+    ray.direction.subVectors(end, start)
+    const length = ray.direction.length()
+    ray.direction.normalize()
+    function touch(part, side, from, to, r) {
+      let d = ray.distanceSqToSegment(from, to, closest, bone)
+      if (d > (width + r) ** 2) return
+      if (start.distanceToSquared(closest) > length * length) {
+        segment.subVectors(to, from)
+        const u = endPoint.subVectors(end, from).dot(segment) / (segment.lengthSq() || 1)
+        bone.copy(from).addScaledVector(segment, Math.max(0, Math.min(1, u)))
+        closest.copy(end)
+        d = bone.distanceToSquared(end)
+        if (d > (width + r) ** 2) return
+      }
+      if (part === 'chest' && bone.y < from.y + (to.y - from.y) * 0.36) part = 'abdomen'
+      return { part, side, point: closest.clone().lerp(bone, width / (width + r)) }
+    }
+    if (!rig) {
+      // Before the first draw there are no joint matrices yet.
+      low.set(a.x, 0.86, a.z)
+      high.set(a.x, 1.47, a.z)
+      return touch('chest', 0, low, high, 0.23)
+    }
+    for (const [part, side, from, to, r] of parts) {
+      const hit = touch(part, side, rig[from], rig[to], r)
+      if (hit) return hit
+    }
+  }
+  return (frame.edge && sweep(frame.tip, frame.edge, 0.105)) || sweep(frame.base, frame.tip, radius)
+}

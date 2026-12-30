@@ -780,7 +780,7 @@ function sleeve(c, s, { v, skin, jacket, zombie, female }) {
       ],
       0.009,
       glove,
-      zombie ? (p) => [hand, 'knuckles' + s, 1 - soft(p.y, -0.187, -0.154)] : hand,
+      (p) => [hand, 'knuckles' + s, 1 - soft(p.y, -0.187, -0.154)],
       1,
       6,
     )

@@ -80,6 +80,9 @@ test('swapping weapons clears the previous reload and a melee weapon cannot refi
     g.player(p, { reload: true, pressed: true }, 0.01)
     assert.equal(p.loading, 0)
     assert.equal(p.ammo, Infinity)
-    assert.equal(g.events.at(-1).type, 'shot')
+    assert.ok(p.swing)
+    for (let i = 0; i < 90 && p.swing; i++) g.player(p, {}, 1 / 120)
+    assert.ok(g.events.some((event) => event.type === 'shot' && event.weapon === weapon))
+    assert.equal(p.ammo, Infinity)
   }
 })
