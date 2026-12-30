@@ -77,14 +77,20 @@ function handleAmmo(grip, feed, weapon, frame) {
 }
 function reach(limb, grip, offset, frame) {
   const { arm, fore, hand, s } = limb
-  aim.set(0.021 * s, -0.013, offset)
-  if (frame && s > 0) aim.lerp(support, frame.assist)
+  // Put the wrist behind the trigger or underneath the fore-end. The
+  // fingers extend forward from this point to wrap around the grip.
+  const supportHand = offset > 0.12
+  const assist = s > 0 ? (frame?.assist ?? 0) : 0
+  if (supportHand) aim.set(0.039, -0.042, offset - 0.019)
+  else aim.set(0.04 * s, s < 0 ? -0.079 : -0.093, offset - 0.069)
+  if (assist) aim.lerp(support, assist)
   aim.applyQuaternion(grip.quaternion).add(grip.position).sub(arm.position)
-  pole.set(s * 0.47, -1, -0.24)
-  end.copy(grip.quaternion)
-  if (offset > 0.12) end.multiply(basis.setFromEuler(angles.set(0, 0, -s * 1.26)))
-  if (frame && s > 0) end.slerp(basis.setFromEuler(angles.set(-0.51, 0.2, -0.32)), frame.assist)
+  pole.set(s * (supportHand ? 0.31 : 0.43), -1, -0.24)
+  end.copy(grip.quaternion).multiply(basis.setFromEuler(angles.set(-1.47, supportHand ? -0.86 : 0, 0)))
+  if (assist) end.slerp(basis.setFromEuler(angles.set(-0.51, 0.2, -0.32)), assist)
   solve(arm, fore, hand, 0.302, 0.324)
+  const bend = hand.quaternion.angleTo(identity)
+  if (bend > 0.58) hand.quaternion.slerp(identity, 1 - 0.58 / bend)
 }
 
 // The tool frame and collision capsules live in world coordinates. Convert
@@ -117,9 +123,11 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
   const { pelvis, limbs, model } = actor
   const weight = g.weight,
     side = g.side
-  const crouch = weight * (0.049 - 0.043 * g.stepLift) + 0.022 * Math.abs(g.bank)
+  const crouch = a.monster
+    ? weight * (0.049 - 0.043 * g.stepLift) + 0.022 * Math.abs(g.bank)
+    : weight * (0.04 - 0.032 * g.stepLift) + 0.015 * Math.abs(g.bank)
   const breath = 0.003 * Math.sin(t * 2.66)
-  const load = 0.028 * g.brake + 0.021 * g.push + 0.034 * g.landing
+  const load = 0.022 * g.brake + 0.017 * g.push + 0.024 * g.landing
   const drift = a.monster ? 0 : 0.009 * Math.sin(t * 1.86) * (1 - weight)
   // When stationary, plant the leading foot and roll the trailing heel.
   // During locomotion keep the actual step cycle instead of adding a kick.
@@ -133,6 +141,8 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
   const crouched = stance?.crouch ?? 0
   let height =
     0.899 - load - (tool?.compress ?? 0) - crouch + breath - crouched - fold * (1 - 1.83 * crouched)
+  // Keep a soft knee at rest, leaving room to sink into a planted hit.
+  if (!a.monster) height += 0.022 * (1 - weight) * (1 - stride)
   const pivot = tool ? tool.heading - g.hips : 0
   const push = tool?.push ?? 0
   const shift = tool?.shift ?? 0
@@ -366,10 +376,21 @@ export class Actor {
       twist = stance.twist
       bank = stance.bank
     } else {
-      lean = 0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.079 * a.kick
-      lean += 0.091 * g.sprint + 0.073 * g.push - 0.069 * g.brake + (tool?.lean ?? 0)
-      twist = tool ? tool.twist : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
-      bank = -0.081 * g.side * weight - 0.037 * g.load - 0.139 * g.bank - 0.025 * g.lag + (tool?.bank ?? 0)
+      const forward = Math.max(0, g.front)
+      lean =
+        (armed ? 0.077 : 0.048) +
+        0.066 * weight * forward +
+        0.009 * breath +
+        0.008 * g.stepLift -
+        0.079 * a.kick
+      lean +=
+        0.087 * g.sprint * forward + 0.049 * g.push * g.front - 0.036 * g.brake * g.front + (tool?.lean ?? 0)
+      twist = tool
+        ? tool.twist
+        : armed
+          ? -0.174 - 0.054 * g.armDrive
+          : -0.058 * (1 - weight) - 0.132 * g.armDrive
+      bank = -0.061 * g.side * weight - 0.024 * g.load - 0.092 * g.bank - 0.014 * g.lag + (tool?.bank ?? 0)
       lean += (0.19 * a.hit - 0.071) * struggle
       twist -= 0.105 * struggle
       if (a.tackleHit) {
@@ -410,9 +431,9 @@ export class Actor {
 
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
-      -0.061 - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank - 0.059 * struggle,
-      0.382 +
-        0.019 * (g.stepLift - 0.48 * weight) -
+      (pistol ? -0.03 : -0.088) - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank - 0.059 * struggle,
+      0.368 +
+        0.012 * (g.stepLift - 0.48 * weight) -
         0.048 * a.kick -
         0.063 * reload +
         0.026 * rack -
@@ -463,14 +484,17 @@ export class Actor {
         }
       } else {
         const swing = -s * g.armDrive
+        const run = weight * g.sprint
+        // Walk with relaxed elbows. At speed the forearm folds closer
+        // to the ribs while the opposite leg drives the shoulder.
         arm.rotation.set(
-          0.167 + 0.715 * swing + 0.086 * s * g.bank,
-          s * 0.054 - 0.18 * g.bank,
-          s * (0.146 + 0.083 * weight) + 0.207 * g.passing - 0.071 * g.bank,
+          0.123 + 0.072 * weight + (0.43 + 0.094 * run) * swing + 0.045 * s * g.bank,
+          s * 0.065 - 0.083 * g.bank,
+          s * (0.13 + 0.052 * weight) + 0.083 * g.passing - 0.048 * g.bank,
           'YXZ',
         )
-        fore.rotation.set(-0.352 - 0.751 * weight + 0.217 * swing, 0, -s * 0.106)
-        hand.rotation.set(-0.063 + 0.11 * swing, 0, -0.067 * g.bank)
+        fore.rotation.set(-0.316 - 0.257 * weight - 0.49 * run + 0.15 * swing, 0, -s * 0.074)
+        hand.rotation.set(-0.047 + 0.069 * swing, 0, -0.043 * g.bank)
       }
       if (fall) {
         // At rest the impact axis points into the ground. The higher

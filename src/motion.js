@@ -5,6 +5,7 @@ import { attacks } from './infected.js'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
+const brakingRate = 55
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
 function footprint(a, g, f, lead) {
@@ -43,6 +44,9 @@ export function startPose(a) {
     push: 0,
     landing: 0,
     idle: 0,
+    relaxed: 0,
+    stopping: false,
+    replant: false,
     lag: 0,
     feet: [-1, 1].map((side) => ({ side, height: 0, pitch: 0, swing: false, contact: true })),
   }
@@ -72,15 +76,36 @@ function land(f) {
   f.height = 0
   f.pitch = 0
 }
-function sweep(f, u, height, direction) {
+function sweep(a, f, u, speed, back) {
+  const g = a.pose
   const t = curve(u)
   f.x = mix(f.fromX, f.tx, t)
   f.z = mix(f.fromZ, f.tz, t)
   f.toAngle += wrap(f.heading - f.toAngle)
   f.angle = mix(f.fromAngle, f.toAngle, t)
-  const arc = Math.sin(u * Math.PI)
-  f.height = f.fromHeight * (1 - t) + height * arc * arc
-  f.pitch = direction * arc * arc * (0.25 + 0.44 * Math.cos(Math.PI * u))
+  let height, pitch, peak
+  if (a.monster) {
+    const limp =
+      a.style?.name === 'limper' && f.side === (a.variant % 2 ? 1 : -1) ? 0.21 : (a.style?.lift ?? 1)
+    height = limp * (0.045 + Math.min(speed, 5.45) * (0.025 - 0.011 * Math.abs(g.side)))
+    pitch = 0.25 + 0.44 * Math.cos(Math.PI * u)
+    peak = u
+  } else {
+    // Recover the heel behind the hips, then extend into the landing.
+    // A side step needs less ground clearance than a forward run.
+    const run = g.sprint * Math.max(0, g.front)
+    height =
+      (0.035 + Math.min(speed, 3.82) * 0.016 + 0.083 * run) * (1 - 0.33 * Math.abs(g.side) - 0.18 * back)
+    pitch = 0.14 + 0.29 * run + 0.36 * Math.cos(Math.PI * u)
+    peak = u + (0.065 + 0.085 * run) * Math.sin(Math.PI * u)
+  }
+  const arc = Math.sin(peak * Math.PI) ** 2
+  // A planted heel may already be lifted. Blend from that height so
+  // it doesn't add an extra kick at the top of the player's stride.
+  const start = f.fromHeight * (1 - t)
+  f.height = a.monster ? start + height * arc : mix(start, height, arc)
+  f.pitch = g.front * pitch * arc + f.fromPitch * (1 - u) ** 3
+  if (!a.monster) f.height = Math.max(f.height, 0.18 * f.pitch, -0.067 * f.pitch)
 }
 
 // Rotate the stance as a single rigid pair around the pelvis. Braking may
@@ -109,6 +134,28 @@ function stand(a, g, lastYaw, dt) {
     }
   }
   g.moving = false
+  coordinate(g, dt)
+}
+
+// On release the extrapolated walking stride is no longer a valid
+// landing target. Keep the supporting foot planted and bring the free
+// foot down from its current position over the remaining braking time.
+function finishStep(a, g, dx, dz, dt) {
+  const remaining = Math.hypot(dx, dz) / (dt * brakingRate)
+  const blend = dt / (dt + remaining)
+  for (const f of g.feet) {
+    if (f.swing) {
+      footprint(a, g, f, 0)
+      f.x = mix(f.x, f.tx + (dx * remaining) / (2 * dt), blend)
+      f.z = mix(f.z, f.tz + (dz * remaining) / (2 * dt), blend)
+      f.angle += wrap(f.heading - f.angle) * blend
+    }
+    f.height *= 1 - blend
+    f.pitch *= 1 - blend
+  }
+  // Restart from these foot positions if input resumes before a full stop.
+  g.replant = true
+  separateFeet(g)
   coordinate(g, dt)
 }
 
@@ -178,11 +225,12 @@ export function playerStep(p, dx, dz, running, dt) {
   const pivot = speed > 1 && turn > 2.09
   const stop = (!dx && !dz) || dot < -0.48
   const pace = (running ? 5.45 : 3.82) * (1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side))
+  g.stopping = stop
   const target = stop ? 0 : pace * (pivot ? 0.57 : 1)
   const x = target * dx - drive.x,
     z = target * dz - drive.z
   const braking = stop || pivot || speed > target + 0.01
-  const amount = Math.min(1, (dt * (braking ? 55 : 43)) / (Math.hypot(x, z) || 1))
+  const amount = Math.min(1, (dt * (braking ? brakingRate : 43)) / (Math.hypot(x, z) || 1))
   // Struggling is an immediate, much smaller displacement. Never carry
   // sprint momentum into the hold or lock the first push after release.
   if (p.grabbedBy || drive.held) {
@@ -195,7 +243,7 @@ export function playerStep(p, dx, dz, running, dt) {
     drive.z += z * amount
   }
   const thrust = (Math.hypot(drive.x, drive.z) - speed) / dt
-  g.brake = Math.max(g.brake * Math.exp(-dt * 22), clamp(-thrust / 55, 0, 1))
+  g.brake = Math.max(g.brake * Math.exp(-dt * 22), clamp(-thrust / brakingRate, 0, 1))
   g.push = Math.max(g.push * Math.exp(-dt * 17), clamp(thrust / 43, 0, 1))
   return drive
 }
@@ -220,6 +268,9 @@ export function advanceFeet(a, dx, dz, dt) {
     g.sprint = mix(g.sprint, clamp((speed - 3.85) / 1.6, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
     g.landing *= Math.exp(-dt * 27)
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
+    // A relaxed grip comes up over several frames when movement resumes.
+    const rest = curve(clamp((g.idle - 1.1) / 2.5, 0, 1))
+    g.relaxed = mix(g.relaxed, rest, 1 - Math.exp(-dt * 14))
     g.lag = mix(g.lag, moving ? clamp(wrap(heading - g.aim), -1, 1) : 0, 1 - Math.exp(-dt * 19))
   }
   if (!moving && !a.monster) {
@@ -238,20 +289,26 @@ export function advanceFeet(a, dx, dz, dt) {
   const look = wrap(g.aim + clamp(aimDiff * (1 - Math.exp(-dt * (a.monster ? 16 : 65))), -limit, limit))
   const front = Math.sin(look) * x + Math.cos(look) * z
   const side = Math.cos(look) * x - Math.sin(look) * z
-  const desired = look + (moving ? side * (0.36 + 0.49 * front) : 0)
+  // Use the braking distance to square the hips to the aim direction
+  // before the stationary stance takes over.
+  const stopping = !a.monster && g.stopping
+  const swivel = a.monster ? 0.36 + 0.49 * front : 0.29 + 0.34 * front
+  const desired = look + (moving && !stopping ? side * swivel : 0)
   const turn = wrap(desired - g.hips)
   const deep = curve(clamp((Math.abs(turn) - 0.46) / 0.61, 0, 1))
   const gain = a.monster ? (moving ? 13 : 10) : 15 + 10 * deep
-  const targetRate = clamp(turn * gain, -9, 9)
-  g.turnRate = mix(g.turnRate, targetRate, 1 - Math.exp(-dt * (a.monster ? 30 : 47)))
+  const targetRate = clamp(stopping ? turn / Math.max(dt, speed / brakingRate) : turn * gain, -9, 9)
+  g.turnRate = stopping ? targetRate : mix(g.turnRate, targetRate, 1 - Math.exp(-dt * (a.monster ? 30 : 47)))
   const bank = (g.turnRate / 9) * (a.monster ? 1 : 0.3 + 0.7 * deep)
   g.bank = mix(g.bank, bank, 1 - Math.exp(-dt * (a.monster ? 14 : 22)))
   g.hips = wrap(g.hips + g.turnRate * dt)
-  g.aim = wrap(g.hips + clamp(wrap(look - g.hips), -0.98, 0.98))
+  const turnLimit = a.monster ? 0.98 : 0.7
+  g.aim = wrap(g.hips + clamp(wrap(look - g.hips), -turnLimit, turnLimit))
   // Let the wrists lead a flick without snapping the entire spine
   // or repeatedly jerking the weapon each time an automatic gun fires.
   const lead = clamp(wrap(heading - g.gun) * (1 - Math.exp(-dt * 78)), -22 * dt, 22 * dt)
-  g.gun = wrap(g.aim + clamp(wrap(g.gun + lead - g.aim), -0.46, 0.46))
+  const gunLimit = a.monster ? 0.46 : 0.29
+  g.gun = wrap(g.aim + clamp(wrap(g.gun + lead - g.aim), -gunLimit, gunLimit))
   g.front = mix(g.front, moving ? front : 0, rate)
   g.side = mix(g.side, moving ? side : 0, rate)
   g.weight = mix(
@@ -265,6 +322,7 @@ export function advanceFeet(a, dx, dz, dt) {
     return tackleFeet(a, g, dt)
   }
   if (!moving) return stand(a, g, lastYaw, dt)
+  if (stopping) return finishStep(a, g, dx, dz, dt)
   const hz = Math.min(
     2.72,
     (a.style?.cadence ?? 1) * (0.58 + 0.286 * speed + 0.21 * Math.sqrt(speed) + 0.315 * Math.abs(side)),
@@ -277,9 +335,18 @@ export function advanceFeet(a, dx, dz, dt) {
   const stride = (0.54 - 0.213 * Math.max(Math.abs(side), lateralSpeed) - 0.064 * back) * (1 - 0.32 * turning)
   const contact = clamp((stride * hz) / speed, 0.115, 0.575)
   const hold = (contact * 0.5) / hz
-  if (!g.moving) {
+  if (!g.moving || g.replant) {
     const [l, r] = g.feet
-    g.phase = ((l.x - r.x) * dx + (l.z - r.z) * dz > 0 ? 0 : 0.5) + contact * 0.54
+    const continuing = g.moving && g.replant
+    const leftLead =
+      continuing && Math.abs(r.height - l.height) > 0.035
+        ? r.height > l.height
+        : (l.x - r.x) * dx + (l.z - r.z) * dz > 0
+    // A sidestep releases the support foot sooner so it does not get
+    // trapped behind the hips while the other foot catches up.
+    const supportPhase = continuing ? 0.1 + 0.7 * lateralSpeed : 0.54
+    g.phase = (leftLead ? 0 : 0.5) + contact * supportPhase
+    g.replant = false
     for (const f of g.feet) {
       f.swing = false
       f.contact = true
@@ -308,10 +375,7 @@ export function advanceFeet(a, dx, dz, dt) {
       }
       const u = clamp((phase - f.begin) / (1 - f.begin), 0, 1)
       footprint(a, g, f, hold + (1 - phase) / hz)
-      const limp =
-        a.style?.name === 'limper' && f.side === (a.variant % 2 ? 1 : -1) ? 0.21 : (a.style?.lift ?? 1)
-      const height = limp * (0.045 + Math.min(v, 5.45) * (0.025 - 0.011 * Math.abs(g.side)))
-      sweep(f, u, height * (1 - 0.22 * back), g.front)
+      sweep(a, f, u, v, back)
       // During a side shuffle the free leg follows the moving pelvis.
       // Keep the supporting foot anchored and avoid crossing the shins.
       const c = Math.cos(g.hips),
@@ -321,9 +385,13 @@ export function advanceFeet(a, dx, dz, dt) {
       const correction = f.side * (clamp(lateral, 0.085, 0.321) - lateral) * ease
       f.x += c * correction
       f.z -= s * correction
-      f.pitch += f.fromPitch * (1 - u) ** 3
     }
   }
+  separateFeet(g)
+  coordinate(g, dt)
+}
+
+function separateFeet(g) {
   const [left, right] = g.feet
   const c = Math.cos(g.hips),
     s = Math.sin(g.hips)
@@ -339,7 +407,6 @@ export function advanceFeet(a, dx, dz, dt) {
     right.x += r * shift * c
     right.z -= r * shift * s
   }
-  coordinate(g, dt)
 }
 
 // Measure the actual foot separation instead of running a second oscillator

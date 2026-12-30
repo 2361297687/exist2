@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { advanceFeet, startPose, wrap } from '../src/motion.js'
+import { advanceFeet, playerStep, startPose, wrap } from '../src/motion.js'
 import { Game } from '../src/game.js'
 import { dress } from '../src/people.js'
 
@@ -155,5 +155,50 @@ test('turning immediately after sprinting lowers the free foot without a new str
     move(a, 0, 0)
     assert.equal(a.pose.hips, a.pose.aim)
     a.pose.feet.forEach((f, k) => assert.ok(f.height <= h[k] && !f.swing))
+  }
+})
+
+test('walking keeps the feet low and sprinting recovers the heel behind the hips', () => {
+  for (const speed of [3.82, 5.45]) {
+    const a = pose()
+    let height = 0,
+      position
+    for (let i = 0; i < 200; i++) {
+      move(a, 0, speed)
+      const foot = a.pose.feet[0]
+      if (i > 100 && foot.height > height) {
+        height = foot.height
+        position = foot.z - a.z
+      }
+    }
+    if (speed < 4) assert.ok(height < 0.11 && height > 0.07)
+    else assert.ok(height > 0.15 && position < -0.12)
+  }
+})
+
+test('braking and resuming a partial stride never snap the feet back to their old targets', () => {
+  for (const pause of [5, 30]) {
+    for (let i = 0; i < 8; i++) {
+      for (const at of [120, 145, 160]) {
+        const a = pose((i * Math.PI) / 4)
+        for (let frame = 0; frame < at + pause + 18; frame++) {
+          const last = a.pose.feet.map((f) => ({ ...f }))
+          const braking = frame >= at && frame < at + pause
+          const velocity = playerStep(a, 0, braking ? 0 : 1, true, dt)
+          move(a, velocity.x, velocity.z)
+          if (frame < at) continue
+          const { hips, feet } = a.pose
+          const [l, r] = feet
+          assert.ok((r.x - l.x) * Math.cos(hips) - (r.z - l.z) * Math.sin(hips) > 0.1)
+          if (braking && !velocity.z) assert.equal(hips, a.pose.aim)
+          for (const [k, f] of feet.entries()) {
+            const old = last[k]
+            if (braking) assert.ok(f.height <= old.height)
+            const distance = Math.hypot(f.x - old.x, f.z - old.z, f.height - old.height)
+            assert.ok(distance < (braking ? 0.1 : 0.14), 'ankle jump of ' + distance)
+          }
+        }
+      }
+    }
   }
 })

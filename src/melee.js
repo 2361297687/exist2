@@ -36,20 +36,20 @@ function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
   const g = p.pose
   const ready = p.guard ?? 0,
     run = g.sprint
-  const rest = smooth(g.idle, 1.1, 3.6) * (1 - ready)
+  const rest = g.relaxed * (1 - ready)
   const breath = Math.sin(2.65 * (p.clock ?? 0))
   const reach = smooth(p.equip ?? 0, 0, 0.22)
   const sway = 0.022 * g.armDrive - 0.037 * g.lag
   const stance = {
-    x: (bat ? side * 0.177 : 0.012 + side * 0.024) + sway,
+    x: (bat ? side * 0.151 : 0.012 + side * 0.024) + sway,
     y:
-      (bat ? 1.22 : 1.126) +
+      (bat ? 1.199 : 1.126) +
       (bat ? 0.112 : 0.228) * ready -
-      0.092 * rest -
-      0.136 * run +
+      (bat ? 0.068 : 0.092) * rest -
+      (bat ? 0.075 : 0.136) * run +
       0.009 * breath +
       0.026 * g.stepLift,
-    z: (bat ? 0.329 : 0.276) + 0.043 * ready - 0.042 * g.struggle,
+    z: (bat ? 0.348 : 0.276) + 0.043 * ready - 0.042 * g.struggle,
     yaw: side * (bat ? 1.5 - 0.32 * run : 0.86 + 0.19 * ready) - 0.17 * g.lag + 0.06 * g.armDrive,
     elevation:
       (bat
@@ -58,8 +58,8 @@ function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
       0.024 * breath +
       0.065 * g.drive,
     roll: bat ? 1.46 : 0.46 + 0.52 * ready,
-    gap: (bat ? 0.108 : 0.321 - 0.014 * ready) + 0.007 * breath + 0.046 * reach,
-    twist: side * ((bat ? 0.24 : 0.126) + 0.1 * ready) - 0.096 * g.armDrive,
+    gap: bat ? 0.107 : 0.321 - 0.014 * ready + 0.007 * breath + 0.046 * reach,
+    twist: side * ((bat ? 0.193 : 0.126) + 0.1 * ready) - (bat ? 0.058 : 0.096) * g.armDrive,
     lean: 0.21 * reach,
     bank: 0,
     hip: 0,

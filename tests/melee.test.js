@@ -216,8 +216,8 @@ test('the bat stays inside both fists without reversing either wrist or crossing
       tick(1, { pressed: i === 0 || (combo && i === 30) })
       const f = meleeFrame(p)
       // Reconstruct the stationary player's chest using the actual bone lengths.
-      body.position.set(p.x + f.shift, 0.991 - f.compress, p.z + f.push)
-      body.rotation.set(0.089 + f.lean, f.twist, f.bank, 'YXZ')
+      body.position.set(p.x + f.shift, 0.991 + 0.022 * (1 - f.plant) - f.compress, p.z + f.push)
+      body.rotation.set(0.077 + f.lean, f.twist, f.bank, 'YXZ')
       body.worldToLocal(grip.position.copy(f.base))
       grip.quaternion.copy(body.quaternion).invert().multiply(f.q)
       gripBat(limbs, grip, f)
@@ -239,6 +239,30 @@ test('the bat stays inside both fists without reversing either wrist or crossing
       }
     }
   }
+})
+
+test('the bat rests with tucked elbows and comes up gradually when the player starts walking', () => {
+  const { p, tick } = fixture()
+  tick(490)
+  const { body, limbs } = dress(new Group())
+  const grip = new Group()
+  const carry = meleeFrame(p)
+  body.position.set(p.x, 1.013, p.z)
+  body.rotation.set(0.077, carry.twist, 0, 'YXZ')
+  body.worldToLocal(grip.position.copy(carry.base))
+  grip.quaternion.copy(body.quaternion).invert().multiply(carry.q)
+  gripBat(limbs, grip, carry)
+  for (const { arm, fore } of limbs) {
+    const elbow = body.worldToLocal(fore.getWorldPosition(new Vector3()))
+    assert.ok(Math.abs(elbow.x - arm.position.x) < 0.115)
+    assert.ok(elbow.y < arm.position.y - 0.21)
+  }
+  tick(1, { dz: 1 })
+  const step = meleeFrame(p)
+  assert.ok(carry.tip.distanceTo(step.tip) < 0.05)
+  assert.equal(step.gap, carry.gap)
+  tick(45, { dz: 1 })
+  assert.ok(meleeFrame(p).elevation > carry.elevation + 0.08)
 })
 
 test('a hit checks the follow-through after the contact window without delaying the next guard', () => {

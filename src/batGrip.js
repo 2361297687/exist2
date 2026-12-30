@@ -19,6 +19,9 @@ export function gripBat(limbs, grip, tool) {
   // through contact, giving the forearms room to cross on the return.
   const tilt = 0.78 + 0.57 * axis.x
   normal.set(-axis.y, axis.x + tilt * axis.z, -tilt * axis.y).normalize()
+  // Tuck the elbows in during ordinary carry. A left-side finish
+  // needs clearance until the shaft has risen past the chest.
+  const open = Math.max(tool.plant, Math.min(1, tool.yaw))
   for (const { s, arm, fore, hand, knuckles } of limbs) {
     const upper = -fore.position.y,
       lower = -hand.position.y,
@@ -33,8 +36,9 @@ export function gripBat(limbs, grip, tool) {
 
     // Let the loaded elbow open away from the ribs while the opposite
     // elbow leads. The forearm can only bend in this hinge plane.
-    const flare = 0.73 + 0.26 * s * tool.twist
-    pole.set(s * flare, s < 0 ? -0.66 + 0.8 * roll : -0.68, -0.26)
+    const flare = 0.31 + open * (0.42 + 0.26 * s * tool.twist)
+    const lift = s < 0 ? 0.34 + 0.8 * roll : 0.32
+    pole.set(s * flare, -1 + open * lift, -0.26)
     hinge.crossVectors(reach, pole).normalize()
     pole.crossVectors(hinge, reach)
 
