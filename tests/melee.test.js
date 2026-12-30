@@ -54,7 +54,9 @@ test('guard raises both tools, relaxed carry lowers them, and the axe hand slide
     assert.ok(guard.y > rest.y + 0.08)
     assert.ok(weapon === 'Bat' ? guard.gap < 0.13 : guard.gap > 0.29)
     tick(1, { pressed: true })
-    tick(Math.floor((weapons[weapon].delay * 0.47) / dt))
+    // Sample each stroke as the weapon passes directly in front.
+    const crossing = weapon === 'Bat' ? 0.266 : weapons[weapon].delay * 0.475
+    tick(Math.round(crossing / dt) - 1)
     const strike = meleeFrame(p)
     assert.ok(strike.gap < 0.13 && strike.push > 0.15 && strike.plant > 0.95)
     assert.ok(strike.tip.z - p.z > 1.8)
@@ -136,7 +138,8 @@ test('bat and axe repeat just two horizontal strokes with opposite impulses', ()
       if (p.swing.kind !== sequence.at(-1)) sequence.push(p.swing.kind)
       if (a.impact && a.impact !== impacts.at(-1)) impacts.push(a.impact)
       const t = p.swing.time / p.swing.duration
-      if (t > 0.28 && t < 0.69) {
+      // The bat dips only after the damaging arc is over.
+      if (weapon === 'Bat' ? t > 0.21 && t < 0.49 : t > 0.28 && t < 0.69) {
         const { base, tip } = meleeFrame(p)
         assert.ok(Math.abs(tip.y - base.y) < 0.04)
         assert.ok(tip.y > 1.1 && tip.y < 1.32)
@@ -151,55 +154,68 @@ test('bat and axe repeat just two horizontal strokes with opposite impulses', ()
   }
 })
 
-test('both bat strokes lead with the hips, whip through centre and brake at the far side', () => {
+test('both bat strokes lead with the hips, follow through to the outside knee and recover', () => {
   for (const reverse of [false, true]) {
     const { p, tick } = fixture()
     p.reverse = reverse
     const sign = reverse ? -1 : 1
     const frames = []
-    for (let i = 0; i <= 56; i++) {
-      tick(1, { pressed: i === 0 })
+    for (let i = 0; i < 88; i++) {
+      tick(1, { pressed: i === 0 || i === 10 })
       frames.push(meleeFrame(p))
     }
     const speed = (i) => frames[i].tip.distanceTo(frames[i - 1].tip) / dt
-    // Cross neutral in sequence, without sending the barrel ahead of the body.
+    // Hip, shoulder and barrel cross centre in that order.
     assert.ok(sign * frames[26].hip > 0 && sign * frames[26].twist < 0)
     assert.ok(sign * frames[29].twist > 0 && sign * frames[29].yaw < 0)
     assert.ok(speed(31) > 25 && speed(31) > 3 * speed(20))
-    assert.ok(sign * frames[42].yaw > 1.4 && speed(43) < speed(31) * 0.2)
-    const end = frames[44]
-    assert.ok(end.plant > 0.99 && end.heel > 0.3)
-    // A small, damped settling motion, including on a miss.
-    for (const f of frames.slice(45, 54)) {
-      assert.ok(f.tip.distanceTo(end.tip) < 0.105)
-      assert.ok(sign * f.twist > 0.46)
+    assert.ok(sign * frames[42].yaw > 1.4 && speed(44) < speed(31) * 0.2)
+    const contact = frames[31],
+      catchPose = frames[52]
+    assert.ok(catchPose.plant > 0.99 && catchPose.heel > 0.6)
+    assert.ok(sign * catchPose.shift > 0.1 && sign * catchPose.bank < -0.21)
+    assert.ok(sign * catchPose.twist > 0.74 && sign * catchPose.x > 0.49)
+    assert.ok(catchPose.compress - contact.compress > 0.07)
+    assert.ok(catchPose.tip.y < contact.tip.y - 0.2)
+    assert.ok(speed(53) < 0.5)
+    // The hips come back under the weight before the shoulders unwind.
+    assert.ok(Math.abs(frames[70].shift) < 0.02 && sign * frames[70].twist > 0.24)
+    for (const f of frames.slice(-5)) {
+      assert.ok(Math.abs(f.bank) < 0.01 && Math.abs(f.twist) < 0.1)
+      assert.ok(Math.abs(f.hip) + Math.abs(f.shift) + f.compress + f.heel + f.plant < 0.01)
+      assert.ok(sign * f.x > 0.1 && f.elevation > 0.4)
     }
-    assert.ok(frames[53].tip.y < end.tip.y - 0.04)
   }
 })
 
-test('rapid clicks cannot skip the bat follow-through, with or without hit stop', () => {
+test('rapid clicks must pass through a balanced guard on every hit or miss', () => {
   for (const hz of [30, 60, 144]) {
     for (const hit of [false, true]) {
       const { p, game } = fixture()
       if (hit) game.spawn(19, 7.53).hp = 2000
       const starts = []
       let previous = meleeFrame(p)
-      let swing
-      for (let i = 0; i < 2 * hz && starts.length < 4; i++) {
+      let swing,
+        balanced = 0,
+        leaned = false
+      for (let i = 0; i < 3 * hz && starts.length < 4; i++) {
         game.tick(1 / hz, [{ pressed: true }])
         const f = meleeFrame(p)
         if (swing !== p.swing) {
           if (swing) {
             const interval = game.elapsed - starts.at(-1)
-            const expected = hit ? 0.504 : 0.454
-            assert.ok(Math.abs(interval - expected) < 1 / hz + 0.004)
-            assert.ok(f.tip.distanceTo(previous.tip) < 0.05)
-            assert.ok(Math.abs(f.yaw) > 1.39)
+            assert.ok(Math.abs(interval - (hit ? 0.79 : 0.74)) < 1 / hz + 0.004)
+            assert.ok(leaned && balanced >= Math.floor(0.06 * hz))
+            assert.ok(f.tip.distanceTo(previous.tip) < 0.1)
+            assert.ok(f.x * previous.x > 0)
           }
           starts.push(game.elapsed)
           swing = p.swing
+          balanced = 0
+          leaned = false
         }
+        if (Math.abs(f.bank) > 0.2 && Math.abs(f.shift) > 0.1) leaned = true
+        if (leaned && Math.abs(f.twist) < 0.1 && Math.abs(f.bank) < 0.01 && f.plant < 0.05) balanced++
         previous = f
       }
       assert.equal(starts.length, 4)
@@ -208,13 +224,35 @@ test('rapid clicks cannot skip the bat follow-through, with or without hit stop'
   }
 })
 
-test('a quick double click buffers one return stroke without repeating', () => {
+test('buffering a bat return while moving keeps the same recovery as a single swing', () => {
+  const single = fixture(),
+    combo = fixture()
+  for (let i = 0; i < 88; i++) {
+    const input = { angle: 0.6, dx: 1, run: true, pressed: i === 0 }
+    single.tick(1, input)
+    combo.tick(1, { ...input, pressed: i === 0 || i === 12 || i === 45 || i === 74 })
+    assert.deepEqual(meleeFrame(combo.p), meleeFrame(single.p))
+    assert.equal(combo.p.x, single.p.x)
+  }
+  assert.ok(combo.p.pose.sprint > 0.8)
+  assert.equal(combo.p.swing.queued, true)
+  assert.ok(!single.p.swing.queued)
+  combo.tick(2)
+  single.tick(2)
+  assert.equal(combo.p.swing.kind, 'backhand')
+  assert.equal(single.p.swing, null)
+  combo.tick(100)
+  assert.equal(combo.game.events.filter((e) => e.type === 'shot').length, 2)
+})
+
+test('a quick double click buffers just one return stroke after the body comes upright', () => {
   const { game, p, tick } = fixture()
   tick(1, { pressed: true })
   tick(9)
   tick(1, { pressed: true })
-  tick(42)
+  tick(75)
   assert.equal(p.swing.kind, 'sweep')
+  assert.ok(Math.abs(meleeFrame(p).twist) < 0.1)
   tick(5)
   assert.equal(p.swing.kind, 'backhand')
   tick(130)

@@ -19,11 +19,11 @@ export const tools = {
 // Fractions of a stroke. The hit window is inside the locked heading
 // window. A buffered second click can only take effect after release.
 const timing = {
-  Bat: { lock: 0.24, start: 0.325, end: 0.642, unlock: 0.74, release: 0.81 },
+  Bat: { lock: 0.18, start: 0.245, end: 0.486, unlock: 0.66, release: 1 },
   'Fire axe': { lock: 0.28, start: 0.285, end: 0.684, unlock: 0.684, release: 0.727 },
 }
 
-function carry(p, bat, side) {
+function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
   const g = p.pose
   const ready = p.guard ?? 0,
     run = g.sprint
@@ -52,6 +52,7 @@ function carry(p, bat, side) {
     gap: (bat ? 0.108 : 0.321 - 0.014 * ready) + 0.007 * breath + 0.046 * reach,
     twist: side * ((bat ? 0.24 : 0.126) + 0.1 * ready) - 0.096 * g.armDrive,
     lean: 0.21 * reach,
+    bank: 0,
     hip: 0,
     shift: 0,
     push: 0,
@@ -59,6 +60,16 @@ function carry(p, bat, side) {
     plant: 0,
     heel: 0,
     grip: ready * 0.36 - reach * 0.75,
+  }
+  // Between strokes the body is square and the barrel stays low on
+  // the finishing side. Lift it to the shoulder only when clicks stop.
+  if (bat && recovery) {
+    stance.x = mix(stance.x, side * 0.124 + sway, recovery)
+    stance.y = mix(stance.y, 1.22 - 0.098 * run + 0.009 * breath, recovery)
+    stance.z = mix(stance.z, 0.346, recovery)
+    stance.yaw = mix(stance.yaw, side * 1.39, recovery)
+    stance.elevation = mix(stance.elevation, 0.462 - 0.09 * run, recovery)
+    stance.twist = mix(stance.twist, side * 0.085, recovery)
   }
   // Take the long handle across both palms before lowering the head.
   // Picking up an already tilted axe would pull the lead hand out of reach.
@@ -85,46 +96,60 @@ function blend(from, to, u) {
   return result
 }
 
-// The barrel finishes after the hands. Keep the weight on the lead foot
-// while it settles, even if the return stroke is already buffered.
+// Swing, catch the weight on the outside leg, then regain balance.
+// The strike still crosses centre at 266 ms. The extra time belongs
+// to the body after contact and is never skipped by a buffered click.
 function batPose(p, t, direction) {
   const { from } = p.swing
-  const { release } = timing.Bat
-  const load = smooth(t, 0, 0.245)
-  const hips = 2 * smooth(t, 0.19, 0.55) - 1
-  const chest = 2 * smooth(t, 0.235, 0.62) - 1
-  const hands = 2 * smooth(t, 0.27, 0.65) - 1
-  // Quintic easing gives the barrel a fast centre crossing and a long,
-  // smooth deceleration. Only the last few degrees unwind under its weight.
-  const u = clamp((t - 0.275) / 0.4, 0, 1)
+  const hips = 2 * smooth(t, 0.14, 0.42) - 1
+  const chest = 2 * smooth(t, 0.18, 0.47) - 1
+  const hands = 2 * smooth(t, 0.2, 0.5) - 1
+  const u = clamp((t - 0.21) / 0.3, 0, 1)
   const barrel = 2 * u ** 3 * (10 - 15 * u + 6 * u * u) - 1
-  const settle = smooth(t, 0.675, release)
   const extension = 1 - hands * hands
-  const transfer = smooth(t, 0.255, 0.49)
-  // Pull the grip in slightly when the pelvis leans into a sidestep.
-  const reach = 0.275 - 0.042 * Math.abs(p.pose.side)
-  const push = 0.139 * extension + 0.038 * transfer
+  const drive = smooth(t, 0.19, 0.37)
+  const follow = smooth(t, 0.37, 0.55)
+  const sink = smooth(t, 0.42, 0.59)
+  const push = 0.139 * extension + 0.044 * drive
+  const reach = 0.275 - 0.042 * Math.abs(p.pose.side) - 0.025 * Math.max(0, -p.pose.front)
+  // The hands travel around the ribs. The shoulder and the head keep
+  // going after the barrel slows, with a late dip as the knee flexes.
   const pose = {
-    x: direction * (0.219 * hands - 0.016 * settle),
-    y: 1.245 - 0.025 * p.pose.weight - 0.016 * settle,
-    z: 0.316 + reach * extension + push,
-    yaw: direction * (tools.Bat.arc * barrel - 0.062 * settle),
-    elevation: 0.025 - 0.043 * settle,
+    x: direction * (0.226 * hands + 0.322 * follow),
+    y: 1.245 - 0.025 * p.pose.weight - 0.136 * sink,
+    z: 0.316 + reach * extension + push + 0.048 * follow,
+    yaw: direction * (tools.Bat.arc * barrel + 0.285 * follow),
+    elevation: 0.025 - 0.153 * smooth(t, 0.48, 0.59),
     roll: 1.53,
     gap: 0.107,
-    twist: direction * (0.562 * chest - 0.071 * settle),
-    lean: 0.015 + 0.205 * extension + 0.071 * transfer - 0.031 * settle,
-    hip: direction * (0.26 * hips - 0.049 * settle),
-    shift: direction * (0.056 * hips - 0.012 * settle),
+    twist: direction * (0.564 * chest + 0.24 * follow),
+    lean: 0.021 + 0.202 * extension + 0.075 * drive + 0.112 * sink,
+    bank: direction * (0.083 * (1 - drive) - 0.253 * smooth(t, 0.34, 0.57)),
+    hip: direction * (0.298 * hips + 0.085 * follow),
+    shift: direction * (-0.069 + 0.11 * drive + 0.082 * follow),
     push,
-    compress: 0.068 - 0.046 * transfer + 0.029 * smooth(t, 0.49, 0.64) - 0.017 * settle,
+    compress: 0.071 - 0.044 * drive + 0.088 * sink,
     plant: 1,
-    heel: transfer * (0.84 - 0.57 * smooth(t, 0.51, release)),
-    grip: 0.63 + 0.37 * transfer - 0.224 * settle,
+    heel: drive * (0.94 - 0.17 * sink),
+    grip: 0.63 + 0.37 * drive - 0.14 * sink,
   }
-  const stroke = blend(from, pose, load)
-  if (t <= release) return stroke
-  return blend(stroke, carry(p, true, direction), smooth(t, release, 1))
+  if (t <= 0.18) return blend(from, pose, smooth(t, 0, 0.18))
+  if (t <= 0.57) return pose
+
+  // Return the hips first, then the chest, then fold the arms. Both
+  // feet are flat before the next backswing, even during rapid clicks.
+  const ready = carry(p, true, direction, 1)
+  const result = blend(pose, ready, smooth(t, 0.61, 0.91))
+  const centre = smooth(t, 0.57, 0.84)
+  result.hip = pose.hip * (1 - centre)
+  result.shift = pose.shift * (1 - centre)
+  result.push = pose.push * (1 - centre)
+  result.heel = pose.heel * (1 - smooth(t, 0.57, 0.79))
+  result.plant = 1 - smooth(t, 0.71, 0.925)
+  const fold = smooth(t, 0.64, 0.935)
+  result.x = mix(pose.x, ready.x, fold)
+  result.elevation = mix(pose.elevation, ready.elevation, fold)
+  return result
 }
 
 // One level arc mirrored in the aim frame. Keep the same wrist roll
@@ -149,6 +174,7 @@ function poseAt(p, t) {
     gap: 0.284 - 0.165 * extension,
     twist: side * 0.43,
     lean: 0.02 + 0.25 * extension,
+    bank: 0,
     hip: direction * 0.17 * (2 * smooth(t, 0.19, 0.63) - 1),
     shift: side * 0.036,
     push,
@@ -270,12 +296,15 @@ export function advanceMelee(game, p, w, pressed, dt) {
   )
   const guard = threat || p.chain > 0 ? 1 : 0
   p.guard = mix(p.guard ?? 0, guard, 1 - Math.exp(-dt * (guard ? 13 : 5)))
-  if (!p.swing && pressed && !p.cool) startSwing(p, w)
+  const bat = p.weapon === 'Bat'
+  if (pressed) {
+    if (!p.swing && !p.cool) startSwing(p, w)
+    else if (p.swing && !p.swing.wall && (bat || p.swing.time >= 0.32 * p.swing.duration))
+      p.swing.queued = true
+  }
   let s = p.swing
   if (!s) return
-  const bat = p.weapon === 'Bat'
   const { lock, start, end, unlock, release } = timing[p.weapon]
-  if (pressed && !s.wall && (bat ? s.time > 0 : s.time >= 0.32 * s.duration)) s.queued = true
   // Subdivide fast swings independently of the renderer. At peak speed
   // the tip moves less than the diameter of the thinnest target capsule.
   let previous
@@ -295,13 +324,10 @@ export function advanceMelee(game, p, w, pressed, dt) {
       return
     }
     const step = Math.min(dt, 1 / 480)
-    // Ease an unchained bat up to the shoulder over about 170 ms.
-    // A late click can still start from the exact current grip.
-    const advance = bat && s.time >= release * s.duration ? step * 0.62 : step
-    const progress = (s.time + advance) / s.duration
+    const progress = (s.time + step) / s.duration
     const active = progress >= start && progress <= end
     if (active && !previous) previous = meleeFrame(p)
-    s.time += advance
+    s.time += step
     dt -= step
     if (progress < lock || progress > unlock) {
       const turn = wrap(p.angle - s.heading)

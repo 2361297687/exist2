@@ -124,6 +124,8 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
   const brace = tool ? 1 - weight : 0
   const stride = tool?.plant ?? 0
   const heel = tool?.heel ?? 0
+  const bat = a.weapon === 'Bat'
+  const leadSide = bat && a.reverse ? -1 : 1
   const fold = (0.35 - 0.246 * (a.impact?.strength ?? 0)) * (response?.buckle ?? 0)
   // A crouched attacker is already low, so its knees have less travel.
   const crouched = stance?.crouch ?? 0
@@ -131,16 +133,17 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
     0.899 - load - (tool?.compress ?? 0) - crouch + breath - crouched - fold * (1 - 1.83 * crouched)
   const pivot = tool ? tool.heading - g.hips : 0
   const push = tool?.push ?? 0
+  const shift = tool?.shift ?? 0
   pelvis.position.set(
     (push * Math.sin(pivot) -
       0.031 * g.load +
       (a.monster ? 0.022 : 0.041) * g.bank +
       drift +
-      (tool?.shift ?? 0) +
+      shift * (bat ? Math.cos(pivot) : 1) +
       (stance?.shift ?? 0)) *
       (1 - fall),
     0,
-    push * Math.cos(pivot),
+    push * Math.cos(pivot) - (bat ? shift * Math.sin(pivot) : 0),
   )
   // The hip on the reaching side leads, while the opposite shoulder follows.
   pelvis.rotation.set(
@@ -159,10 +162,14 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
     const dx = f.x - (a.impact?.lethal ? a.impact.x : a.x),
       dz = f.z - (a.impact?.lethal ? a.impact.z : a.z)
     const hip = aim.copy(l.thigh.position).applyQuaternion(pelvis.quaternion).add(pelvis.position)
-    l.x = dx * c - dz * sn
-    l.z = dx * sn + dz * c + (l.s > 0 ? 0.102 * brace * stride : 0)
-    l.roll = l.s < 0 ? 0.318 * heel * brace : 0
-    l.lift = l.s > 0 ? 0.021 * 4 * stride * (1 - stride) * brace : 0.156 * l.roll
+    // On a backhand the other knee takes the weight. Let the trailing
+    // heel pivot without overriding the feet during a running stride.
+    const lead = l.s === leadSide
+    const step = lead ? stride * brace : 0
+    l.x = dx * c - dz * sn + (bat ? l.s * 0.112 * step : 0)
+    l.z = dx * sn + dz * c + (bat ? 0.075 : 0.102) * step
+    l.roll = lead ? 0 : 0.318 * heel * brace
+    l.lift = lead ? 0.021 * 4 * stride * (1 - stride) * brace : 0.156 * l.roll
     const d = (l.x - hip.x) ** 2 + (l.z - hip.z) ** 2
     const ankle = 0.09 + f.height + l.lift
     height = Math.min(height, ankle - hip.y + Math.sqrt(Math.max(0.461, 0.856 ** 2 - d)))
@@ -183,7 +190,7 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
       { s, thigh, shin, foot } = l
     aim.set(l.x - pelvis.position.x, 0.09 + f.height + l.lift - height, l.z - pelvis.position.z)
     aim.applyQuaternion(basis).sub(thigh.position)
-    pole.set(0.14 * s + 0.17 * side, 0, 1)
+    pole.set(0.14 * s + 0.17 * side + (bat ? s * 0.18 * stride * brace : 0), 0, 1)
     end
       .setFromEuler(angles.set(f.pitch + l.roll, clamp(wrap(f.angle - g.hips), -0.57, 0.57), 0, 'YXZ'))
       .premultiply(basis)
@@ -350,7 +357,7 @@ export class Actor {
       lean = 0.089 + 0.106 * weight * g.front + 0.013 * breath + 0.016 * g.stepLift - 0.079 * a.kick
       lean += 0.091 * g.sprint + 0.073 * g.push - 0.069 * g.brake + (tool?.lean ?? 0)
       twist = tool ? tool.twist : armed ? -0.165 - 0.091 * g.armDrive : -0.199 * g.armDrive
-      bank = -0.081 * g.side * weight - 0.037 * g.load - 0.139 * g.bank - 0.025 * g.lag
+      bank = -0.081 * g.side * weight - 0.037 * g.load - 0.139 * g.bank - 0.025 * g.lag + (tool?.bank ?? 0)
       lean += (0.19 * a.hit - 0.071) * struggle
       twist -= 0.105 * struggle
       if (a.tackleHit) {
