@@ -23,6 +23,15 @@ const timing = {
   'Fire axe': { lock: 0.28, start: 0.285, end: 0.684, unlock: 0.684, release: 0.727 },
 }
 
+// Keep the finishing side available briefly, then lift the bat back
+// to the right shoulder. The axe retains its alternating grip.
+const batHold = 0.14
+const batReturn = 0.38
+// Remaining return time when the bat starts crossing the body and
+// when it is upright enough to load the next forehand.
+const batCross = 0.26
+const batUpright = 0.16
+
 function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
   const g = p.pose
   const ready = p.guard ?? 0,
@@ -32,7 +41,7 @@ function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
   const reach = smooth(p.equip ?? 0, 0, 0.22)
   const sway = 0.022 * g.armDrive - 0.037 * g.lag
   const stance = {
-    x: (bat ? side * 0.151 : 0.012 + side * 0.024) + sway,
+    x: (bat ? side * 0.177 : 0.012 + side * 0.024) + sway,
     y:
       (bat ? 1.22 : 1.126) +
       (bat ? 0.112 : 0.228) * ready -
@@ -44,7 +53,7 @@ function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
     yaw: side * (bat ? 1.5 - 0.32 * run : 0.86 + 0.19 * ready) - 0.17 * g.lag + 0.06 * g.armDrive,
     elevation:
       (bat
-        ? 1.066 - 0.37 * run - 0.23 * rest
+        ? 0.94 - 0.26 * run - 0.16 * rest
         : -0.37 + 1.12 * ready + (0.81 - 1.03 * ready) * run - 0.157 * rest) +
       0.024 * breath +
       0.065 * g.drive,
@@ -65,19 +74,19 @@ function carry(p, bat, side, recovery = smooth(p.chain ?? 0, 0, 0.34)) {
   // the finishing side. Lift it to the shoulder only when clicks stop.
   if (bat && recovery) {
     stance.x = mix(stance.x, side * 0.124 + sway, recovery)
-    stance.y = mix(stance.y, 1.22 - 0.098 * run + 0.009 * breath, recovery)
+    stance.y = mix(stance.y, 1.224 - side * 0.056 - 0.087 * run + 0.009 * breath, recovery)
     stance.z = mix(stance.z, 0.346, recovery)
     stance.yaw = mix(stance.yaw, side * 1.39, recovery)
-    stance.elevation = mix(stance.elevation, 0.462 - 0.09 * run, recovery)
+    stance.elevation = mix(stance.elevation, side > 0 ? -0.064 : 0.53 - 0.09 * run, recovery)
     stance.twist = mix(stance.twist, side * 0.085, recovery)
   }
   // Take the long handle across both palms before lowering the head.
   // Picking up an already tilted axe would pull the lead hand out of reach.
   if (reach) {
     stance.x = mix(stance.x, bat ? -0.127 : 0.041, reach)
-    stance.y = mix(stance.y, 0.982, reach)
+    stance.y = mix(stance.y, bat ? 1.07 : 0.982, reach)
     stance.z = mix(stance.z, 0.39, reach)
-    stance.elevation = mix(stance.elevation, bat ? 0.51 : 0.072, reach)
+    stance.elevation = mix(stance.elevation, bat ? 0.762 : 0.072, reach)
     if (!bat) stance.yaw = mix(stance.yaw, side * 1.216, reach)
   }
   // After striking a wall, draw the shaft close to the chest until
@@ -96,6 +105,22 @@ function blend(from, to, u) {
   return result
 }
 
+// Local -X is the player's right. Lift the barrel almost vertically
+// before crossing the chest so the reset never looks like a third hit.
+// This is an idle pose: it never runs the strike or collision window.
+function liftBat(p, remaining) {
+  const left = carry(p, true, 1, 1)
+  const t = 1 - remaining / batReturn
+  if (t <= 0) return left
+  const right = carry(p, true, -1, 0)
+  const pose = blend(left, right, smooth(t))
+  pose.yaw = mix(left.yaw, right.yaw, smooth(t, 0.21, 0.91))
+  pose.elevation = mix(left.elevation, 1.49, smooth(t, 0, 0.55))
+  pose.elevation = mix(pose.elevation, right.elevation, smooth(t, 0.59, 1))
+  pose.z -= 0.047 * (1 - (p.tuck ?? 0)) * Math.sin(Math.PI * t) ** 2
+  return pose
+}
+
 // Swing, catch the weight on the outside leg, then regain balance.
 // The strike still crosses centre at 266 ms. The extra time belongs
 // to the body after contact and is never skipped by a buffered click.
@@ -112,14 +137,17 @@ function batPose(p, t, direction) {
   const sink = smooth(t, 0.42, 0.59)
   const push = 0.139 * extension + 0.044 * drive
   const reach = 0.275 - 0.042 * Math.abs(p.pose.side) - 0.025 * Math.max(0, -p.pose.front)
+  // The two strokes share a shallow diagonal through the target.
+  // Start high on the right and retrace the incline on the backhand.
+  const high = direction > 0 ? 0.184 * (1 - drive) : 0.058 * follow
   // The hands travel around the ribs. The shoulder and the head keep
   // going after the barrel slows, with a late dip as the knee flexes.
   const pose = {
     x: direction * (0.226 * hands + 0.322 * follow),
-    y: 1.245 - 0.025 * p.pose.weight - 0.136 * sink,
+    y: 1.245 - 0.025 * p.pose.weight - 0.061 * direction * hands - 0.086 * sink,
     z: 0.316 + reach * extension + push + 0.048 * follow,
     yaw: direction * (tools.Bat.arc * barrel + 0.285 * follow),
-    elevation: 0.025 - 0.153 * smooth(t, 0.48, 0.59),
+    elevation: 0.038 - 0.238 * direction * barrel + high,
     roll: 1.53,
     gap: 0.107,
     twist: direction * (0.564 * chest + 0.24 * follow),
@@ -158,7 +186,10 @@ function poseAt(p, t) {
   const bat = p.weapon === 'Bat'
   const s = p.swing
   const direction = p.reverse ? -1 : 1
-  if (!s) return carry(p, bat, -direction)
+  if (!s) {
+    if (bat && p.reverse) return liftBat(p, p.chain ?? 0)
+    return carry(p, bat, -direction)
+  }
   if (bat) return batPose(p, t, direction)
   const across = 2 * smooth(t, 0.245, 0.705) - 1
   const side = direction * across
@@ -201,7 +232,9 @@ export function meleeFrame(p) {
     recoil.z -= 0.092
     recoil.elevation += 0.096
     pose = blend(s.wall.pose, recoil, bounce)
-    pose = blend(pose, carry(p, p.weapon === 'Bat', p.reverse ? 1 : -1), smooth(s.wall.age, 0.065, 0.264))
+    const bat = p.weapon === 'Bat'
+    const rest = carry(p, bat, p.reverse ? 1 : -1, bat && p.reverse ? 1 : 0)
+    pose = blend(pose, rest, smooth(s.wall.age, 0.065, 0.264))
   }
   const heading = s?.heading ?? p.pose.aim
   const { x, y, z, yaw, elevation, roll, gap } = pose
@@ -227,8 +260,13 @@ export function meleeFrame(p) {
 }
 
 export function startSwing(p, w, from = poseAt(p, 0), heading = p.pose.moving ? p.pose.aim : p.angle) {
+  // Once the bat is lifting across the chest, keep that momentum.
+  // Accept the click now and finish lifting before the next forehand.
+  const lifting = p.weapon === 'Bat' && p.reverse && p.chain > 0 && p.chain <= batCross
+  if (lifting) p.reverse = false
   const kind = p.reverse ? 'backhand' : 'sweep'
   p.swing = { kind, time: 0, duration: w.delay, heading, hits: new Set(), pause: 0, from }
+  if (lifting && p.chain > batUpright) p.swing.lift = p.chain - batUpright
   p.cool = w.delay
   p.chain = 0
 }
@@ -285,8 +323,10 @@ function strike(game, p, w, frame, previous) {
 }
 
 export function advanceMelee(game, p, w, pressed, dt) {
+  const bat = p.weapon === 'Bat'
   p.equip = Math.max(0, (p.equip ?? 0) - dt)
   p.chain = Math.max(0, (p.chain ?? 0) - dt)
+  if (bat && !p.swing && !p.chain) p.reverse = false
   if (p.tuck && !p.swing?.wall) {
     const forward = { x: p.x + Math.sin(p.angle) * 1.22, z: p.z + Math.cos(p.angle) * 1.22 }
     if (!game.obstructed(p, forward)) p.tuck = Math.max(0, p.tuck - dt * 4)
@@ -296,14 +336,20 @@ export function advanceMelee(game, p, w, pressed, dt) {
   )
   const guard = threat || p.chain > 0 ? 1 : 0
   p.guard = mix(p.guard ?? 0, guard, 1 - Math.exp(-dt * (guard ? 13 : 5)))
-  const bat = p.weapon === 'Bat'
+  let s = p.swing
+  if (s?.lift) {
+    const elapsed = Math.min(dt, s.lift)
+    s.lift -= elapsed
+    dt -= elapsed
+    s.from = liftBat(p, batUpright + s.lift)
+  }
   if (pressed) {
     if (!p.swing && !p.cool) startSwing(p, w)
     else if (p.swing && !p.swing.wall && (bat || p.swing.time >= 0.32 * p.swing.duration))
       p.swing.queued = true
   }
-  let s = p.swing
-  if (!s) return
+  s = p.swing
+  if (!s || s.lift) return
   const { lock, start, end, unlock, release } = timing[p.weapon]
   // Subdivide fast swings independently of the renderer. At peak speed
   // the tip moves less than the diameter of the thinnest target capsule.
@@ -318,6 +364,7 @@ export function advanceMelee(game, p, w, pressed, dt) {
     if (s.wall) {
       s.wall.age += dt
       if (s.wall.age >= 0.264) {
+        if (bat && p.reverse) p.chain = batReturn
         p.swing = null
         p.cool = 0
       }
@@ -345,12 +392,12 @@ export function advanceMelee(game, p, w, pressed, dt) {
       previous = frame
     }
     if ((s.queued && progress >= release) || progress >= 1) {
-      // Store the exact end pose before changing sides. The next click
-      // always comes back from that side, even after waiting or sprinting.
+      // A buffered return starts at the exact finishing pose, without
+      // going through the idle shoulder reset.
       const from = s.queued && poseAt(p, progress)
       p.reverse = !p.reverse
       p.swing = null
-      p.chain = 0.39
+      p.chain = bat ? batHold + batReturn : 0.39
       p.cool = 0
       if (!s.queued) return
       startSwing(p, w, from, s.heading)

@@ -126,7 +126,7 @@ test('a wall stops the arc and rebounds, a whiff follows through with no contact
   }
 })
 
-test('bat and axe repeat just two horizontal strokes with opposite impulses', () => {
+test('bat and axe alternate two sweeps with impacts matching their respective planes', () => {
   for (const weapon of Object.keys(tools)) {
     const { game, p, tick } = fixture(weapon)
     const a = game.spawn(19, 7.55)
@@ -138,8 +138,7 @@ test('bat and axe repeat just two horizontal strokes with opposite impulses', ()
       if (p.swing.kind !== sequence.at(-1)) sequence.push(p.swing.kind)
       if (a.impact && a.impact !== impacts.at(-1)) impacts.push(a.impact)
       const t = p.swing.time / p.swing.duration
-      // The bat dips only after the damaging arc is over.
-      if (weapon === 'Bat' ? t > 0.21 && t < 0.49 : t > 0.28 && t < 0.69) {
+      if (weapon === 'Fire axe' && t > 0.28 && t < 0.69) {
         const { base, tip } = meleeFrame(p)
         assert.ok(Math.abs(tip.y - base.y) < 0.04)
         assert.ok(tip.y > 1.1 && tip.y < 1.32)
@@ -149,7 +148,10 @@ test('bat and axe repeat just two horizontal strokes with opposite impulses', ()
     assert.equal(impacts.length, 4)
     for (const [i, hit] of impacts.entries()) {
       assert.ok(hit.angle * (i % 2 ? -1 : 1) > 0.45)
-      assert.ok(Math.abs(hit.slope) < 0.08)
+      if (weapon === 'Bat') {
+        const slope = hit.slope * (i % 2 ? 1 : -1)
+        assert.ok(slope > 0.08 && slope < 0.28)
+      } else assert.ok(Math.abs(hit.slope) < 0.08)
     }
   }
 })
@@ -157,7 +159,10 @@ test('bat and axe repeat just two horizontal strokes with opposite impulses', ()
 test('both bat strokes lead with the hips, follow through to the outside knee and recover', () => {
   for (const reverse of [false, true]) {
     const { p, tick } = fixture()
-    p.reverse = reverse
+    if (reverse) {
+      tick(1, { pressed: true })
+      tick(95)
+    }
     const sign = reverse ? -1 : 1
     const frames = []
     for (let i = 0; i < 88; i++) {
@@ -176,14 +181,23 @@ test('both bat strokes lead with the hips, follow through to the outside knee an
     assert.ok(sign * catchPose.shift > 0.1 && sign * catchPose.bank < -0.21)
     assert.ok(sign * catchPose.twist > 0.74 && sign * catchPose.x > 0.49)
     assert.ok(catchPose.compress - contact.compress > 0.07)
-    assert.ok(catchPose.tip.y < contact.tip.y - 0.2)
+    // The barrel crosses at chest height. The return follows the
+    // same shallow incline upward, with most travel across the body.
+    const start = frames[20].tip,
+      finish = frames[42].tip
+    const across = sign * (finish.x - start.x)
+    const drop = sign * (start.y - finish.y)
+    assert.ok(across > 2.4 && drop > 0.52 && drop < across * 0.36)
+    assert.ok(contact.tip.y > 1.19 && contact.tip.y < 1.36)
+    assert.ok(sign * (contact.tip.y - catchPose.tip.y) > 0.2)
     assert.ok(speed(53) < 0.5)
     // The hips come back under the weight before the shoulders unwind.
     assert.ok(Math.abs(frames[70].shift) < 0.02 && sign * frames[70].twist > 0.24)
     for (const f of frames.slice(-5)) {
       assert.ok(Math.abs(f.bank) < 0.01 && Math.abs(f.twist) < 0.1)
       assert.ok(Math.abs(f.hip) + Math.abs(f.shift) + f.compress + f.heel + f.plant < 0.01)
-      assert.ok(sign * f.x > 0.1 && f.elevation > 0.4)
+      assert.ok(sign * f.x > 0.1)
+      assert.ok(reverse ? f.elevation > 0.4 : f.elevation < 0)
     }
   }
 })
@@ -260,20 +274,80 @@ test('a quick double click buffers just one return stroke after the body comes u
   assert.equal(game.events.filter((e) => e.type === 'shot').length, 2)
 })
 
-test('one click does not auto-repeat or swing back during recovery, a later click reverses', () => {
-  for (const weapon of Object.keys(tools)) {
-    const { p, tick } = fixture(weapon)
-    tick(1, { pressed: true })
-    for (let i = 0; i < 180; i++) {
-      tick(1, { fire: true })
-      if (!p.swing || p.swing.time / p.swing.duration > 0.6) assert.ok(meleeFrame(p).tip.x > p.x)
-    }
-    assert.equal(p.swing, null)
-    tick(1, { pressed: true })
-    assert.equal(p.swing.kind, 'backhand')
-    tick(180)
-    assert.ok(meleeFrame(p).tip.x < p.x)
+test('picking up a bat and waiting after one swing both put the barrel high on the right', () => {
+  const { p, game, tick } = fixture()
+  Object.assign(p, { weapon: null, x: 4.16, z: 2.4, reverse: true })
+  game.use(p)
+  assert.equal(p.weapon, 'Bat')
+  for (let i = 0; i < 36; i++) {
+    tick()
+    const f = meleeFrame(p)
+    assert.ok(f.tip.x < p.x - 0.56 && f.tip.y > f.base.y + 0.68)
   }
+  Object.assign(p, { x: 19, z: 6 })
+  p.pose = startPose(p)
+  tick(1, { pressed: true })
+  tick(95, { fire: true })
+  assert.equal(p.swing, null)
+  assert.ok(meleeFrame(p).tip.x > p.x + 0.95)
+  const target = game.spawn(19, 7.08)
+  let maxReach = 0,
+    crossed = false
+  for (let i = 0; i < 72; i++) {
+    tick(1, { fire: true })
+    const f = meleeFrame(p)
+    if (Math.abs(f.tip.x - p.x) < 0.15) {
+      crossed = true
+      assert.ok(f.tip.y > 2.2)
+    }
+    maxReach = Math.max(maxReach, f.tip.z - p.z)
+  }
+  assert.ok(crossed && maxReach < 0.7)
+  assert.equal(target.hp, 100)
+  assert.equal(game.events.filter((e) => e.type === 'shot').length, 1)
+  assert.equal(p.reverse, false)
+  assert.ok(meleeFrame(p).tip.x < p.x - 0.6 && meleeFrame(p).tip.y > 2)
+  tick(1, { pressed: true })
+  assert.equal(p.swing.kind, 'sweep')
+})
+
+test('a click on the left chains a backhand, while a click during the lift continues to the right', () => {
+  for (const [delay, kind] of [
+    [0.82, 'backhand'],
+    [1.04, 'sweep'],
+    [1.13, 'sweep'],
+    [1.4, 'sweep'],
+  ]) {
+    const { p, tick, game } = fixture()
+    tick(1, { pressed: true })
+    tick(Math.round(delay / dt) - 1)
+    let last = meleeFrame(p)
+    for (let i = 0; i < 13; i++) {
+      tick(1, { pressed: i === 0 })
+      const f = meleeFrame(p)
+      assert.equal(p.swing.kind, kind)
+      assert.ok(f.tip.distanceTo(last.tip) < 0.17)
+      last = f
+    }
+    tick(182)
+    assert.equal(game.events.filter((e) => e.type === 'shot').length, 2)
+    assert.equal(p.swing, null)
+    assert.ok(meleeFrame(p).tip.x < p.x - 0.6)
+  }
+})
+
+test('an axe keeps its finishing side even after a long pause', () => {
+  const { p, tick } = fixture('Fire axe')
+  tick(1, { pressed: true })
+  for (let i = 0; i < 180; i++) {
+    tick(1, { fire: true })
+    if (!p.swing || p.swing.time / p.swing.duration > 0.6) assert.ok(meleeFrame(p).tip.x > p.x)
+  }
+  assert.equal(p.swing, null)
+  tick(1, { pressed: true })
+  assert.equal(p.swing.kind, 'backhand')
+  tick(180)
+  assert.ok(meleeFrame(p).tip.x < p.x)
 })
 
 test('sprinting keeps the same horizontal swing and switching to a gun cancels it', () => {
