@@ -54,7 +54,8 @@ export class Effects {
 
   event(e) {
     const g = this.root
-    if (e.type === 'clash') this.shake = Math.max(this.shake, e.weapon === 'Bat' ? 0.046 : 0.072)
+    if (e.type === 'clash')
+      this.shake = Math.max(this.shake, e.weapon === 'Chainsaw' ? 0.019 : e.weapon === 'Bat' ? 0.046 : 0.072)
     if (e.type === 'shot' && !weapons[e.weapon].melee) {
       const dx = Math.sin(e.angle),
         dz = Math.cos(e.angle),
@@ -311,6 +312,7 @@ export class Sound {
     if (type === 'land')
       return this.noise(268 - 60 * strength, 0.32 + 0.44 * strength, 0.14 + 0.09 * strength)
     if (type === 'clash') {
+      if (weapon === 'Chainsaw') return this.noise(1880, 0.22, 0.088)
       if (kind === 'wall') return this.noise(weapon === 'Bat' ? 760 : 3100, 0.5, 0.114)
       this.noise(weapon === 'Bat' ? 260 : 183, 0.7, 0.16)
       return this.noise(1220, 0.26, 0.071)
@@ -329,8 +331,31 @@ export class Sound {
     }
     if (type === 'blood') this.noise(980, 0.2, 0.31)
   }
-  update(muted, outdoor) {
+  motor(rev, contact) {
+    const c = this.ctx
+    if (!this.engine) {
+      if (!rev) return
+      const source = c.createOscillator(),
+        filter = c.createBiquadFilter(),
+        gain = c.createGain()
+      source.type = 'sawtooth'
+      gain.gain.value = 0
+      source.connect(filter).connect(gain).connect(this.master)
+      source.start()
+      this.engine = { source, filter, gain }
+    }
+    const { source, filter, gain } = this.engine
+    const t = c.currentTime
+    // The motor slows under load. Both the pitch and the chain vibration
+    // follow the same throttle state, including the coast after releasing.
+    source.frequency.setTargetAtTime(52 + rev * (contact ? 70 : 114) + 5 * Math.sin(t * 29), t, 0.025)
+    filter.frequency.setTargetAtTime(contact ? 1280 : 600 + rev * 1150, t, 0.021)
+    gain.gain.setTargetAtTime(rev * (contact ? 0.21 : 0.122), t, 0.018)
+  }
+  update(muted, outdoor, players = []) {
     if (!this.ctx) return
+    const saw = players.find((p) => p.hp > 0 && p.weapon === 'Chainsaw')?.saw
+    this.motor(saw?.rev ?? 0, saw?.contact > 0)
     this.master.gain.setTargetAtTime(muted ? 0 : 0.68, this.ctx.currentTime, 0.04)
     this.rain.gain.setTargetAtTime(outdoor ? 0.068 : 0.009, this.ctx.currentTime, 0.2)
   }

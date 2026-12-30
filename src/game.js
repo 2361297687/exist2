@@ -1,5 +1,6 @@
 import { beginReload, advanceReload } from './reload.js'
 import { Ragdoll } from './ragdoll.js'
+import { advanceSaw } from './chainsaw.js'
 import { advanceMelee, startSwing } from './melee.js'
 import { kick, shotContact, targets } from './targeting.js'
 import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
@@ -37,6 +38,7 @@ export const weapons = {
     damage: 140,
     reload: 1.32,
   },
+  Chainsaw: { impulse: 0.44, capacity: Infinity, delay: 0.115, damage: 42, melee: 1.78 },
   Bat: { impulse: 0.73, capacity: Infinity, delay: 0.46, spread: 0.86, damage: 115, melee: 2.15 },
   Pistol: { muzzle: 0.79, impulse: 0.52, capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.48 },
   Rifle: {
@@ -82,17 +84,20 @@ const entrance = {
   weaver: [16.08, 6.25, 5],
 }
 export const stop = { x: 66.2, z: -20 }
+export const sawBench = { x: 11.11, z: 0.934, width: 2.02, depth: 1.17 }
 export const racks = [
   ['SMG', 9.32, 1.06, 0.95],
   ['Shotgun', 7.14, 1.02, 0.95],
   ['Revolver', 4.86, 5.82, 0.96],
   ['Bat', 4.16, 1, 0.95],
+  ['Chainsaw', sawBench.x, sawBench.z, 1.06],
   ['Pistol', 14.8, 7.6, 0.78],
   ['Rifle', 32, 18.8, 0.78],
   ['Fire axe', 47.1, 15.25, 0.78],
   ['Carbine', 58.8, 19.6, 0.78],
   ['LMG', 68.8, 0.1, 0.78],
 ].map(([name, x, z, y]) => ({ name, x, z, y }))
+export const streetRacks = racks.filter((r) => r.x > door.x)
 export const cars = [
   [56, 21.86],
   [58.8, 27.6],
@@ -110,7 +115,7 @@ export const walls = [
   [13.5, -8, 14, 3.3],
   [13.5, 5.2, 14, 13.8],
   [0.4, 0, 5.28, 1.57],
-  [6.06, 0, 10.1, 1.52],
+  [6.06, 0, sawBench.x + sawBench.width / 2, 1.52],
   [3.69, 5.56, 5.55, 6.69],
   [0, 5, 1.7, 8.1],
   [12.6, 0, 13.8, 2.5],
@@ -135,7 +140,7 @@ export const walls = [
   ...cars.map(([x, z], i) =>
     i < 2 ? [x - 2, z - 0.94, x + 2, z + 0.94] : [x - 0.94, z - 2, x + 0.94, z + 2],
   ),
-  ...racks.slice(4).map(({ x, z }) => [x - 0.54, z - 0.36, x + 0.54, z + 0.36]),
+  ...streetRacks.map(({ x, z }) => [x - 0.54, z - 0.36, x + 0.54, z + 0.36]),
 ]
 const TAU = 2 * Math.PI
 
@@ -251,7 +256,7 @@ export class Game {
       // Separate the four lines of fire and leave room to slide past
       // each target without hitting furniture or the far wall.
       const lanes = [
-        [2, 8],
+        [weapon === 'Chainsaw' ? 1.18 : 2, 8],
         [6, -14],
         [12, 48],
         [18, 60],
@@ -319,7 +324,8 @@ export class Game {
     } else if (item.name === 'Board 310') {
       this.end = 'escaped'
     } else if (weapons[item.name]) {
-      p.swing = null
+      p.swing = p.saw = null
+      p.reverse = false
       p.chain = p.tuck = p.guard = 0
       p.equip = 0.24
       p.weapon = item.name
@@ -426,8 +432,13 @@ export class Game {
     }
   }
 
+  obstructed(origin, target) {
+    return ray(origin.x, origin.z, target.x - origin.x, target.z - origin.z, 1, this.blocks, 0.044) < 1
+  }
+
   shoot(p, w, sight) {
     if (p.loading || (!w.melee && p.ammo <= 0)) return
+    if (p.weapon === 'Chainsaw') return advanceSaw(this, p, w, true, 0)
     if (w.melee) return startSwing(p, w)
     p.cool = w.delay
     p.ammo--
@@ -570,7 +581,7 @@ export class Game {
 
   player(p, input, dt) {
     if (p.hp <= 0) {
-      p.swing = p.drive = null
+      p.swing = p.saw = p.drive = null
       p.dead += dt
       return
     }
@@ -596,17 +607,8 @@ export class Game {
     if (p.z === z) drive.z = 0
     const w = weapons[p.weapon]
     if (!w) return
-    if (w.melee) {
-      return advanceMelee(
-        this,
-        p,
-        w,
-        input.pressed,
-        dt,
-        (origin, target) =>
-          ray(origin.x, origin.z, target.x - origin.x, target.z - origin.z, 1, this.blocks, 0.044) < 1,
-      )
-    }
+    if (p.weapon === 'Chainsaw') return advanceSaw(this, p, w, !!(input.pressed || input.fire), dt)
+    if (w.melee) return advanceMelee(this, p, w, input.pressed, dt)
     if (p.loading > 0) {
       advanceReload(p, w, dt, this.events)
     } else if ((input.reload || (!p.ammo && !p.cool)) && p.ammo < w.capacity) {

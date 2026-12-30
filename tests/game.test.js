@@ -64,7 +64,7 @@ test('safe house waits for first open, weapon swaps return the old gun', () => {
 })
 
 test('every weapon has an accessible rack and can be used', () => {
-  assert.equal(racks.length, 9)
+  assert.equal(racks.length, 10)
   for (const r of racks) {
     const g = session(),
       p = g.players[0]
@@ -77,6 +77,12 @@ test('every weapon has an accessible rack and can be used', () => {
     assert.equal(p.weapon, r.name)
     tick(g, 0.25)
     g.tick(0.01, [{ pressed: true }])
+    if (r.name === 'Chainsaw') {
+      assert.ok(p.saw.active)
+      assert.equal(p.ammo, Infinity)
+      assert.ok(!g.events.some((e) => e.type === 'shot'))
+      continue
+    }
     if (weapons[r.name].melee) {
       assert.ok(p.swing)
       assert.ok(!g.events.some((e) => e.type === 'shot'))

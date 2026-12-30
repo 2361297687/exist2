@@ -12,23 +12,11 @@ function smooth(t, lo = 0, hi = 1) {
 // +Y runs up the shaft and +Z points out through the axe blade. These
 // dimensions are shared with the meshes, including the sharpened edge.
 export const tools = {
-  Bat: { scale: 1.2, radius: 0.064, stop: 0.034, moves: ['sweep', 'backhand', 'diagonal'] },
-  'Fire axe': { scale: 1.32, radius: 0.054, stop: 0.051, moves: ['chop', 'overhead', 'hook', 'reverse'] },
-}
-// Arcs begin at the loaded shoulder and continue past the centre line.
-// Blade roll turns the cutting edge into the direction of the stroke.
-const arcs = {
-  sweep: { yaw: 1.79, lift: 0.21, drop: 0.08, high: 1.36, low: 1.14, roll: 1.46 },
-  backhand: { yaw: 1.6, lift: -0.16, drop: -0.39, high: 1.08, low: 1.35, roll: -1.74, reverse: true },
-  diagonal: { yaw: 1.06, lift: 1.19, drop: 0.78, high: 1.57, low: 0.94, roll: 0.74 },
-  lunge: { yaw: 1.88, lift: 0.48, drop: 0.31, high: 1.42, low: 1.04, roll: 1.28 },
-  chop: { yaw: 1.17, lift: 1.06, drop: 0.81, high: 1.52, low: 0.98, roll: 0.84 },
-  overhead: { yaw: 0.15, lift: 1.68, drop: 0.79, high: 1.63, low: 0.99, roll: 0.06 },
-  hook: { yaw: 1.68, lift: 0.13, drop: 0.16, high: 1.32, low: 1.09, roll: 1.46 },
-  reverse: { yaw: 1.43, lift: -0.22, drop: -0.49, high: 1.04, low: 1.34, roll: -1.85, reverse: true },
+  Bat: { scale: 1.2, radius: 0.064, stop: 0.034, arc: 1.37 },
+  'Fire axe': { scale: 1.32, radius: 0.054, stop: 0.051, arc: 1.28 },
 }
 
-function carry(p, bat) {
+function carry(p, bat, side) {
   const g = p.pose
   const ready = p.guard ?? 0,
     run = g.sprint
@@ -37,25 +25,25 @@ function carry(p, bat) {
   const reach = smooth(p.equip ?? 0, 0, 0.22)
   const sway = 0.022 * g.armDrive - 0.037 * g.lag
   const stance = {
-    x: (bat ? -0.151 : -0.028) + sway,
+    x: (bat ? side * 0.151 : 0.012 + side * 0.024) + sway,
     y:
-      (bat ? 1.22 : 1.045) +
+      (bat ? 1.22 : 1.126) +
       (bat ? 0.112 : 0.228) * ready -
       0.092 * rest -
       0.136 * run +
       0.009 * breath +
       0.026 * g.stepLift,
-    z: 0.329 + 0.043 * ready - 0.042 * g.struggle,
-    yaw: (bat ? -1.86 + 0.62 * run : 0.93 - 0.36 * ready) - 0.17 * g.lag + 0.06 * g.armDrive,
+    z: (bat ? 0.329 : 0.276) + 0.043 * ready - 0.042 * g.struggle,
+    yaw: side * (bat ? 1.5 - 0.32 * run : 0.86 + 0.19 * ready) - 0.17 * g.lag + 0.06 * g.armDrive,
     elevation:
       (bat
         ? 1.066 - 0.37 * run - 0.23 * rest
         : -0.37 + 1.12 * ready + (0.81 - 1.03 * ready) * run - 0.157 * rest) +
       0.024 * breath +
       0.065 * g.drive,
-    roll: bat ? 1.43 : 0.13 + 0.51 * ready,
-    gap: (bat ? 0.108 : 0.346 - 0.038 * ready) + 0.007 * breath + 0.046 * reach,
-    twist: (bat ? -0.27 : -0.155) - 0.119 * g.armDrive - 0.13 * ready,
+    roll: bat ? 1.46 : 0.46 + 0.52 * ready,
+    gap: (bat ? 0.108 : 0.321 - 0.014 * ready) + 0.007 * breath + 0.046 * reach,
+    twist: side * ((bat ? 0.24 : 0.126) + 0.1 * ready) - 0.096 * g.armDrive,
     lean: 0.21 * reach,
     hip: 0,
     shift: 0,
@@ -68,11 +56,11 @@ function carry(p, bat) {
   // Take the long handle across both palms before lowering the head.
   // Picking up an already tilted axe would pull the lead hand out of reach.
   if (reach) {
-    stance.x = mix(stance.x, bat ? -0.127 : -0.042, reach)
+    stance.x = mix(stance.x, bat ? -0.127 : 0.041, reach)
     stance.y = mix(stance.y, 0.982, reach)
     stance.z = mix(stance.z, 0.39, reach)
     stance.elevation = mix(stance.elevation, bat ? 0.51 : 0.072, reach)
-    if (!bat) stance.yaw = mix(stance.yaw, 1.216, reach)
+    if (!bat) stance.yaw = mix(stance.yaw, side * 1.216, reach)
   }
   // After striking a wall, draw the shaft close to the chest until
   // there is clearance to lower it again.
@@ -90,47 +78,38 @@ function blend(from, to, u) {
   return result
 }
 
+// One level arc mirrored in the aim frame. Keep the same wrist roll
+// through the return stroke, so the axe leads with its pick on the way back.
 function poseAt(p, t) {
   const bat = p.weapon === 'Bat'
-  const rest = carry(p, bat)
   const s = p.swing
-  if (!s) return rest
-  const arc = arcs[s.kind],
-    dir = arc.reverse ? -1 : 1
-  const swing = smooth(t, 0.255, 0.695)
-  const follow = swing * 2 - 1
-  const extension = 1 - follow * follow
-  const drive = smooth(t, 0.17, 0.58)
-  const high = mix(arc.high - 0.058 * p.pose.weight, arc.low, swing)
-  const lift = mix(arc.lift, -arc.drop, swing)
-  const lunge = s.kind === 'lunge'
-  const push = (lunge ? 0.207 : 0.175) * smooth(t, 0.23, 0.462)
+  const direction = p.reverse ? -1 : 1
+  if (!s) return carry(p, bat, -direction)
+  const across = 2 * smooth(t, 0.245, 0.705) - 1
+  const side = direction * across
+  const extension = 1 - across * across
+  const push = 0.166 * extension
   const pose = {
-    x: dir * follow * (s.kind === 'overhead' ? 0.035 : 0.206),
-    y: mix(high, 1.245, extension),
-    z: 0.283 + 0.322 * extension + push,
-    yaw: dir * follow * arc.yaw,
-    elevation: mix(lift, 0.035, (s.kind === 'overhead' ? 0.43 : 0.66) * extension),
-    roll: arc.roll,
-    gap: bat ? 0.101 : 0.318 - 0.204 * smooth(t, 0.275, 0.455),
-    twist: dir * (-0.62 + 1.26 * smooth(t, 0.265, 0.702)) * (s.kind === 'overhead' ? 0.42 : 1),
-    lean: -0.062 + drive * (lunge ? 0.312 : 0.249) + 0.131 * extension,
-    hip: dir * (-0.23 + 0.54 * drive),
-    shift: dir * (-0.066 + 0.114 * drive),
+    x: side * 0.225,
+    y: (bat ? 1.245 : 1.195) - 0.025 * p.pose.weight,
+    z: 0.324 + 0.275 * extension + push,
+    yaw: side * tools[p.weapon].arc,
+    elevation: 0.025,
+    roll: 1.53,
+    gap: bat ? 0.107 : 0.284 - 0.165 * extension,
+    twist: side * 0.43,
+    lean: 0.02 + 0.25 * extension,
+    hip: direction * 0.17 * (2 * smooth(t, 0.19, 0.63) - 1),
+    shift: side * 0.036,
     push,
-    compress: 0.058 - 0.046 * extension + 0.041 * smooth(t, 0.48, 0.63),
-    plant: smooth(t, 0.055, 0.356),
-    heel: smooth(t, 0.228, 0.487),
-    grip: 0.46 + 0.54 * extension,
+    compress: 0.022 + 0.012 * extension,
+    plant: smooth(t, 0.05, 0.335),
+    heel: 0.55 * extension,
+    grip: 0.5 + 0.5 * extension,
   }
-  const loaded = blend(s.from, pose, smooth(t, 0, 0.263))
-  // Keep the front foot down until the weight has come off it.
-  const release = smooth(t, 0.69, 1)
-  const result = blend(loaded, rest, release)
-  // Draw the bat back upright, clear of the target. A buffered return
-  // stroke can pivot on the same plant without taking another step.
-  if (bat && !arc.reverse) result.elevation += 0.79 * 4 * release * (1 - release)
-  result.plant = mix(s.from.plant, 1, pose.plant) * (1 - smooth(t, 0.752, 1))
+  const loaded = blend(s.from, pose, smooth(t, 0, 0.245))
+  const result = blend(loaded, carry(p, bat, direction), smooth(t, 0.705, 1))
+  result.plant = mix(s.from.plant, 1, pose.plant) * (1 - smooth(t, 0.765, 1))
   return result
 }
 
@@ -146,7 +125,7 @@ export function meleeFrame(p) {
     recoil.z -= 0.092
     recoil.elevation += 0.096
     pose = blend(s.wall.pose, recoil, bounce)
-    pose = blend(pose, carry(p, p.weapon === 'Bat'), smooth(s.wall.age, 0.065, 0.264))
+    pose = blend(pose, carry(p, p.weapon === 'Bat', p.reverse ? 1 : -1), smooth(s.wall.age, 0.065, 0.264))
   }
   const heading = s?.heading ?? p.pose.aim
   const { x, y, z, yaw, elevation, roll, gap } = pose
@@ -163,31 +142,29 @@ export function meleeFrame(p) {
   const tool = tools[p.weapon]
   const tip = base.clone().addScaledVector(axis, 0.91 * tool.scale)
   const edge =
-    p.weapon === 'Bat' ? null : new Vector3(0, 0.84 * tool.scale, 0.181).applyQuaternion(q).add(base)
+    p.weapon === 'Bat'
+      ? null
+      : new Vector3(0, (p.reverse ? 0.811 : 0.84) * tool.scale, p.reverse ? -0.18 : 0.181)
+          .applyQuaternion(q)
+          .add(base)
   return { ...pose, base, tip, edge, q, heading }
 }
 
-export function startSwing(p, w) {
-  const tool = tools[p.weapon]
-  const combo = p.chain > 0 ? (p.combo + 1) % tool.moves.length : 0
-  const sprint = p.weapon === 'Bat' && p.pose.sprint > 0.44 && p.pose.front > 0.55 && !combo
-  const kind = sprint ? 'lunge' : tool.moves[combo]
-  const from = poseAt(p, p.swing ? p.swing.time / p.swing.duration : 0)
-  const heading = p.swing?.heading ?? (p.pose.moving ? p.pose.aim : p.angle)
+export function startSwing(p, w, from = poseAt(p, 0), heading = p.pose.moving ? p.pose.aim : p.angle) {
+  const kind = p.reverse ? 'backhand' : 'sweep'
   p.swing = { kind, time: 0, duration: w.delay, heading, hits: new Set(), pause: 0, from }
-  p.combo = combo
   p.cool = w.delay
   p.chain = 0
 }
 
-function strike(game, p, w, frame, previous, blocked) {
+function strike(game, p, w, frame, previous) {
   const s = p.swing,
     tool = tools[p.weapon]
   const t = s.time / s.duration
   if (
-    blocked(p, frame.base) ||
-    blocked(frame.base, frame.tip) ||
-    (frame.edge && blocked(frame.tip, frame.edge))
+    game.obstructed(p, frame.base) ||
+    game.obstructed(frame.base, frame.tip) ||
+    (frame.edge && game.obstructed(frame.tip, frame.edge))
   ) {
     s.wall = { t, age: 0, pose: poseAt(p, t) }
     p.tuck = 1
@@ -204,13 +181,13 @@ function strike(game, p, w, frame, previous, blocked) {
     const x = a.x - p.x,
       z = a.z - p.z,
       depth = Math.hypot(x, z)
-    if (depth > w.melee || x * sn + z * c < 0.04 || blocked(p, a)) continue
+    if (depth > w.melee || x * sn + z * c < 0.04 || game.obstructed(p, a)) continue
     const contact = toolContact(a, frame, tool.radius)
-    if (!contact || blocked(p, contact.point)) continue
+    if (!contact || game.obstructed(p, contact.point)) continue
     const now = frame.edge ?? frame.tip,
       last = previous.edge ?? previous.tip
     // Resolve the sweep tangent and forward weight transfer together.
-    // A vertical chop drives down and forward, never back at the wielder.
+    // The forward component keeps the target clear of the wielder.
     const along = Math.min(1, contact.point.distanceTo(frame.base) / now.distanceTo(frame.base))
     const velocity = frame.base
       .clone()
@@ -231,22 +208,22 @@ function strike(game, p, w, frame, previous, blocked) {
   }
 }
 
-export function advanceMelee(game, p, w, pressed, dt, blocked) {
+export function advanceMelee(game, p, w, pressed, dt) {
   p.equip = Math.max(0, (p.equip ?? 0) - dt)
   p.chain = Math.max(0, (p.chain ?? 0) - dt)
   if (p.tuck && !p.swing?.wall) {
     const forward = { x: p.x + Math.sin(p.angle) * 1.22, z: p.z + Math.cos(p.angle) * 1.22 }
-    if (!blocked(p, forward)) p.tuck = Math.max(0, p.tuck - dt * 4)
+    if (!game.obstructed(p, forward)) p.tuck = Math.max(0, p.tuck - dt * 4)
   }
   const threat = game.enemies.some(
-    (a) => a.hp > 0 && Math.hypot(a.x - p.x, a.z - p.z) < 3.36 && !blocked(p, a),
+    (a) => a.hp > 0 && Math.hypot(a.x - p.x, a.z - p.z) < 3.36 && !game.obstructed(p, a),
   )
   const guard = threat || p.chain > 0 ? 1 : 0
   p.guard = mix(p.guard ?? 0, guard, 1 - Math.exp(-dt * (guard ? 13 : 5)))
   if (!p.swing && pressed && !p.cool) startSwing(p, w)
   const s = p.swing
   if (!s) return
-  if (pressed && !s.wall && s.time >= 0.47 * s.duration) s.queued = true
+  if (pressed && !s.wall && s.time >= 0.32 * s.duration) s.queued = true
   // Subdivide fast swings independently of the renderer. At peak speed
   // the tip moves less than the diameter of the thinnest target capsule.
   let previous
@@ -283,18 +260,18 @@ export function advanceMelee(game, p, w, pressed, dt, blocked) {
         for (const a of game.enemies) if (Math.hypot(a.x - p.x, a.z - p.z) < 10) a.alert = true
       }
       const frame = meleeFrame(p)
-      strike(game, p, w, frame, previous, blocked)
+      strike(game, p, w, frame, previous)
       previous = frame
     }
-    if (s.queued && progress >= 0.74) {
-      p.chain = 0.39
-      startSwing(p, w)
-      return
-    }
-    if (progress >= 1) {
+    if ((s.queued && progress >= 0.727) || progress >= 1) {
+      // Store the exact end pose before changing sides. The next click
+      // always comes back from that side, even after waiting or sprinting.
+      const from = s.queued && poseAt(p, progress)
+      p.reverse = !p.reverse
       p.swing = null
       p.chain = 0.39
       p.cool = 0
+      if (s.queued) startSwing(p, w, from, s.heading)
       return
     }
   }

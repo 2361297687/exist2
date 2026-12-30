@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, weapons } from '../src/game.js'
 import { meleeFrame, tools } from '../src/melee.js'
+import { sawFrame } from '../src/chainsaw.js'
 import { startPose } from '../src/motion.js'
 
 const dt = 1 / 120
@@ -123,31 +124,54 @@ test('a wall stops the arc and rebounds, a whiff follows through with no contact
   }
 })
 
-test('buffered strikes flow into the next arc and change the direction of the impulse', () => {
-  for (const [weapon, { moves }] of Object.entries(tools)) {
+test('bat and axe repeat just two horizontal strokes with opposite impulses', () => {
+  for (const weapon of Object.keys(tools)) {
     const { game, p, tick } = fixture(weapon)
     const a = game.spawn(19, 7.55)
     a.hp = 2000
     const sequence = [],
       impacts = []
-    for (let i = 0; i < 300 && impacts.length < moves.length; i++) {
+    for (let i = 0; i < 350 && impacts.length < 4; i++) {
       tick(1, { pressed: true })
       if (p.swing.kind !== sequence.at(-1)) sequence.push(p.swing.kind)
       if (a.impact && a.impact !== impacts.at(-1)) impacts.push(a.impact)
+      const t = p.swing.time / p.swing.duration
+      if (t > 0.28 && t < 0.69) {
+        const { base, tip } = meleeFrame(p)
+        assert.ok(Math.abs(tip.y - base.y) < 0.04)
+        assert.ok(tip.y > 1.1 && tip.y < 1.32)
+      }
     }
-    assert.deepEqual(sequence, moves)
-    assert.equal(impacts.length, moves.length)
-    assert.ok(impacts[0].angle > 0.45)
-    assert.ok(impacts[weapon === 'Bat' ? 1 : 3].angle < -0.45)
-    if (weapon === 'Fire axe') assert.ok(impacts[1].slope < -0.5)
+    assert.deepEqual(sequence, ['sweep', 'backhand', 'sweep', 'backhand'])
+    assert.equal(impacts.length, 4)
+    for (const [i, hit] of impacts.entries()) {
+      assert.ok(hit.angle * (i % 2 ? -1 : 1) > 0.45)
+      assert.ok(Math.abs(hit.slope) < 0.08)
+    }
   }
 })
 
-test('sprinting with a bat lunges, switching to a gun clears the strike and combo', () => {
+test('one click does not auto-repeat or swing back during recovery, a later click reverses', () => {
+  for (const weapon of Object.keys(tools)) {
+    const { p, tick } = fixture(weapon)
+    tick(1, { pressed: true })
+    for (let i = 0; i < 180; i++) {
+      tick(1, { fire: true })
+      if (!p.swing || p.swing.time / p.swing.duration > 0.6) assert.ok(meleeFrame(p).tip.x > p.x)
+    }
+    assert.equal(p.swing, null)
+    tick(1, { pressed: true })
+    assert.equal(p.swing.kind, 'backhand')
+    tick(180)
+    assert.ok(meleeFrame(p).tip.x < p.x)
+  }
+})
+
+test('sprinting keeps the same horizontal swing and switching to a gun cancels it', () => {
   const { game, p, tick } = fixture()
   tick(32, { dz: 1, run: true })
   tick(1, { dz: 1, run: true, pressed: true })
-  assert.equal(p.swing.kind, 'lunge')
+  assert.equal(p.swing.kind, 'sweep')
   Object.assign(p, { x: 8.76, z: 2.56 })
   game.use(p)
   assert.equal(p.weapon, 'SMG')
@@ -197,4 +221,80 @@ test('substeps preserve contact and recovery across common update rates', () => 
       assert.ok(Math.abs(a.impact.angle - baseline) < 0.05)
     }
   }
+})
+
+test('the saw is reachable from spawn on the worktop beyond the SMG, not in the exit lane', () => {
+  const game = new Game()
+  const p = game.players[0]
+  assert.equal(game.interaction(p).name, 'SMG')
+  for (let i = 0; i < 72; i++) game.tick(dt, [{ dx: 1 }])
+  const table = game.interaction(p)
+  assert.equal(table.name, 'Chainsaw')
+  assert.ok(game.solid(table.x, table.z))
+  game.tick(dt, [{ use: true }])
+  assert.equal(p.weapon, 'Chainsaw')
+  assert.equal(p.ammo, Infinity)
+  assert.ok(!game.solid(12.72, 4.25))
+})
+
+test('only the powered chain cuts, with a cooldown on contact and no damage on release', () => {
+  const { p, tick, game } = fixture('Chainsaw')
+  const a = game.spawn(19, 7.08),
+    b = game.spawn(20, 7),
+    c = game.spawn(19, 5.3)
+  a.hp = 600
+  tick(30)
+  assert.equal(a.hp, 600)
+  tick(12, { fire: true })
+  assert.equal(a.hp, 600 - weapons.Chainsaw.damage)
+  const { tip, root } = sawFrame(p)
+  assert.ok(tip.z > 7.33 && root.z > 6.5)
+  tick(32, { fire: true })
+  assert.ok(a.hp < 500)
+  const hp = a.hp
+  tick(60, { reload: true })
+  assert.equal(a.hp, hp)
+  assert.equal(p.saw.rev, 0)
+  assert.equal(p.loading, 0)
+  assert.equal(b.hp, 100)
+  assert.equal(c.hp, 100)
+  assert.equal(p.ammo, Infinity)
+})
+
+test('the saw tracks the aim, stops at walls and cuts the nearest body only', () => {
+  const { p, tick, game } = fixture('Chainsaw')
+  const a = game.spawn(19, 7.18),
+    b = game.spawn(20.17, 6)
+  game.blocks = [[18, 6.63, 20, 6.71]]
+  tick(70, { fire: true })
+  assert.equal(a.hp, 100)
+  assert.equal(b.hp, 100)
+  tick(60, { fire: true, angle: Math.PI / 2 })
+  assert.ok(b.hp <= 0)
+  game.blocks = []
+  const close = game.spawn(19, 6.78)
+  tick(20, { fire: true, angle: 0 })
+  assert.ok(close.hp < 100)
+  assert.equal(a.hp, 100)
+  assert.equal(p.kills, 1)
+})
+
+test('the saw breaks a bite, then stops on weapon change or death', () => {
+  const { p, tick, game } = fixture('Chainsaw')
+  const a = game.spawn(19, 6.78, true, 0, 0, Math.PI)
+  game.started = true
+  tick(42)
+  assert.equal(p.grabbedBy, a)
+  tick(12, { fire: true })
+  assert.equal(p.grabbedBy, null)
+  assert.ok(a.hp < 100)
+  Object.assign(p, { x: 8.76, z: 2.56 })
+  game.use(p)
+  assert.equal(p.weapon, 'SMG')
+  assert.equal(p.saw, null)
+  p.weapon = 'Chainsaw'
+  tick(15, { fire: true })
+  p.hp = 0
+  tick()
+  assert.equal(p.saw, null)
 })

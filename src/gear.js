@@ -1,5 +1,6 @@
 import { group, box, cyl, rod, loft, ring, batch, PI } from './art.js'
 import { finish } from './surfaces.js'
+import { sawModel } from './sawModel.js'
 import { weapons } from './game.js'
 
 const steel = finish('steel', 0x424650),
@@ -138,10 +139,11 @@ export function firearm(parent, name) {
     const g = group(parent)
     const feed = group(g)
     feed.removeFromParent()
-    if (weapons[name].melee) handTool(g, name === 'Bat')
+    if (name === 'Chainsaw') sawModel(g)
+    else if (weapons[name].melee) handTool(g, name === 'Bat')
     else if (name === 'Revolver' || name === 'Pistol') sidearm(g, name === 'Revolver', feed)
     else longGun(g, name, feed)
-    batch(g)
+    if (name !== 'Chainsaw') batch(g)
     if (feed.children.length) {
       feed.name = 'feed'
       batch(feed)

@@ -140,6 +140,7 @@ for (const id of ['move', 'aim']) {
   }
   el.onpointerdown = (e) => {
     audio.start()
+    audio.start()
     el.setPointerCapture(e.pointerId)
     moveStick(e)
   }
@@ -256,6 +257,8 @@ function hud() {
       game.holdTargets && game.enemies.some((a) => a.hp > 0)
         ? 'G  Chase   ·   T  Reset range'
         : 'T  Reset range'
+  if (game.rangeTest && p.weapon === 'Chainsaw')
+    $('task').textContent = 'Hold to cut   ·   ' + $('task').textContent
   if (p.grabbedBy || q?.grabbedBy) $('task').textContent = 'Pull away or hit the infected to break free'
   $('clock').hidden = !game.started || game.rangeTest
   $('clock').textContent = timer(game.time)
@@ -303,7 +306,7 @@ function loop(now) {
       pressed.clear()
     }
     const events = game.events.splice(0)
-    audio.update(muted, game.started)
+    audio.update(muted, game.started, game.players)
     events.forEach((e) => audio.play(e))
     view.draw(game, dt, events)
     hud()

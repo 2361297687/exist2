@@ -1,8 +1,8 @@
 import * as T from 'three'
-import { group, glow, mesh, PI, flat, rod, cyl, batch, decal, cloud } from './art.js'
+import { group, box, glow, mesh, PI, flat, rod, cyl, batch, decal, cloud } from './art.js'
 import { firearm } from './gear.js'
 import { finish } from './surfaces.js'
-import { door } from './game.js'
+import { door, sawBench } from './game.js'
 
 // Camera calibration from the four roof corners in the reference footage.
 const angle = 0.83727656,
@@ -46,6 +46,44 @@ function project(geometry, mat = false) {
   }
   return geometry
 }
+// Extend the worktop next to the SMG without obscuring the original
+// projected room texture. The lamp and cabinet stay when the saw is taken.
+function chainsawStation(root) {
+  const { x, z, width, depth } = sawBench
+  const bench = group(root, x, 0, z)
+  const iron = finish('steel', 0x393337)
+  const red = finish('enamel', 0x793328)
+  const trim = finish('brass', 0xb9935c)
+  box(bench, iron, 0, 0.467, 0, width - 0.084, 0.89, depth - 0.106, 0.022)
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      box(bench, red, 0.471 * s, 0.188 + i * 0.198, 0.536, 0.915, 0.18, 0.024, 0.009)
+      box(bench, iron, 0.471 * s, 0.235 + i * 0.198, 0.559, 0.53, 0.045, 0.019)
+      box(bench, trim, 0.471 * s, 0.251 + i * 0.198, 0.574, 0.491, 0.014, 0.018)
+    }
+  }
+  box(bench, finish('wood', 0xc09163), 0, 0.903, 0, width, 0.076, depth, 0.012)
+  box(bench, finish('rubber', 0x493c35), 0, 0.947, 0.026, 1.64, 0.012, 0.756, 0.005)
+  for (const s of [-1, 1]) {
+    box(bench, trim, 0, 0.954, 0.026 + s * 0.349, 1.58, 0.003, 0.009)
+    box(bench, trim, s * 0.79, 0.954, 0.026, 0.009, 0.003, 0.707)
+  }
+  rod(bench, iron, [0.84, 0.944, -0.47], [0.84, 1.64, -0.47], 0.019)
+  rod(bench, iron, [0.84, 1.64, -0.47], [0.34, 1.94, -0.39], 0.019)
+  cyl(bench, iron, 0.34, 1.889, -0.39, 0.144, 0.124, 0.063)
+  cyl(bench, flat(0xffe4ad), 0.34, 1.82, -0.39, 0.135, 0.022)
+  glow(bench, 0.34, 1.82, -0.39, 0.77, 0.63, 0xffbb71, 0.28)
+  decal(bench, cloud, 0x190f0e, 0, 0.009, 0.05, 3.28, 2.19, 0.93)
+  batch(bench)
+  const anchor = group(bench, 0, 0.956, 0.034)
+  const saw = firearm(anchor, 'Chainsaw')
+  saw.rotation.set(0, PI / 2 - 0.103, -PI / 2, 'YXZ')
+  saw.position.set(-0.506, 0.18, -0.049)
+  decal(anchor, cloud, 0x120e0b, -0.304, 0, 0, 1.11, 0.595, 0.93)
+  decal(anchor, cloud, 0x120e0b, 0.239, 0, 0.04, 1.29, 0.326, 0.86)
+  return { anchor, name: 'Chainsaw' }
+}
+
 export function house(scene, textures) {
   const root = group(scene)
   const material = new T.MeshBasicMaterial({ map: textures.safehouse, side: T.DoubleSide })
@@ -138,6 +176,7 @@ export function house(scene, textures) {
     decal(anchor, cloud, 0x221914, bat ? 0.365 : 0.091, 0, 0.041, len * 1.469, 0.311, 0.69)
     return { anchor, name }
   })
+  tools.push(chainsawStation(root))
   const light = glow(root, 13.4, 2.7, 5.48, 2.4, 2.4, 0xffb45b, 0.13)
   const candle = glow(root, 4.15, 1.12, 6.51, 1.3, 1.3, 0xff9642, 0.1)
   return (game, dt) => {

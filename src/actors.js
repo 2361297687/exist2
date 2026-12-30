@@ -7,8 +7,10 @@ import * as T from 'three'
 import { group, decal, cloud, canvasMap, PI } from './art.js'
 import { lamps } from './surfaces.js'
 import { firearm } from './gear.js'
+import { moveChain } from './sawModel.js'
 import { weapons } from './game.js'
 import { dress } from './people.js'
+import { sawFrame } from './chainsaw.js'
 import { meleeFrame, tools } from './melee.js'
 import { wrap } from './motion.js'
 
@@ -94,10 +96,16 @@ function holdTool(actor, tool) {
   body.getWorldQuaternion(inverse).invert()
   grip.quaternion.copy(inverse).multiply(tool.q)
   for (const { arm, fore, hand, knuckles, s } of actor.limbs) {
-    aim.set(s * 0.019, -0.047 + (s > 0 ? tool.gap : 0), -0.032)
+    if (tool.handles) {
+      aim.fromArray(tool.handles[s < 0 ? 0 : 1])
+      aim.y += 0.038
+      aim.x += s * 0.012
+    } else aim.set(s * 0.019, -0.047 + (s > 0 ? tool.gap : 0), -0.032)
     aim.applyQuaternion(grip.quaternion).add(grip.position).sub(arm.position)
     pole.set(s * (0.63 + 0.24 * tool.grip), -1, -0.39)
-    end.copy(grip.quaternion).multiply(basis.setFromEuler(angles.set(-Math.PI / 2, 0, 0)))
+    end.copy(grip.quaternion)
+    if (tool.handles) end.multiply(basis.setFromEuler(angles.set(-0.16, s < 0 ? 0 : Math.PI / 2, 0)))
+    else end.multiply(basis.setFromEuler(angles.set(-Math.PI / 2, 0, 0)))
     solve(arm, fore, hand, 0.302, 0.324)
     knuckles.rotation.z = -s * (0.09 + 0.23 * tool.grip)
   }
@@ -152,9 +160,9 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
       dz = f.z - (a.impact?.lethal ? a.impact.z : a.z)
     const hip = aim.copy(l.thigh.position).applyQuaternion(pelvis.quaternion).add(pelvis.position)
     l.x = dx * c - dz * sn
-    l.z = dx * sn + dz * c + (l.s > 0 ? 0.245 * brace * stride : 0)
+    l.z = dx * sn + dz * c + (l.s > 0 ? 0.102 * brace * stride : 0)
     l.roll = l.s < 0 ? 0.318 * heel * brace : 0
-    l.lift = l.s > 0 ? 0.051 * 4 * stride * (1 - stride) * brace : 0.156 * l.roll
+    l.lift = l.s > 0 ? 0.021 * 4 * stride * (1 - stride) * brace : 0.156 * l.roll
     const d = (l.x - hip.x) ** 2 + (l.z - hip.z) ** 2
     const ankle = 0.09 + f.height + l.lift
     height = Math.min(height, ankle - hip.y + Math.sqrt(Math.max(0.461, 0.856 ** 2 - d)))
@@ -250,6 +258,7 @@ export class Actor {
     this.grip = group(this.body)
   }
   dispose() {
+    this.chain?.dispose()
     this.root.removeFromParent()
     this.shadow.material.dispose()
     this.cast.material.dispose()
@@ -310,15 +319,19 @@ export class Actor {
     const armed = !!a.weapon,
       w = weapons[a.weapon],
       melee = w?.melee
-    const tool = melee && !fall ? meleeFrame(a) : null
+    const saw = a.weapon === 'Chainsaw'
+    const tool = melee && !fall ? (saw ? sawFrame(a) : meleeFrame(a)) : null
     lowerBody(this, a, g, t, fall, stance, response, tool)
     if (a.weapon !== this.weapon) {
+      this.chain?.dispose()
       grip.clear()
       const item = armed ? firearm(grip, a.weapon) : null
-      if (melee) item.scale.y = tools[a.weapon].scale
+      if (melee && !saw) item.scale.y = tools[a.weapon].scale
+      this.chain = saw ? item.getObjectByName('chain') : null
       this.feed = item?.getObjectByName('feed')
       this.weapon = a.weapon
     }
+    if (this.chain) moveChain(this.chain, a.saw?.phase ?? 0)
     const cycle = reloadFrame(a)
     const reload = cycle?.raise ?? 0
     const rack = cycle?.rack ?? 0

@@ -3,7 +3,7 @@ import { car, streetcar } from './vehicles.js'
 import { finish } from './surfaces.js'
 import * as T from 'three'
 import { group, batch, box, cyl, oval, panel, rod, flat, glow, cloud, canvasMap, decal, PI } from './art.js'
-import { cars, racks, stop, tram, kiosk } from './game.js'
+import { cars, streetRacks, stop, tram, kiosk } from './game.js'
 import { firearm } from './gear.js'
 
 const dark = finish('steel', 0x1d1e26),
@@ -220,7 +220,7 @@ export function streets(root, tex) {
       0.093,
     ).rotation.y = i
   }
-  for (const { x, z } of racks.slice(4)) {
+  for (const { x, z } of streetRacks) {
     const crate = finish('enamel', 0x4c493b)
     box(props, crate, x, 0.352, z, 1.08, 0.689, 0.724, 0.048)
     box(props, dark, x, 0.665, z, 1.089, 0.026, 0.73)
@@ -244,7 +244,7 @@ export function streets(root, tex) {
   glow(station, 0, 1.8, 0, 4, 4, 0xffb862, 0.34)
   batch(props, true)
   batch(corner, true)
-  const loot = racks.slice(4).map((r) => {
+  const loot = streetRacks.map((r) => {
     const m = firearm(root, r.name)
     const axe = r.name === 'Fire axe'
     m.position.set(r.x - (axe ? 0.36 : 0.121), r.name === 'LMG' ? 0.872 : 0.831, r.z)
