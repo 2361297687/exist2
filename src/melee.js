@@ -125,41 +125,50 @@ function liftBat(p, remaining) {
 // The strike still crosses centre at 266 ms. The extra time belongs
 // to the body after contact and is never skipped by a buffered click.
 function batPose(p, t, direction) {
-  const { from } = p.swing
-  const hips = 2 * smooth(t, 0.14, 0.42) - 1
-  const chest = 2 * smooth(t, 0.18, 0.47) - 1
-  const hands = 2 * smooth(t, 0.2, 0.5) - 1
-  const u = clamp((t - 0.21) / 0.3, 0, 1)
+  const { from, hits } = p.swing
+  const hips = 2 * smooth(t, 0.12, 0.44) - 1
+  const chest = 2 * smooth(t, 0.155, 0.49) - 1
+  const hands = 2 * smooth(t, 0.165, 0.535) - 1
+  const u = clamp((t - 0.2025) / 0.315, 0, 1)
   const barrel = 2 * u ** 3 * (10 - 15 * u + 6 * u * u) - 1
-  const extension = 1 - hands * hands
-  const drive = smooth(t, 0.19, 0.37)
-  const follow = smooth(t, 0.37, 0.55)
-  const sink = smooth(t, 0.42, 0.59)
-  const push = 0.139 * extension + 0.044 * drive
-  const reach = 0.275 - 0.042 * Math.abs(p.pose.side) - 0.025 * Math.max(0, -p.pose.front)
-  // The two strokes share a shallow diagonal through the target.
-  // Start high on the right and retrace the incline on the backhand.
-  const high = direction > 0 ? 0.184 * (1 - drive) : 0.058 * follow
-  // The hands travel around the ribs. The shoulder and the head keep
-  // going after the barrel slows, with a late dip as the knee flexes.
+  const drive = smooth(t, 0.125, 0.36)
+  const follow = smooth(t, 0.345, 0.56)
+  const sink = smooth(t, 0.395, 0.59)
+  // Keep the hands out in front while the barrel passes the target.
+  // The hips carry forward into the plant instead of snapping back.
+  const extension = smooth(t, 0.16, 0.365) * (1 - smooth(t, 0.365, 0.565))
+  const push = 0.162 * drive - 0.069 * follow
+  const reach = 0.26 - 0.042 * Math.abs(p.pose.side) - 0.025 * Math.max(0, -p.pose.front)
+  // The loaded bat stays above the shoulder until the hips turn.
+  const windup = 0.32 * (1 - smooth(t, 0.09, 0.23))
+  const high = direction > 0 ? 0.52 * (1 - smooth(t, 0.112, 0.35)) : 0.058 * follow
   const pose = {
-    x: direction * (0.226 * hands + 0.322 * follow),
+    x: direction * (0.261 * hands + 0.27 * follow),
     y: 1.245 - 0.025 * p.pose.weight - 0.061 * direction * hands - 0.086 * sink,
-    z: 0.316 + reach * extension + push + 0.048 * follow,
-    yaw: direction * (tools.Bat.arc * barrel + 0.285 * follow),
+    z: 0.344 + reach * extension + push + 0.084 * follow,
+    yaw: direction * (tools.Bat.arc * barrel - windup + 0.213 * follow),
     elevation: 0.038 - 0.238 * direction * barrel + high,
     roll: 1.53,
     gap: 0.107,
-    twist: direction * (0.564 * chest + 0.24 * follow),
-    lean: 0.021 + 0.202 * extension + 0.075 * drive + 0.112 * sink,
-    bank: direction * (0.083 * (1 - drive) - 0.253 * smooth(t, 0.34, 0.57)),
+    twist: direction * (0.56 * chest + 0.215 * follow),
+    lean: 0.04 + 0.127 * drive + 0.021 * sink,
+    bank: direction * (0.083 * (1 - drive) - 0.224 * smooth(t, 0.325, 0.57)),
     hip: direction * (0.298 * hips + 0.085 * follow),
-    shift: direction * (-0.069 + 0.11 * drive + 0.082 * follow),
+    shift: direction * (-0.069 + 0.11 * drive + 0.077 * follow),
     push,
-    compress: 0.071 - 0.044 * drive + 0.088 * sink,
+    compress: 0.061 - 0.034 * drive + 0.078 * sink,
     plant: 1,
     heel: drive * (0.94 - 0.17 * sink),
     grip: 0.63 + 0.37 * drive - 0.14 * sink,
+  }
+  // Once the last contact has been resolved, let the elbows absorb a hit.
+  // A miss carries the barrel farther around the outside of the body.
+  if (hits.size) {
+    const absorb = smooth(t, timing.Bat.end, 0.61)
+    pose.x -= direction * 0.069 * absorb
+    pose.yaw -= direction * 0.163 * absorb
+    pose.twist -= direction * 0.074 * absorb
+    pose.z -= 0.04 * absorb
   }
   if (t <= 0.18) return blend(from, pose, smooth(t, 0, 0.18))
   if (t <= 0.57) return pose
@@ -245,8 +254,8 @@ export function meleeFrame(p) {
     .multiply(rollQ.setFromAxisAngle(alongShaft, roll))
   const axis = new Vector3(0, 1, 0).applyQuaternion(q)
   const centre = new Vector3(p.x + x * c + z * sn, y, p.z + z * c - x * sn)
-  // The right hand is just above the pommel. The left can slide without
-  // stretching the weapon, even as the wrists turn over on a backhand.
+  // Centre the two grips on either side of the hand path. The lower
+  // hand sits 47 mm below the origin of the weapon mesh.
   const base = centre.addScaledVector(axis, 0.047 - gap / 2)
   const tool = tools[p.weapon]
   const tip = base.clone().addScaledVector(axis, 0.91 * tool.scale)
@@ -378,7 +387,11 @@ export function advanceMelee(game, p, w, pressed, dt) {
     dt -= step
     if (progress < lock || progress > unlock) {
       const turn = wrap(p.angle - s.heading)
-      const limit = step * (progress < lock ? 15 : 23)
+      // Let a mouse turn build up as the weight comes off the planted
+      // leg. Snapping to full turn speed here sweeps the bat a second time.
+      const recovering = bat && progress > unlock
+      const rate = recovering ? 18 * smooth(progress, unlock, 0.8) : progress < lock ? 15 : 23
+      const limit = step * rate
       s.heading += clamp(turn, -limit, limit)
     }
     if (active) {

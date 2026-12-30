@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { Group, Line3, Vector3 } from 'three'
+import { gripBat } from '../src/batGrip.js'
+import { dress } from '../src/people.js'
 import { Game, weapons } from '../src/game.js'
 import { meleeFrame, tools } from '../src/melee.js'
 import { sawFrame } from '../src/chainsaw.js'
@@ -200,6 +203,72 @@ test('both bat strokes lead with the hips, follow through to the outside knee an
       assert.ok(reverse ? f.elevation > 0.4 : f.elevation < 0)
     }
   }
+})
+
+test('the bat stays inside both fists without reversing either wrist or crossing through the forearms', () => {
+  const { body, limbs } = dress(new Group())
+  const grip = new Group()
+  const point = (joint) => joint.getWorldPosition(new Vector3())
+  const lines = [new Line3(), new Line3()]
+  for (const combo of [false, true]) {
+    const { p, tick } = fixture()
+    for (let i = 0; i < 192; i++) {
+      tick(1, { pressed: i === 0 || (combo && i === 30) })
+      const f = meleeFrame(p)
+      // Reconstruct the stationary player's chest using the actual bone lengths.
+      body.position.set(p.x + f.shift, 0.991 - f.compress, p.z + f.push)
+      body.rotation.set(0.089 + f.lean, f.twist, f.bank, 'YXZ')
+      body.worldToLocal(grip.position.copy(f.base))
+      grip.quaternion.copy(body.quaternion).invert().multiply(f.q)
+      gripBat(limbs, grip, f)
+      const shaft = f.tip.clone().sub(f.base).normalize()
+      for (const [j, limb] of limbs.entries()) {
+        const elbow = point(limb.fore),
+          wrist = point(limb.hand),
+          fist = point(limb.knuckles)
+        const target = f.base.clone().addScaledVector(shaft, -0.047 + (limb.s < 0 ? f.gap : 0))
+        // The knuckles wrap around the rubber, just outside its 27 mm radius.
+        assert.ok(Math.abs(fist.distanceTo(target) - 0.034) < 0.001)
+        assert.ok(fist.clone().sub(wrist).angleTo(wrist.clone().sub(elbow)) < 0.54)
+        assert.ok(limb.fore.rotation.x < 0 && limb.fore.rotation.x > -2.55)
+        lines[j].set(elbow, fist)
+      }
+      for (let k = 0; k <= 10; k++) {
+        const a = lines[0].at(k / 10, new Vector3())
+        assert.ok(lines[1].closestPointToPoint(a, true, new Vector3()).distanceTo(a) > 0.07)
+      }
+    }
+  }
+})
+
+test('a hit checks the follow-through after the contact window without delaying the next guard', () => {
+  const { p, game, tick } = fixture()
+  game.spawn(19, 7.45).hp = 2000
+  tick(1, { pressed: true })
+  tick(60)
+  assert.equal(p.swing.hits.size, 1)
+  const miss = { ...p, swing: { ...p.swing, hits: new Set() } }
+  const hit = meleeFrame(p),
+    free = meleeFrame(miss)
+  assert.ok(hit.x < free.x - 0.055 && hit.yaw < free.yaw - 0.13)
+  for (const t of [0.46, 0.94]) {
+    p.swing.time = miss.swing.time = p.swing.duration * t
+    const a = meleeFrame(p),
+      b = meleeFrame(miss)
+    assert.ok(a.base.distanceTo(b.base) < 1e-8 && a.tip.distanceTo(b.tip) < 1e-8)
+    assert.ok(Math.abs(a.twist - b.twist) < 1e-8)
+  }
+})
+
+test('a large mouse turn eases in after the bat passes the target and finishes before the next swing', () => {
+  const { p, tick } = fixture()
+  tick(1, { pressed: true })
+  tick(57)
+  const input = { angle: Math.PI }
+  tick(1, input)
+  assert.ok(Math.abs(p.swing.heading) < 0.005)
+  tick(28, input)
+  assert.ok(Math.abs(p.swing.heading - Math.PI) < 0.01)
 })
 
 test('rapid clicks must pass through a balanced guard on every hit or miss', () => {

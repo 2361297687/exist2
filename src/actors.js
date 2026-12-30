@@ -12,6 +12,7 @@ import { weapons } from './game.js'
 import { dress } from './people.js'
 import { sawFrame } from './chainsaw.js'
 import { meleeFrame, tools } from './melee.js'
+import { gripBat } from './batGrip.js'
 import { wrap } from './motion.js'
 
 const down = new T.Vector3(0, -1, 0),
@@ -95,6 +96,7 @@ function holdTool(actor, tool) {
   body.worldToLocal(grip.position)
   body.getWorldQuaternion(inverse).invert()
   grip.quaternion.copy(inverse).multiply(tool.q)
+  if (actor.weapon === 'Bat') return gripBat(actor.limbs, grip, tool)
   for (const { arm, fore, hand, knuckles, s } of actor.limbs) {
     if (tool.handles) {
       aim.fromArray(tool.handles[s < 0 ? 0 : 1])
@@ -166,10 +168,22 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
     // heel pivot without overriding the feet during a running stride.
     const lead = l.s === leadSide
     const step = lead ? stride * brace : 0
-    l.x = dx * c - dz * sn + (bat ? l.s * 0.112 * step : 0)
+    l.yaw = clamp(wrap(f.angle - g.hips), -0.57, 0.57)
+    l.x = dx * c - dz * sn + (bat ? l.s * 0.087 * step : 0)
     l.z = dx * sn + dz * c + (bat ? 0.075 : 0.102) * step
     l.roll = lead ? 0 : 0.318 * heel * brace
     l.lift = lead ? 0.021 * 4 * stride * (1 - stride) * brace : 0.156 * l.roll
+    if (bat && lead) l.yaw += l.s * 0.19 * step
+    if (bat && l.roll) {
+      // Pivot about the ball of the rear foot, 19 cm in front of the
+      // ankle. As the heel turns out, keep this point on the ground.
+      const open = l.yaw + leadSide * 0.365 * heel * brace
+      const toe = 0.19 * Math.cos(l.roll) - 0.088 * Math.sin(l.roll)
+      l.x += 0.19 * Math.sin(l.yaw) - toe * Math.sin(open)
+      l.z += 0.19 * Math.cos(l.yaw) - toe * Math.cos(open)
+      l.lift = 0.19 * Math.sin(l.roll) + 0.088 * (Math.cos(l.roll) - 1)
+      l.yaw = open
+    }
     const d = (l.x - hip.x) ** 2 + (l.z - hip.z) ** 2
     const ankle = 0.09 + f.height + l.lift
     height = Math.min(height, ankle - hip.y + Math.sqrt(Math.max(0.461, 0.856 ** 2 - d)))
@@ -191,9 +205,7 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
     aim.set(l.x - pelvis.position.x, 0.09 + f.height + l.lift - height, l.z - pelvis.position.z)
     aim.applyQuaternion(basis).sub(thigh.position)
     pole.set(0.14 * s + 0.17 * side + (bat ? s * 0.18 * stride * brace : 0), 0, 1)
-    end
-      .setFromEuler(angles.set(f.pitch + l.roll, clamp(wrap(f.angle - g.hips), -0.57, 0.57), 0, 'YXZ'))
-      .premultiply(basis)
+    end.setFromEuler(angles.set(f.pitch + l.roll, l.yaw, 0, 'YXZ')).premultiply(basis)
     solve(thigh, shin, foot, 0.43, 0.43)
     const pose = response?.pose
     if (pose && pose['shin' + s]) {
