@@ -39,7 +39,7 @@ export const weapons = {
     reload: 1.32,
   },
   Chainsaw: { impulse: 0.44, capacity: Infinity, delay: 0.115, damage: 42, melee: 1.78 },
-  Bat: { impulse: 0.73, capacity: Infinity, delay: 0.46, spread: 0.86, damage: 115, melee: 2.15 },
+  Bat: { impulse: 0.73, capacity: Infinity, delay: 0.56, spread: 0.86, damage: 115, melee: 2.15 },
   Pistol: { muzzle: 0.79, impulse: 0.52, capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.48 },
   Rifle: {
     muzzle: 0.926,

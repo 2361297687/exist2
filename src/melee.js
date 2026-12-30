@@ -12,8 +12,15 @@ function smooth(t, lo = 0, hi = 1) {
 // +Y runs up the shaft and +Z points out through the axe blade. These
 // dimensions are shared with the meshes, including the sharpened edge.
 export const tools = {
-  Bat: { scale: 1.2, radius: 0.064, stop: 0.034, arc: 1.37 },
+  Bat: { scale: 1.2, radius: 0.064, stop: 0.05, arc: 1.485 },
   'Fire axe': { scale: 1.32, radius: 0.054, stop: 0.051, arc: 1.28 },
+}
+
+// Fractions of a stroke. The hit window is inside the locked heading
+// window. A buffered second click can only take effect after release.
+const timing = {
+  Bat: { lock: 0.24, start: 0.325, end: 0.642, unlock: 0.74, release: 0.81 },
+  'Fire axe': { lock: 0.28, start: 0.285, end: 0.684, unlock: 0.684, release: 0.727 },
 }
 
 function carry(p, bat, side) {
@@ -78,6 +85,48 @@ function blend(from, to, u) {
   return result
 }
 
+// The barrel finishes after the hands. Keep the weight on the lead foot
+// while it settles, even if the return stroke is already buffered.
+function batPose(p, t, direction) {
+  const { from } = p.swing
+  const { release } = timing.Bat
+  const load = smooth(t, 0, 0.245)
+  const hips = 2 * smooth(t, 0.19, 0.55) - 1
+  const chest = 2 * smooth(t, 0.235, 0.62) - 1
+  const hands = 2 * smooth(t, 0.27, 0.65) - 1
+  // Quintic easing gives the barrel a fast centre crossing and a long,
+  // smooth deceleration. Only the last few degrees unwind under its weight.
+  const u = clamp((t - 0.275) / 0.4, 0, 1)
+  const barrel = 2 * u ** 3 * (10 - 15 * u + 6 * u * u) - 1
+  const settle = smooth(t, 0.675, release)
+  const extension = 1 - hands * hands
+  const transfer = smooth(t, 0.255, 0.49)
+  // Pull the grip in slightly when the pelvis leans into a sidestep.
+  const reach = 0.275 - 0.042 * Math.abs(p.pose.side)
+  const push = 0.139 * extension + 0.038 * transfer
+  const pose = {
+    x: direction * (0.219 * hands - 0.016 * settle),
+    y: 1.245 - 0.025 * p.pose.weight - 0.016 * settle,
+    z: 0.316 + reach * extension + push,
+    yaw: direction * (tools.Bat.arc * barrel - 0.062 * settle),
+    elevation: 0.025 - 0.043 * settle,
+    roll: 1.53,
+    gap: 0.107,
+    twist: direction * (0.562 * chest - 0.071 * settle),
+    lean: 0.015 + 0.205 * extension + 0.071 * transfer - 0.031 * settle,
+    hip: direction * (0.26 * hips - 0.049 * settle),
+    shift: direction * (0.056 * hips - 0.012 * settle),
+    push,
+    compress: 0.068 - 0.046 * transfer + 0.029 * smooth(t, 0.49, 0.64) - 0.017 * settle,
+    plant: 1,
+    heel: transfer * (0.84 - 0.57 * smooth(t, 0.51, release)),
+    grip: 0.63 + 0.37 * transfer - 0.224 * settle,
+  }
+  const stroke = blend(from, pose, load)
+  if (t <= release) return stroke
+  return blend(stroke, carry(p, true, direction), smooth(t, release, 1))
+}
+
 // One level arc mirrored in the aim frame. Keep the same wrist roll
 // through the return stroke, so the axe leads with its pick on the way back.
 function poseAt(p, t) {
@@ -85,18 +134,19 @@ function poseAt(p, t) {
   const s = p.swing
   const direction = p.reverse ? -1 : 1
   if (!s) return carry(p, bat, -direction)
+  if (bat) return batPose(p, t, direction)
   const across = 2 * smooth(t, 0.245, 0.705) - 1
   const side = direction * across
   const extension = 1 - across * across
   const push = 0.166 * extension
   const pose = {
     x: side * 0.225,
-    y: (bat ? 1.245 : 1.195) - 0.025 * p.pose.weight,
+    y: 1.195 - 0.025 * p.pose.weight,
     z: 0.324 + 0.275 * extension + push,
     yaw: side * tools[p.weapon].arc,
     elevation: 0.025,
     roll: 1.53,
-    gap: bat ? 0.107 : 0.284 - 0.165 * extension,
+    gap: 0.284 - 0.165 * extension,
     twist: side * 0.43,
     lean: 0.02 + 0.25 * extension,
     hip: direction * 0.17 * (2 * smooth(t, 0.19, 0.63) - 1),
@@ -221,9 +271,11 @@ export function advanceMelee(game, p, w, pressed, dt) {
   const guard = threat || p.chain > 0 ? 1 : 0
   p.guard = mix(p.guard ?? 0, guard, 1 - Math.exp(-dt * (guard ? 13 : 5)))
   if (!p.swing && pressed && !p.cool) startSwing(p, w)
-  const s = p.swing
+  let s = p.swing
   if (!s) return
-  if (pressed && !s.wall && s.time >= 0.32 * s.duration) s.queued = true
+  const bat = p.weapon === 'Bat'
+  const { lock, start, end, unlock, release } = timing[p.weapon]
+  if (pressed && !s.wall && (bat ? s.time > 0 : s.time >= 0.32 * s.duration)) s.queued = true
   // Subdivide fast swings independently of the renderer. At peak speed
   // the tip moves less than the diameter of the thinnest target capsule.
   let previous
@@ -243,14 +295,17 @@ export function advanceMelee(game, p, w, pressed, dt) {
       return
     }
     const step = Math.min(dt, 1 / 480)
-    const progress = (s.time + step) / s.duration
-    const active = progress >= 0.285 && progress <= 0.684
+    // Ease an unchained bat up to the shoulder over about 170 ms.
+    // A late click can still start from the exact current grip.
+    const advance = bat && s.time >= release * s.duration ? step * 0.62 : step
+    const progress = (s.time + advance) / s.duration
+    const active = progress >= start && progress <= end
     if (active && !previous) previous = meleeFrame(p)
-    s.time += step
+    s.time += advance
     dt -= step
-    if (progress < 0.28 || progress > 0.684) {
+    if (progress < lock || progress > unlock) {
       const turn = wrap(p.angle - s.heading)
-      const limit = step * (progress < 0.28 ? 15 : 23)
+      const limit = step * (progress < lock ? 15 : 23)
       s.heading += clamp(turn, -limit, limit)
     }
     if (active) {
@@ -263,7 +318,7 @@ export function advanceMelee(game, p, w, pressed, dt) {
       strike(game, p, w, frame, previous)
       previous = frame
     }
-    if ((s.queued && progress >= 0.727) || progress >= 1) {
+    if ((s.queued && progress >= release) || progress >= 1) {
       // Store the exact end pose before changing sides. The next click
       // always comes back from that side, even after waiting or sprinting.
       const from = s.queued && poseAt(p, progress)
@@ -271,8 +326,11 @@ export function advanceMelee(game, p, w, pressed, dt) {
       p.swing = null
       p.chain = 0.39
       p.cool = 0
-      if (s.queued) startSwing(p, w, from, s.heading)
-      return
+      if (!s.queued) return
+      startSwing(p, w, from, s.heading)
+      if (!bat) return
+      s = p.swing
+      previous = null
     }
   }
 }

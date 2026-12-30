@@ -151,6 +151,77 @@ test('bat and axe repeat just two horizontal strokes with opposite impulses', ()
   }
 })
 
+test('both bat strokes lead with the hips, whip through centre and brake at the far side', () => {
+  for (const reverse of [false, true]) {
+    const { p, tick } = fixture()
+    p.reverse = reverse
+    const sign = reverse ? -1 : 1
+    const frames = []
+    for (let i = 0; i <= 56; i++) {
+      tick(1, { pressed: i === 0 })
+      frames.push(meleeFrame(p))
+    }
+    const speed = (i) => frames[i].tip.distanceTo(frames[i - 1].tip) / dt
+    // Cross neutral in sequence, without sending the barrel ahead of the body.
+    assert.ok(sign * frames[26].hip > 0 && sign * frames[26].twist < 0)
+    assert.ok(sign * frames[29].twist > 0 && sign * frames[29].yaw < 0)
+    assert.ok(speed(31) > 25 && speed(31) > 3 * speed(20))
+    assert.ok(sign * frames[42].yaw > 1.4 && speed(43) < speed(31) * 0.2)
+    const end = frames[44]
+    assert.ok(end.plant > 0.99 && end.heel > 0.3)
+    // A small, damped settling motion, including on a miss.
+    for (const f of frames.slice(45, 54)) {
+      assert.ok(f.tip.distanceTo(end.tip) < 0.105)
+      assert.ok(sign * f.twist > 0.46)
+    }
+    assert.ok(frames[53].tip.y < end.tip.y - 0.04)
+  }
+})
+
+test('rapid clicks cannot skip the bat follow-through, with or without hit stop', () => {
+  for (const hz of [30, 60, 144]) {
+    for (const hit of [false, true]) {
+      const { p, game } = fixture()
+      if (hit) game.spawn(19, 7.53).hp = 2000
+      const starts = []
+      let previous = meleeFrame(p)
+      let swing
+      for (let i = 0; i < 2 * hz && starts.length < 4; i++) {
+        game.tick(1 / hz, [{ pressed: true }])
+        const f = meleeFrame(p)
+        if (swing !== p.swing) {
+          if (swing) {
+            const interval = game.elapsed - starts.at(-1)
+            const expected = hit ? 0.504 : 0.454
+            assert.ok(Math.abs(interval - expected) < 1 / hz + 0.004)
+            assert.ok(f.tip.distanceTo(previous.tip) < 0.05)
+            assert.ok(Math.abs(f.yaw) > 1.39)
+          }
+          starts.push(game.elapsed)
+          swing = p.swing
+        }
+        previous = f
+      }
+      assert.equal(starts.length, 4)
+      assert.equal(game.events.filter((e) => e.type === 'clash').length, hit ? 3 : 0)
+    }
+  }
+})
+
+test('a quick double click buffers one return stroke without repeating', () => {
+  const { game, p, tick } = fixture()
+  tick(1, { pressed: true })
+  tick(9)
+  tick(1, { pressed: true })
+  tick(42)
+  assert.equal(p.swing.kind, 'sweep')
+  tick(5)
+  assert.equal(p.swing.kind, 'backhand')
+  tick(130)
+  assert.equal(p.swing, null)
+  assert.equal(game.events.filter((e) => e.type === 'shot').length, 2)
+})
+
 test('one click does not auto-repeat or swing back during recovery, a later click reverses', () => {
   for (const weapon of Object.keys(tools)) {
     const { p, tick } = fixture(weapon)
