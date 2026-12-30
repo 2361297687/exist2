@@ -73,8 +73,19 @@ export const weapons = {
   },
 }
 export const door = { x: 13.65, z: 4.25 }
-// A staggered semicircle outside the safe house, clear of the door's
-// swing and the pistol rack. The runner gets a lane down the middle.
+// Face the approach on each leg of the route. Start unaware so the
+// encounters stay separate until a survivor comes close or makes noise.
+const streetEncounters = [
+  // x, z, behaviour, facing
+  [20.45, 14.2, 'runner', Math.PI], // Waterloo Terrace
+  [33.3, 21.4, 'limper', -Math.PI / 2], // Between the patio and streetcar
+  [48.45, 18.54, 'runner', -Math.PI / 2], // Along the bike rack
+  [61.75, 16.15, 'limper', -Math.PI / 4], // Spadina intersection
+  [66.8, 2, 'runner', 0], // Beyond the first parked car
+  [65.47, -12.08, 'limper', 0], // Approach to the last stop
+]
+
+// Original crowd for the optional full game.
 const entrance = {
   shambler: [15.48, 4.78, 0],
   runner: [18.38, 4.11, 1],
@@ -227,9 +238,10 @@ function field(player, blocked) {
 }
 
 export class Game {
-  constructor(random = Math.random, { biteOnly = true, rangeTest = false, rangeWeapon } = {}) {
+  constructor(random = Math.random, options = {}) {
+    const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
     this.random = random
-    this.biteOnly = biteOnly || rangeTest
+    this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
     this.holdTargets = rangeTest
     this.players = [person(8.76, 2.56)]
@@ -345,13 +357,17 @@ export class Game {
       this.events.push({ type: 'door' })
       if (!this.started) {
         this.started = true
-        const positions = this.biteOnly
-          ? [entrance.shambler, entrance.limper, entrance.stalker, entrance.runner]
-          : behaviours.map((style) => entrance[style.name])
-        for (const [index, [x, z, variant]] of positions.entries()) {
-          this.spawn(x, z, true, this.biteOnly ? 0 : index, variant, angleTo({ x, z }, door))
+        if (!this.fullGame) {
+          for (const [variant, [x, z, name, facing]] of streetEncounters.entries()) {
+            const style = behaviours.findIndex((b) => b.name === name)
+            this.spawn(x, z, false, style, variant, facing)
+          }
+          return
         }
-        if (this.biteOnly) return
+        for (const [index, style] of behaviours.entries()) {
+          const [x, z, variant] = entrance[style.name]
+          this.spawn(x, z, true, index, variant, angleTo({ x, z }, door))
+        }
         for (const [x, z] of [
           [20.7, 8.7],
           [24.8, 15.5],
@@ -728,7 +744,7 @@ export class Game {
     for (const a of this.enemies) if (alive.length) this.pursue(a, alive, dt)
     if (this.players.every((p) => p.hp <= 0)) this.end = 'fallen'
     this.enemies = this.enemies.filter((a) => a.dead < 30)
-    if (this.biteOnly) return
+    if (!this.fullGame) return
     this.nextWave -= dt
     if (this.nextWave <= 0 && alive.length) {
       this.nextWave = Math.max(3.5, 7 - this.elapsed * 0.009)

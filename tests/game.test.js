@@ -179,38 +179,64 @@ test('King Street has cover at the kiosk and car and a clear route past the tram
   for (let z = 16; z <= 27; z += 0.1) assert.ok(!g.solid(gap, z), 'passage blocked at ' + z)
 })
 
-test('four biters appear once at the exit, with no street spawns or reinforcements', () => {
+test('the exit stays clear and six street encounters spawn only once without reinforcements', () => {
   const g = session()
   const p = start(g)
-  const [biter, ...others] = g.enemies
-  assert.equal(g.enemies.length, 4)
-  for (const a of g.enemies) {
-    assert.equal(a.style.attack, 'bite')
-    assert.ok(a.x > 14 && distance(a, door) < 5 && !g.solid(a.x, a.z))
-    assert.ok(g.enemies.every((b) => a === b || distance(a, b) > 1))
+  const original = g.enemies.map((a) => [a.x, a.z])
+  assert.equal(original.length, 6)
+  for (const name of ['runner', 'limper']) {
+    assert.equal(g.enemies.filter((a) => a.style.name === name).length, 3)
   }
-  assert.equal(biter.variant, 0)
-  assert.ok(biter.x > 14 && distance(biter, door) < 2)
+  for (const a of g.enemies) {
+    assert.ok(distance(a, door) > 11 && !g.solid(a.x, a.z, 0.6))
+    assert.ok(g.enemies.every((b) => b === a || distance(a, b) > 12))
+  }
   g.use(p)
+  assert.ok(!g.open)
   g.use(p)
   assert.ok(g.open)
-  assert.deepEqual(g.enemies, [biter, ...others])
-  // Isolate the original biter to check its attack sequence.
-  for (const a of others) g.damage(a, 150, p)
-  tick(g, 5.5)
+  tick(g, 35)
+  assert.equal(p.hp, 100)
+  assert.ok(g.enemies.every((a) => !a.alert))
   assert.deepEqual(
-    g.events.filter((e) => e.type === 'hurt').map((e) => e.kind),
-    ['hook', 'bite', 'bite'],
+    g.enemies.map((a) => [a.x, a.z]),
+    original,
   )
-  g.damage(biter, 150, p)
+  for (const a of g.enemies) g.damage(a, 150, p)
   Object.assign(p, { x: 18, z: 4.25 })
   tick(g, 35)
-  assert.equal(g.spawnCount, 4)
+  assert.equal(g.spawnCount, 6)
   assert.equal(g.enemies.length, 0)
 })
 
+test('each street encounter can see and reach the route without waking the next one', () => {
+  const g = session()
+  const p = start(g)
+  for (const [x, z, attack] of [
+    [18.5, 8.6, 'tackle'],
+    [27.5, 21.68, 'hook'],
+    [43.8, 18.61, 'tackle'],
+    [56.6, 18.61, 'hook'],
+    [65.8, 9, 'tackle'],
+    [65.8, -6.1, 'hook'],
+  ]) {
+    Object.assign(p, { x, z, hp: 100 })
+    g.events.length = 0
+    for (let i = 0; i < 900 && p.hp === 100; i++) g.tick(1 / 90)
+    const active = g.enemies.filter((a) => a.alert && a.hp > 0)
+    assert.equal(active.length, 1)
+    assert.equal(g.events.find((e) => e.type === 'hurt')?.kind, attack)
+    assert.equal(
+      g.events.some((e) => e.type === 'roar'),
+      attack === 'tackle',
+    )
+    g.damage(active[0], 150, p)
+  }
+  assert.equal(p.kills, 6)
+})
+
 test('the full game still places all six behaviours outside the door exactly once', () => {
-  const g = session({ biteOnly: false })
+  const g = session({ fullGame: true })
   const p = start(g)
   const group = g.enemies.filter((a) => distance(a, door) < 5)
   assert.equal(group.length, 6)
@@ -235,11 +261,16 @@ test('the full game still places all six behaviours outside the door exactly onc
 test('use is ignored during a grip even beside an open door', () => {
   const g = session()
   const p = start(g)
-  // Keep other attackers from consuming the invulnerability window between bites.
-  g.enemies = [g.enemies[0]]
+  // Isolate a biter for the door interaction regardless of street layout.
+  g.enemies = []
+  g.spawn(15.48, 4.78, true, 0, 0, Math.atan2(door.x - 15.48, door.z - 4.78))
   for (let f = 0; f < 540 && !p.grabbedBy; f++) g.tick(1 / 90)
   const attacker = p.grabbedBy
   assert.ok(attacker)
+  assert.deepEqual(
+    g.events.filter((e) => e.type === 'hurt').map((e) => e.kind),
+    ['hook'],
+  )
   assert.equal(g.interaction(p), undefined)
   const hp = p.hp
   g.tick(1 / 90, [{ use: true }])
