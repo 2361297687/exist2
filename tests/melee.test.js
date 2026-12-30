@@ -205,6 +205,55 @@ test('both bat strokes lead with the hips, follow through to the outside knee an
   }
 })
 
+test('the forehand loads the rear leg and releases the barrel after the hips, chest and hands', () => {
+  const { p, game } = fixture()
+  const hz = 480
+  const frames = []
+  for (let i = 0; i < 0.45 * hz; i++) {
+    game.tick(1 / hz, [{ pressed: i === 0 }])
+    frames.push(meleeFrame(p))
+  }
+  const at = (seconds) => Math.round(seconds * hz) - 1
+  const speed = (i) => frames[i].tip.distanceTo(frames[i - 1].tip) * hz
+  const drop = (i) => (frames[i - 1].tip.y - frames[i].tip.y) * hz
+  const cross = (key) => frames.findIndex((f) => f[key] >= 0)
+  const hip = cross('hip'),
+    chest = cross('twist'),
+    hands = cross('x'),
+    barrel = cross('yaw')
+  const load = frames[at(0.13)],
+    release = frames[barrel]
+  assert.ok(load.compress > 0.08 && load.shift < -0.08 && load.twist < -0.6)
+  assert.ok(hip < chest && chest < hands && hands < barrel)
+  assert.ok(release.lean > 0.2 && release.shift > 0.035 && release.heel > 0.9)
+  assert.ok(Math.abs(barrel - at(0.266)) < 2)
+  // A short burst through the target followed by a visibly slower catch.
+  const before = at(0.2),
+    after = at(0.335)
+  assert.ok(speed(barrel) > 40 && speed(barrel) < 49)
+  assert.ok(speed(barrel) > 3 * speed(before) && speed(barrel) > 4 * speed(after))
+  assert.ok(drop(barrel) > 7 && drop(barrel) > 4 * drop(at(0.175)))
+  const centralArc = frames.filter((f) => Math.abs(f.yaw) < Math.PI / 4)
+  assert.ok(centralArc.length / hz > 0.04 && centralArc.length / hz < 0.055)
+})
+
+test('a fast forehand connects once at close and full reach at different render rates', () => {
+  for (const range of [0.78, 1.45, 2]) {
+    let baseline
+    for (const hz of [30, 60, 90, 144]) {
+      const { p, game } = fixture()
+      const a = game.spawn(p.x, p.z + range)
+      a.hp = 500
+      for (let i = 0; i < hz; i++) game.tick(1 / hz, [{ pressed: i === 0 }])
+      assert.equal(a.hp, 500 - weapons.Bat.damage)
+      assert.equal(game.events.filter((event) => event.kind === 'body').length, 1)
+      assert.ok(a.impact.slope < 0)
+      baseline ??= a.impact.angle
+      assert.ok(Math.abs(a.impact.angle - baseline) < 0.05)
+    }
+  }
+})
+
 test('the bat stays inside both fists without reversing either wrist or crossing through the forearms', () => {
   const { body, limbs } = dress(new Group())
   const grip = new Group()

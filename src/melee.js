@@ -121,42 +121,55 @@ function liftBat(p, remaining) {
   return pose
 }
 
+// Smooth angular travel from -1 to 1 with zero speed and acceleration
+// at both ends. Both widths cross the aim line at the same instant.
+function barrelTurn(t, width) {
+  const u = clamp(0.5 + (t - 0.36) / width, 0, 1)
+  return 2 * u ** 3 * (10 - 15 * u + 6 * u * u) - 1
+}
+
 // Swing, catch the weight on the outside leg, then regain balance.
 // The strike still crosses centre at 266 ms. The extra time belongs
 // to the body after contact and is never skipped by a buffered click.
 function batPose(p, t, direction) {
   const { from, hits } = p.swing
-  const hips = 2 * smooth(t, 0.12, 0.44) - 1
-  const chest = 2 * smooth(t, 0.155, 0.49) - 1
-  const hands = 2 * smooth(t, 0.165, 0.535) - 1
-  const u = clamp((t - 0.2025) / 0.315, 0, 1)
-  const barrel = 2 * u ** 3 * (10 - 15 * u + 6 * u * u) - 1
-  const drive = smooth(t, 0.125, 0.36)
+  const down = direction > 0
+  // On the downswing the hips uncoil first. The shoulders accelerate
+  // second and the hands lead the barrel through the last part of the arc.
+  const hips = 2 * (down ? smooth(t, 0.17, 0.392) : smooth(t, 0.12, 0.44)) - 1
+  const chest = 2 * (down ? smooth(t, 0.207, 0.427) : smooth(t, 0.155, 0.49)) - 1
+  const hands = 2 * (down ? smooth(t, 0.223, 0.463) : smooth(t, 0.165, 0.535)) - 1
+  const sweep = barrelTurn(t, 0.315)
+  const barrel = down ? mix(sweep, barrelTurn(t, 0.187), 0.69) : sweep
+  const drive = down ? smooth(t, 0.177, 0.36) : smooth(t, 0.125, 0.36)
+  const load = down ? 1 - drive : 0
   const follow = smooth(t, 0.345, 0.56)
   const sink = smooth(t, 0.395, 0.59)
-  // Keep the hands out in front while the barrel passes the target.
-  // The hips carry forward into the plant instead of snapping back.
-  const extension = smooth(t, 0.16, 0.365) * (1 - smooth(t, 0.365, 0.565))
+  // Draw the handle toward the rear shoulder, then drive both hands
+  // forward. Let the arms stay extended as the outside knee takes over.
+  const extension = smooth(t, down ? 0.218 : 0.16, 0.365) * (1 - smooth(t, 0.365, 0.565))
   const push = 0.162 * drive - 0.069 * follow
   const reach = 0.26 - 0.042 * Math.abs(p.pose.side) - 0.025 * Math.max(0, -p.pose.front)
-  // The loaded bat stays above the shoulder until the hips turn.
-  const windup = 0.32 * (1 - smooth(t, 0.09, 0.23))
-  const high = direction > 0 ? 0.52 * (1 - smooth(t, 0.112, 0.35)) : 0.058 * follow
+  const windup = 0.32 * (1 - (down ? smooth(t, 0.145, 0.27) : smooth(t, 0.09, 0.23)))
+  // Set the bat on the strike plane, keeping the head up until release.
+  const high = down
+    ? 0.31 * (1 - smooth(t, 0.08, 0.22)) + 0.22 * (1 - smooth(t, 0.24, 0.368))
+    : 0.058 * follow
   const pose = {
-    x: direction * (0.261 * hands + 0.27 * follow),
-    y: 1.245 - 0.025 * p.pose.weight - 0.061 * direction * hands - 0.086 * sink,
-    z: 0.344 + reach * extension + push + 0.084 * follow,
+    x: direction * (0.261 * hands + 0.27 * follow) - 0.018 * load,
+    y: 1.245 - 0.025 * p.pose.weight - 0.061 * direction * hands - 0.086 * sink + 0.032 * load,
+    z: 0.344 + reach * extension + push + 0.084 * follow - 0.033 * load,
     yaw: direction * (tools.Bat.arc * barrel - windup + 0.213 * follow),
     elevation: 0.038 - 0.238 * direction * barrel + high,
     roll: 1.53,
     gap: 0.107,
-    twist: direction * (0.56 * chest + 0.215 * follow),
-    lean: 0.04 + 0.127 * drive + 0.021 * sink,
-    bank: direction * (0.083 * (1 - drive) - 0.224 * smooth(t, 0.325, 0.57)),
-    hip: direction * (0.298 * hips + 0.085 * follow),
-    shift: direction * (-0.069 + 0.11 * drive + 0.077 * follow),
+    twist: direction * (0.56 * chest + 0.215 * follow) - 0.097 * load,
+    lean: 0.04 + 0.127 * drive + 0.021 * sink - 0.045 * load + (down ? 0.051 * extension : 0),
+    bank: direction * (0.083 * (1 - drive) - 0.224 * smooth(t, down ? 0.29 : 0.325, 0.57)) + 0.048 * load,
+    hip: direction * (0.298 * hips + 0.085 * follow) - 0.051 * load,
+    shift: direction * (-0.069 + 0.11 * drive + 0.077 * follow) - 0.026 * load,
     push,
-    compress: 0.061 - 0.034 * drive + 0.078 * sink,
+    compress: 0.061 - 0.034 * drive + 0.078 * sink + 0.029 * load,
     plant: 1,
     heel: drive * (0.94 - 0.17 * sink),
     grip: 0.63 + 0.37 * drive - 0.14 * sink,
@@ -360,8 +373,8 @@ export function advanceMelee(game, p, w, pressed, dt) {
   s = p.swing
   if (!s || s.lift) return
   const { lock, start, end, unlock, release } = timing[p.weapon]
-  // Subdivide fast swings independently of the renderer. At peak speed
-  // the tip moves less than the diameter of the thinnest target capsule.
+  // Keep the tip samples about 6 cm apart at peak speed, even if
+  // the renderer shows only a few frames of the fast downswing.
   let previous
   while (dt > 1e-8) {
     if (s.pause > 0) {
@@ -379,7 +392,7 @@ export function advanceMelee(game, p, w, pressed, dt) {
       }
       return
     }
-    const step = Math.min(dt, 1 / 480)
+    const step = Math.min(dt, bat && !p.reverse ? 1 / 720 : 1 / 480)
     const progress = (s.time + step) / s.duration
     const active = progress >= start && progress <= end
     if (active && !previous) previous = meleeFrame(p)
