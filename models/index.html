@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Night Service · 角色预览</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #12191e;
+      color: #eef3ee;
+      font:
+        15px system-ui,
+        sans-serif;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    main {
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+    header,
+    footer {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 16px 4vw;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid #3a464d;
+    }
+    b {
+      letter-spacing: 3px;
+      font-size: 13px;
+      color: #f9bd74;
+    }
+    small {
+      color: #afbbc0;
+    }
+    footer {
+      justify-content: center;
+      border-top: 1px solid #3a464d;
+    }
+    button,
+    select {
+      border: 1px solid #536169;
+      background: #1d282f;
+      border-radius: 6px;
+      color: inherit;
+      font: inherit;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      border-color: #f9bd74;
+    }
+    #play {
+      background: #f9bd74;
+      color: #151f27;
+      font-weight: 600;
+    }
+    input {
+      accent-color: #f9bd74;
+      width: clamp(100px, 22vw, 320px);
+    }
+    @media (max-width: 600px) {
+      header,
+      footer {
+        padding: 10px;
+        gap: 8px;
+      }
+      button,
+      select {
+        padding: 6px;
+        font-size: 14px;
+      }
+      input {
+        width: 40vw;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <b>NIGHT SERVICE</b><span>玩家　×　撕咬型丧尸</span><small>拖动旋转 · 滚轮缩放 · 右键平移</small>
+    </header>
+    <canvas></canvas>
+    <footer>
+      <select aria-label="外观" id="skin">
+        <option>双人对照</option>
+        <option>玩家</option>
+        <option>撕咬型丧尸</option>
+      </select>
+      <select aria-label="动作" id="motion"></select>
+      <button id="play">暂停</button>
+      <input aria-label="动作进度" type="range" min="0" max="1" value="0" step=".001" />
+      <button id="reset">重置视角</button>
+    </footer>
+  </main>
+  <script type="module" src="./preview.js"></script>
+</html>
