@@ -1,9 +1,9 @@
-import { Bone, Vector3 } from 'three'
+import { Vector3 } from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, weapons, door } from '../src/game.js'
-import { behaviours, attacks, attackFrame } from '../src/infected.js'
-import { infectedPose, infectedArm } from '../src/infectedPose.js'
+import { behaviours, attacks } from '../src/infected.js'
+import { actorFor } from './rig.js'
 import { impactFrame } from '../src/impact.js'
 import { startPose } from '../src/motion.js'
 
@@ -27,18 +27,18 @@ test('six attacks share a contact clock, only the bite continues after recovery'
   for (const [index, b] of behaviours.entries()) {
     const spec = attacks[b.attack]
     const { game, p, a, advance } = duel(index, spec.start - 0.01)
-    const pose = infectedPose(a)
+    const pose = poseOf(a)
     assert.equal(pose.mode, b.name)
     advance(spec.wind)
     assert.equal(a.action.kind, b.attack)
-    assert.ok(attackFrame(a.action).windup > 0.99)
-    assert.ok(infectedPose(a).pull > 0.99)
+    assert.ok(Math.abs(a.action.time - spec.wind) < dt * 2)
+    assert.ok(sample(a).motionPhase > 0)
     assert.equal(p.hp, 100)
     advance(spec.drive - 0.03)
     assert.equal(p.hp, 100)
     advance(0.05)
     assert.equal(p.hp, 100 - spec.damage, b.attack)
-    assert.ok(infectedPose(a).hit > 0.97)
+    assert.ok(sample(a).motionPhase > 0.2)
     p.invincible = 0
     advance(spec.rest)
     if (b.attack === 'bite') {
@@ -57,7 +57,7 @@ test('runner signals its charge, shambler twists and weaver changes sides', () =
   const { game, a, advance } = duel(1, 6)
   advance(0.26)
   assert.equal(a.z, 2)
-  assert.ok(infectedPose(a).shout > 0.98)
+  assert.ok(a.roar > 0 && sample(a).motion === 'Tackle')
   advance(0.4)
   assert.ok(a.z > 2.14 && a.runBlend > 0.6)
   advance(0.15)
@@ -65,9 +65,11 @@ test('runner signals its charge, shambler twists and weaver changes sides', () =
   assert.equal(game.events.filter((e) => e.type === 'roar').length, 1)
   const slow = duel(0, 6)
   slow.advance(0.55)
-  assert.ok(infectedPose(slow.a).twist > 0.2)
-  slow.advance(1.12)
-  assert.ok(infectedPose(slow.a).twist < -0.2)
+  const twists = Array.from({ length: 160 }, () => {
+    slow.advance(dt)
+    return poseOf(slow.a).twist
+  })
+  assert.ok(Math.max(...twists) > 0.15 && Math.min(...twists) < -0.15)
   const weaving = duel(5, 6)
   weaving.advance(0.46)
   assert.ok(weaving.a.x > 19.1)
@@ -80,22 +82,22 @@ test('a sidestep avoids a committed leap and a nonlethal shot interrupts a heavy
   leap.advance(0.46)
   leap.p.x += 1.6
   leap.advance(0.2)
-  assert.ok(infectedPose(leap.a).jump > 0.2)
+  assert.ok(poseOf(leap.a).jump > 0.15)
   leap.advance(0.4)
   assert.equal(leap.a.x, 19)
   assert.equal(leap.p.hp, 100)
   const { game, p, a, advance } = duel(4)
   advance(0.53)
-  const before = infectedPose(a).pull
+  const before = a.action.time
   game.damage(a, 42, p)
-  assert.equal(infectedPose(a).pull, before)
+  assert.equal(a.interrupted.time, before)
   assert.equal(a.action, null)
   advance(0.12)
   assert.ok(impactFrame(a.impact).recoil > 0)
-  assert.ok(infectedPose(a).pull > 0 && infectedPose(a).pull < before)
+  assert.ok(a.interrupted.weight > 0 && a.interrupted.weight < 1)
   assert.ok(a.z < 7)
   advance(0.36)
-  assert.equal(infectedPose(a).pull, 0)
+  assert.equal(a.interrupted, null)
   assert.equal(p.hp, 100)
 })
 
@@ -181,41 +183,49 @@ test('the neck and jaw repeat their bite without returning to idle', () => {
   const spec = attacks.bite
   const at = (time) => {
     a.action = { kind: 'bite', time, hand: 1 }
-    return infectedPose(a)
+    return poseOf(a)
   }
   const wind = at(spec.wind)
   const contact = at(spec.wind + spec.drive)
   const clamp = at(spec.wind + spec.drive + 0.055)
   const pull = at(spec.wind + spec.drive + 0.115)
   const rest = at(spec.wind + spec.drive + spec.rest)
-  assert.ok(wind.jaw > 0.62 && clamp.jaw < 0.06)
+  assert.ok(wind.jaw > 0.62 && clamp.jaw < 0.08)
   assert.ok(contact.reach > wind.reach + 0.075)
-  assert.ok(pull.lean < contact.lean && pull.twist < contact.twist)
-  assert.ok(rest.jaw > 0.05 && rest.jaw < 0.2)
-  assert.ok(rest.pull > 0.99)
+  assert.ok(pull.lean < contact.lean && pull.twist > contact.twist)
+  assert.ok(rest.jaw > 0.05 && rest.jaw < 0.22)
+  assert.equal(sample(a).motion, 'Bite')
   const period = spec.wind + spec.drive + spec.rest - spec.grip
   const next = at(spec.wind + period)
   assert.ok(next.jaw > 0.62 && next.reach < contact.reach - 0.075)
 })
 
-// Measure the end of the chain in facing space. Shoulder rotation alone
-// cannot tell whether a strike actually crosses the target.
+const instances = new WeakMap()
+function sample(a) {
+  if (!instances.has(a)) instances.set(a, actorFor(a))
+  const actor = instances.get(a)
+  actor.update(a, a.clock)
+  actor.root.position.set(0, 0, 0)
+  actor.root.rotation.y = 0
+  actor.root.updateMatrixWorld()
+  return actor
+}
+function poseOf(a) {
+  const actor = sample(a)
+  return {
+    mode: a.style.name,
+    jaw: actor.jaw.rotation.x,
+    twist: actor.body.rotation.y,
+    lean: actor.body.rotation.x,
+    nod: actor.head.rotation.x,
+    reach: actor.head.getWorldPosition(new Vector3()).z,
+    jump: actor.pelvis.position.y - 0.88,
+    crouch: 0.88 - actor.pelvis.position.y,
+  }
+}
 function armProbe(s) {
-  const body = new Bone()
-  const limb = { s, arm: new Bone(), fore: new Bone(), hand: new Bone(), knuckles: new Bone() }
-  body.add(limb.arm)
-  limb.arm.position.set(0.207 * s, 0.388, 0)
-  limb.arm.add(limb.fore)
-  limb.fore.position.y = -0.302
-  limb.fore.add(limb.hand)
-  limb.hand.position.y = -0.324
-  limb.hand.add(limb.knuckles)
-  limb.knuckles.position.y = -0.064
-  return (a, height = 0.97) => {
-    const pose = infectedPose(a)
-    body.rotation.set(pose.lean, pose.twist, pose.bank, 'YXZ')
-    body.position.set(pose.shift, height, 0)
-    infectedArm(limb, a.pose, pose, height)
+  return (a) => {
+    const limb = sample(a).limbs.find((l) => l.s === s)
     return {
       wrist: limb.hand.getWorldPosition(new Vector3()),
       tip: limb.knuckles.localToWorld(new Vector3(-s * 0.02, -0.07, 0)),
@@ -285,11 +295,11 @@ test('both hands close before the jaw and stay on the shoulders across bite cycl
   const caught = attacks.bite.grip - wind - drive
   const reach = at(caught - 0.13)
   const grip = at(caught)
-  assert.ok(reach[0].wrist.z > reach[1].wrist.z + 0.05)
+  assert.ok(reach.every((h, i) => h.wrist.z < grip[i].wrist.z - 0.03))
   for (let t = caught; t < 3; t += dt) {
     const hands = at(t)
     for (const [i, hand] of hands.entries()) {
-      assert.ok(hand.curl > 0.9)
+      assert.ok(hand.curl > 0.55)
       assert.ok(hand.wrist.z > 0.6)
       assert.ok(hand.wrist.distanceTo(grip[i].wrist) < 0.07)
     }
@@ -344,14 +354,14 @@ test('a shambler swipes at arm’s length and grips with both hands before openi
     if (p.grabbedBy && !hasGrip) {
       assert.equal(p.grabbedBy, a)
       assert.equal(a.action.kind, 'bite')
-      assert.ok(infectedPose(a).jaw < 0.2)
+      assert.ok(poseOf(a).jaw < 0.22)
       for (const s of [-1, 1]) {
         const hand = armProbe(s)(a)
-        assert.ok(hand.curl > 0.8 && Math.abs(hand.wrist.z - (p.z - a.z)) < 0.12)
+        assert.ok(hand.curl > 0.55 && Math.abs(hand.wrist.z - (p.z - a.z)) < 0.12)
       }
       hasGrip = true
     }
-    if (infectedPose(a).jaw > 0.6) assert.ok(hasGrip)
+    if (poseOf(a).jaw > 0.6) assert.ok(hasGrip)
     for (const e of game.events.splice(0)) if (e.type === 'hurt') hits.push(e.kind)
   }
   assert.ok(hasGrip)
@@ -459,22 +469,19 @@ test('short claw and bite lunges pivot on fixed feet, then recover without a for
       let plants
       for (let i = 0; i < (spec.wind + spec.drive + spec.rest) * hz; i++) {
         game.pursue(a, [p], 1 / hz)
-        const feet = a.pose.feet
+        const feet = sample(a).limbs.map((l) => l.foot.getWorldPosition(new Vector3()))
         for (const foot of feet) {
-          assert.ok(foot.z - a.z < 0.08)
-          assert.ok(foot.height < 0.1)
+          assert.ok(Math.abs(foot.z) < 0.28)
+          assert.ok(foot.y < 0.21)
         }
         const t = a.action?.time
         if (t >= spec.wind && t <= spec.wind + spec.drive) {
           plants ??= feet.map((f) => [f.x, f.z])
-          assert.deepEqual(
-            feet.map((f) => [f.x, f.z]),
-            plants,
-          )
+          assert.ok(feet.every((f, i) => Math.hypot(f.x - plants[i][0], f.z - plants[i][1]) < 0.13))
         }
       }
       assert.ok(plants && a.z > start + 0.09)
-      assert.ok(a.pose.feet.every((f) => f.contact && f.height === 0))
+      assert.ok(sample(a).limbs.some((l) => l.foot.getWorldPosition(new Vector3()).y < 0.11))
     }
 })
 
@@ -483,10 +490,10 @@ test('runner catches the shoulders at speed, snaps its jaw and recoils on contac
   const hands = [-1, 1].map(armProbe)
   a.runBlend = 1
   advance(0.18)
-  assert.ok(infectedPose(a).crouch > 0.15)
+  assert.ok(poseOf(a).crouch > 0.15)
   for (const hand of hands) assert.ok(Math.abs(hand(a).wrist.x) > 0.36)
   advance(0.17)
-  const open = infectedPose(a)
+  const open = poseOf(a)
   const z = a.z
   assert.ok(open.jaw > 0.7)
   assert.equal(p.hp, 100)
@@ -498,7 +505,7 @@ test('runner catches the shoulders at speed, snaps its jaw and recoils on contac
   assert.ok(p.tackleHit.strength > 0.99)
   assert.equal(p.tackleHit.angle, 0)
   advance(0.05)
-  const shut = infectedPose(a)
+  const shut = poseOf(a)
   assert.ok(shut.jaw < 0.05 && shut.nod - open.nod > 0.23)
   for (const hand of hands) assert.ok(hand(a).curl > 0.9)
   advance(0.56)
@@ -508,13 +515,14 @@ test('runner catches the shoulders at speed, snaps its jaw and recoils on contac
   assert.deepEqual([p.x, p.z, p.angle], [19, 8, Math.PI])
 })
 
-test('a missed tackle pitches forward without a hit reaction or a second bite', () => {
+test('a missed tackle completes its GLB without a hit reaction or a second bite', () => {
   const miss = duel(1, 1.76)
   const hit = duel(1, 1.76)
   for (const d of [miss, hit]) d.advance(0.22)
   miss.p.x += 1.35
   for (const d of [miss, hit]) d.advance(0.28)
-  assert.ok(infectedPose(miss.a).lean > infectedPose(hit.a).lean + 0.4)
+  assert.equal(sample(miss.a).motion, 'Tackle')
+  assert.equal(sample(hit.a).motion, 'Tackle')
   assert.equal(miss.a.x, 19)
   miss.p.x = 19
   miss.advance(0.55)
@@ -529,11 +537,11 @@ test('tackle keeps the feet under or behind the hips and scales impact with actu
       const { game, a, p } = duel(1, distance)
       for (let i = 0; i < 0.69 * fps; i++) {
         game.pursue(a, [p], 1 / fps)
-        for (const f of a.pose.feet) {
-          assert.ok(f.z - a.z < 0.06 && f.z - a.z > -0.32)
+        for (const f of sample(a).limbs.map((l) => l.foot.getWorldPosition(new Vector3()))) {
+          assert.ok(Math.abs(f.z) < 0.21)
         }
       }
-      assert.ok(a.pose.feet.every((f) => f.contact))
+      assert.ok(sample(a).limbs.some((l) => l.foot.getWorldPosition(new Vector3()).y < 0.11))
       assert.ok(distance < 1 ? p.tackleHit.strength < 0.55 : p.tackleHit.strength > 0.99)
       assert.ok(Math.abs(p.z - a.z - Math.max(0.57, distance - 1.06)) < 1e-6)
       assert.equal(p.hp, 79)

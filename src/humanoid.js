@@ -30,8 +30,8 @@ export function rigParts(bones) {
   return { pelvis, body, head, jaw, limbs }
 }
 
-export function bindHuman(parent, material, geometry, coarse = false) {
-  const model = new T.SkinnedMesh(geometry(coarse), material)
+export function bindHuman(parent, material, geometry) {
+  const model = new T.SkinnedMesh(geometry(false), material)
   const bones = {}
   for (const [name, up, x, y, z] of joints) {
     const b = (bones[name] = new T.Bone())
@@ -41,7 +41,7 @@ export function bindHuman(parent, material, geometry, coarse = false) {
   }
   model.updateMatrixWorld(true)
   model.bind(new T.Skeleton(boneNames.map((n) => bones[n])))
-  model.boundingSphere = new T.Sphere(new T.Vector3(), 1.65)
+  model.boundingSphere = new T.Sphere(new T.Vector3(0, 0.85, 0), 1.65)
   parent.add(model)
   return { ...rigParts(bones), bones, model, geometry }
 }
@@ -117,6 +117,8 @@ export function validateHuman(gltf, id = 'GLB') {
       if (
         ![...boneNames, 'weaponSocket'].includes(name) ||
         !['position', 'quaternion'].includes(property) ||
+        track.getValueSize() !== (property === 'position' ? 3 : 4) ||
+        !track.times.every(Number.isFinite) ||
         !track.values.every(Number.isFinite)
       )
         fail('不兼容的轨道 ' + track.name)

@@ -145,7 +145,7 @@ export class View {
     for (const a of active) {
       if (!actors.has(a)) {
         const skin = game.rangeTest && a.monster ? infectedSkins[a.variant] : undefined
-        actors.set(a, new CharacterController(scene, a, a === game.players[1], null, this.library, skin))
+        actors.set(a, new CharacterController(scene, a, a === game.players[1], this.library, skin))
       }
       const actor = actors.get(a)
       actor.root.visible =

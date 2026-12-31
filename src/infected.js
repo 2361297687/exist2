@@ -89,29 +89,6 @@ const smooth = (x) => {
 // secured grip and the end of the recoil repeats on subsequent bites.
 const bitePeriod = attacks.bite.wind + attacks.bite.drive + attacks.bite.rest - attacks.bite.grip
 
-export function attackFrame(action) {
-  const { wind, drive, rest, grip } = attacks[action.kind]
-  const t = grip && action.time >= grip ? grip + ((action.time - grip) % bitePeriod) : action.time
-  const pull = smooth(action.time / wind)
-  const swing = smooth((t - wind) / drive)
-  const strike = swing * (1 - smooth((t - wind - drive) / rest))
-  // The arms follow through after contact while the jaw closes sharply.
-  const after = t - wind - drive
-  const follow = smooth(after / 0.115) * (1 - smooth((after - 0.115) / (rest - 0.115)))
-  const clampJaw = smooth((after + 0.032) / 0.068) * (1 - smooth((after - 0.135) / 0.14))
-  const gape = grip ? smooth((t - grip - 0.045) / 0.26) * (1 - smooth(after / 0.1)) : 0
-  return {
-    after,
-    gape,
-    follow,
-    clampJaw,
-    windup: grip ? pull - strike : pull * (1 - swing),
-    strike,
-    flight: Math.sin(Math.PI * swing),
-    swing,
-  }
-}
-
 function release(a) {
   const target = a.action?.target
   if (target?.grabbedBy === a) target.grabbedBy = null
@@ -134,11 +111,6 @@ export function interrupt(a) {
     hand: a.action?.hand,
     time: a.action?.time,
     roar: a.roar,
-    span: a.action?.span,
-    connected: a.action?.connected,
-    travel: a.action?.travel,
-    gripX: a.action?.gripX,
-    gripZ: a.action?.gripZ,
     weight: a.action?.weight ?? 1,
   }
   a.action = null
@@ -175,12 +147,6 @@ export function chase(a, d, clear, dt, events) {
     events.push({ type: 'roar', strength: Math.min(1, 3.5 / d) })
   }
   const sprint = a.rush > 2.35 && clear && !a.roar
-  // Lift the hands during the warning itself. Keep that reach through
-  // acceleration, then ease it away if line of sight breaks.
-  if (type === 'runner') {
-    const goal = a.roar ? smooth((0.53 - a.roar) / 0.36) : Number(sprint)
-    a.grasp += (goal - a.grasp) * (1 - Math.exp(-dt * (goal > a.grasp ? 23 : 7)))
-  }
   a.runBlend += (Number(sprint) - a.runBlend) * (1 - Math.exp(-dt * 10))
   if (a.stumble || a.hit || a.roar || d < 0.71) return { dx: 0, dz: 0 }
   let v = a.pace,
@@ -226,7 +192,6 @@ export function startAttack(a, p, d, clear) {
     a.action.origin = { x: a.x, z: a.z }
   }
   if (kind === 'bite') {
-    a.action.gripZ = d
     a.action.nextBite = attacks.bite.wind + attacks.bite.drive
   }
   a.hand *= -1
@@ -288,12 +253,6 @@ export function advanceAttack(a, dt, game, unobstructed) {
         game.events.push({ type: 'grab' })
       }
     }
-    // Follow small shifts in the target's shoulders, not a dodging target.
-    // Smooth the approach so neither wrist snaps on the catch frame.
-    const track = 1 - Math.exp(-38 * dt)
-    const side = Math.max(-0.22, Math.min(0.22, across))
-    act.gripX = (act.gripX ?? 0) * (1 - track) + side * track
-    act.gripZ += (Math.max(0.54, Math.min(spec.reach, forward)) - act.gripZ) * track
   }
   const contact = spec.wind + spec.drive
   if (!act.resolved && act.time >= (act.nextBite ?? contact)) {

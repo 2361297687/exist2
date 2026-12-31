@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, MeshBasicMaterial, Ray, Vector3 } from 'three'
+import { Group, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
 import { damageScale } from '../src/ballistics.js'
 import { capture, sightLine, reticle } from '../src/targeting.js'
-import { dress } from '../src/people.js'
+import { rigFor } from './rig.js'
 import { startPose } from '../src/motion.js'
 import { impactFrame } from '../src/impact.js'
 
@@ -84,7 +84,7 @@ function setupTarget(range, weapon, beforeShot = () => {}) {
   const { g, p, a } = rangeTest()
   const root = new Group()
   root.position.set(a.x, 0, a.z)
-  const actor = { root, ...dress(root, new MeshBasicMaterial(), 0) }
+  const actor = { root, ...rigFor(root, 0) }
   actor.model.position.y = 0.94
   for (const l of actor.limbs) l.arm.rotation.x = -1.12
   beforeShot(actor)
@@ -258,7 +258,7 @@ test('automatic fire moves the sight, changes the next trajectory, then recovers
 
 test('a culled enemy gets a fresh skeleton when it enters the draw range', () => {
   const root = new Group()
-  const actor = { root, ...dress(root, new MeshBasicMaterial(), 0) }
+  const actor = { root, ...rigFor(root, 0) }
   const initial = capture(actor)
   root.position.x = 4
   const visible = capture(actor, null)

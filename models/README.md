@@ -4,14 +4,16 @@
 
 | 文件 | 三角面 | 动作 |
 | --- | ---: | --- |
-| [玩家](player/survivor.glb) | 8,832 | Idle、Walk、Run、PistolAim、BatSwing、Hit、Resist |
+| [玩家](player/survivor.glb) | 8,832 | Idle、Walk、Run、PistolAim、BatSwing、Hit、Resist 及下列 11 段补充动作 |
 | [撕咬型丧尸](zombies/biter.glb) | 6,804 | Idle、Walk、Claw、Grab、Bite |
-| [同伴](player/partner.glb) | 8,832 | Idle、Walk、Run、PistolAim、BatSwing、Hit、Resist |
+| [同伴](player/partner.glb) | 8,832 | Idle、Walk、Run、PistolAim、BatSwing、Hit、Resist 及下列 11 段补充动作 |
 | [冲锋](zombies/runner.glb) | 7,476 | Idle、Walk、Run、Tackle |
 | [跛行](zombies/limper.glb) | 7,484 | Idle、Walk、Claw |
 | [跃扑](zombies/stalker.glb) | 6,332 | Idle、Walk、Pounce |
 | [重击](zombies/brute.glb) | 7,956 | Idle、Walk、Hammer |
 | [变向](zombies/weaver.glb) | 7,660 | Idle、Walk、Rake |
+
+两名玩家各有 18 段动作。额外的 11 段为 StepLeft、StepRight、BackStep、RifleAim、PistolReload、RifleReload、ShellLoad、RoundLoad、AxeSwing、SawIdle、SawCut。六种丧尸合计 21 段。库内共 57 段，含两个玩家各自的同名动作。
 
 ## 游戏中换肤
 
@@ -29,23 +31,11 @@
 | 切线空间法线 | 1024 × 1024 | 皮革、布料、皮肤的局部凹凸 |
 | 粗糙度 | 512 × 512 | 用标准金属度与粗糙度贴图的绿色通道区分眼周、皮肤、皮革和织物的反光，金属度设为零 |
 
-`scripts/characterFinish.js` 在导出时分别展开衣片，按纹理计算法线，并把近距离环境遮蔽烘焙到顶点颜色。运行时无需重复这部分计算。原版与新版模型的三角面数、蒙皮权重、骨骼和动画保持一致。
-
-与提交 `879db18` 的文件相比，玩家从 1,746,520 增至 2,129,632 字节，丧尸从 1,434,596 增至 1,765,464 字节。两者共增加 713,980 字节。以 RGBA8 和完整 mip 链估算，两套贴图合计从约 42.7 MiB 增至 56 MiB，未计网格和浏览器解码缓存。多个同外观实例可共享材质、网格和贴图，各自保存骨架和动作状态。
-
-在云端 Chromium 的 SwiftShader 软件渲染下，800 × 540、抗锯齿开启，先取两个文件的二进制数据，再并行解析，渲染后同步读回一个像素。预热后交替测试两版各 9 次。下表为中位数，不含网络传输，也不代表正式游戏或实体显卡的耗时。
-
-| 项目 | 旧版 | 新版 |
-|---|---:|---:|
-| 两份 GLB 的解析与图片解码 | 107 ms | 146 ms |
-| 从开始解析到首帧读回，含上一项 | 988 ms | 1,303 ms |
-| 绘制两个角色主体的调用次数 | 2 | 2 |
-
-正式游戏先加载主角和撕咬型，合计约 3.71 MiB。其余角色首次需要时加载。八个 GLB 共约 14.25 MiB，35 段动作。以上两模型的历史测量不代表整局开销。独立预览 HTML 将 GLB 以内嵌数据形式打包，下载大小和直接下载 GLB 不同。
+游戏先加载主角与撕咬型，合计约 4.07 MiB。其余按需加载。八个 GLB 合计 15,686,588 字节，约 14.96 MiB。多个同外观实例共享材质、网格和纹理。每套贴图按 RGBA8 与完整 mip 链估算约 28 MiB，不含网格和解码缓存。独立预览和离线包内嵌所有文件。
 
 ## 动作和播放
 
-动作由 `scripts/characterMotion.js` 生成，以每秒至少 60 帧采样。运动轨迹由关键姿态、重心曲线与双段逆向运动学计算。保留 18 根骨骼的名称与父子关系。所有模型都包含一个额外的空节点 `weaponSocket`，供预览时挂接武器。
+原始核心动作保留在 GLB 中，新增片段以每秒至少 60 帧采样。运动轨迹由关键姿态、重心曲线与双段逆向运动学计算。保留 18 根骨骼的名称与父子关系。所有模型都包含一个额外的空节点 `weaponSocket`，供预览时挂接武器。
 
 | 角色 | 动作 | 一轮时长 | 说明 |
 |---|---|---:|---|
@@ -74,16 +64,10 @@ Grab 单次播放后保持末帧，接续循环 Bite。双人预览的“互动 
 
 执行 `node scripts/preview-characters.js` 生成独立的 `dist/models/index.html`，可离线查看。发布时在 `npm run build` 之后执行，以免被主游戏构建清空。
 
-在开发服务器页面的浏览器控制台执行以下代码可重新导出单个文件。将 id 改为表中对应的文件名（去掉 .glb）即可导出其他角色。
+## 更新动作和检查兼容性
 
-```js
-const { characterGLB } = await import('/scripts/characters.js')
-const id = 'survivor'
-const link = document.createElement('a')
-link.href = URL.createObjectURL(new Blob([await characterGLB(id)], { type: 'model/gltf-binary' }))
-link.download = id + '.glb'
-link.click()
-setTimeout(() => URL.revokeObjectURL(link.href), 5000)
-```
+GLB 本身是角色资源。修改美术时保留骨骼、原始动作和武器挂点。仅换外观时直接在暂停菜单导入。更新正式动作时应执行以下检查。
 
-替换对应 GLB 后执行 `npm test`。主游戏通过 CharacterAssets 加载这些文件。AI、六区命中、击退和死亡物理继续由游戏代码计算。
+1. 在版本控制中保存角色文件。执行 `node scripts/bakeActions.js` 可在本仓库的两个玩家 GLB 上重新烘焙 11 段补充动画和碰撞轨迹。脚本以文件内 actionSource 记录的源区间为基准，保留源网格、贴图和前七段动画。请勿对布局已改变的外部 GLB 直接运行。
+2. 执行 `npm test`。一致性测试对每段动画采样 61 个相位，与 Three.js AnimationMixer 对照。最初的玩家 7 段与撕咬型 5 段另经正式控制器检查。比较使用角色局部空间并对齐相位，排除世界朝向及外部受力。
+3. 执行 `npm run build:site` 生成游戏和模型测试场。用 `npm run standalone` 另行生成离线游戏。

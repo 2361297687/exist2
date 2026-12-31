@@ -30,7 +30,7 @@ const library = new CharacterAssets(Object.fromEntries(files.map((path) => [path
   parseAsync: loader.parseAsync.bind(loader),
 })
 await Promise.all(Object.keys(skinNames).flatMap((id) => [library.load(id), library.load(id)]))
-const make = (a, scene = new Group()) => new CharacterController(scene, a, false, null, library)
+const make = (a, scene = new Group()) => new CharacterController(scene, a, false, library)
 test('all GLBs pass the rig contract, deduplicate in-flight loads and share LOD attributes', async () => {
   assert.equal(reads, 8)
   for (const asset of library.loaded.values()) {
@@ -153,6 +153,13 @@ test('instance palette matches individual bone poses, skipped frames translate h
       assert.ok(world.elements.every((v, k) => Math.abs(v - bone.matrixWorld.elements[k]) < 1e-5))
     }
   }
+  const version = batch.palette.version
+  g.move(a, 0.05, 0, 0.002)
+  actors[0].advance(1.012, 15)
+  crowd.draw(actors, camera)
+  assert.equal(batch.palette.version, version)
+  crowd.draw([...actors].reverse(), camera)
+  assert.ok(batch.palette.version > version)
   g.damage(a, 5, g.players[0], 0, 0, 2)
   actors[0].advance(1.02, 15)
   crowd.draw(actors, camera)

@@ -1,9 +1,10 @@
 import * as T from 'three'
 import { CharacterAssets } from '../src/characterAssets.js'
-import { skinNames } from '../src/characterIds.js'
+import { clipWeapons, skinNames } from '../src/characterIds.js'
 import { rigParts } from '../src/humanoid.js'
 import { capture, bodyContacts, multipliers } from '../src/targeting.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { tools } from '../src/melee.js'
 import { firearm } from '../src/gear.js'
 const canvas = document.querySelector('canvas')
 const skin = document.querySelector('#skin'),
@@ -29,7 +30,7 @@ function reset() {
     closeUp = false
     show()
   }
-  const bat = modelsReady && models[0].clip?.name === 'BatSwing'
+  const bat = modelsReady && !!tools[clipWeapons[models[0].clip?.name]]
   const distance = bat ? 4.65 : 3.82
   camera.position.set(
     0.67,
@@ -119,7 +120,13 @@ for (const model of models) {
     ...rigParts(Object.fromEntries(model.mesh.skeleton.bones.map((b) => [b.name, b]))),
   }
   const socket = model.scene.getObjectByName('weaponSocket')
-  model.props = { PistolAim: firearm(socket, 'Pistol'), BatSwing: firearm(socket, 'Bat') }
+  model.props = Object.fromEntries(
+    [...new Set(Object.values(clipWeapons))].map((weapon) => {
+      const item = firearm(socket, weapon)
+      if (tools[weapon]) item.scale.y = tools[weapon].scale
+      return [weapon, item]
+    }),
+  )
   socket.traverse((o) => {
     if (o.isMesh) o.material = propMaterial
   })
@@ -132,6 +139,17 @@ for (const model of models) {
   model.mixer = new T.AnimationMixer(model.scene)
 }
 const labels = {
+  StepLeft: '向左侧移',
+  StepRight: '向右侧移',
+  BackStep: '后退',
+  RifleAim: '长枪瞄准',
+  PistolReload: '手枪换弹',
+  RifleReload: '长枪换弹',
+  ShellLoad: '霰弹装填',
+  RoundLoad: '左轮装填',
+  SawIdle: '手持电锯',
+  SawCut: '电锯切割',
+  AxeSwing: '消防斧挥击',
   Idle: '待机',
   Walk: '行走',
   Run: '奔跑',
@@ -189,7 +207,7 @@ function show() {
   clearHit()
   for (const [i, m] of models.entries()) {
     m.scene.visible = !skin.selectedIndex || skin.selectedIndex === i + 1
-    const gap = closeUp ? 0.321 : m.clip?.name === 'BatSwing' ? 1.04 : 0.61
+    const gap = closeUp ? 0.321 : tools[clipWeapons[m.clip?.name]] ? 1.04 : 0.61
     m.scene.rotation.y = paired() ? ((i ? -1 : 1) * Math.PI) / 2 : 0
     m.scene.position.x = skin.selectedIndex ? 0 : (i ? 1 : -1) * (paired() ? 0.384 : gap)
   }
@@ -205,19 +223,19 @@ function select() {
   seconds = 0
   const wasPaired = interacting
   interacting = paired()
-  const wasBat = models[0].clip?.name === 'BatSwing'
+  const wasBat = !!tools[clipWeapons[models[0].clip?.name]]
   for (const [i, m] of models.entries()) {
     m.mixer.stopAllAction()
     m.clip =
       interacting && !i
         ? m.animations.find((c) => c.name === 'Resist')
         : choices[motion.selectedIndex].clips[i]
-    for (const [key, prop] of Object.entries(m.props)) prop.visible = key === m.clip.name
+    for (const [key, prop] of Object.entries(m.props)) prop.visible = key === clipWeapons[m.clip.name]
     m.action = m.mixer.clipAction(m.clip).setEffectiveWeight(1).play()
     if (interacting && !i) m.action.setEffectiveWeight(0)
   }
   show()
-  if (wasPaired !== interacting || wasBat !== (models[0].clip.name === 'BatSwing')) reset()
+  if (wasPaired !== interacting || wasBat !== !!tools[clipWeapons[models[0].clip.name]]) reset()
 }
 modelsReady = true
 motion.onchange = select

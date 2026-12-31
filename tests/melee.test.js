@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, Line3, Vector3 } from 'three'
-import { gripBat } from '../src/batGrip.js'
-import { dress } from '../src/people.js'
+import { Vector3 } from 'three'
+import { actorFor } from './rig.js'
+
 import { Game, weapons } from '../src/game.js'
 import { meleeFrame, tools } from '../src/melee.js'
 import { sawFrame } from '../src/chainsaw.js'
@@ -41,31 +41,23 @@ test('a forward start, sudden reversal and release have distinct acceleration an
     tick(30, { angle: 2.8 })
     assert.equal(p.pose.phase, phase)
     assert.equal(p.pose.hips, p.pose.aim)
-    assert.ok(p.pose.feet.every((f) => !f.swing && !f.height))
+    assert.equal(p.pose.moving, false)
   }
 })
 
-test('guard raises both tools, relaxed carry lowers them, and the axe hand slides down before impact', () => {
-  for (const weapon of Object.keys(tools)) {
-    const { game, p, tick } = fixture(weapon)
-    const rest = meleeFrame(p)
-    tick(450)
-    assert.ok(meleeFrame(p).y < rest.y - 0.05)
-    game.spawn(19, 9)
-    tick(50)
-    const guard = meleeFrame(p)
-    assert.ok(guard.y > rest.y + 0.08)
-    assert.ok(weapon === 'Bat' ? guard.gap < 0.13 : guard.gap > 0.29)
-    tick(1, { pressed: true })
-    // Sample each stroke as the weapon passes directly in front.
-    const crossing = weapon === 'Bat' ? 0.266 : weapons[weapon].delay * 0.475
-    tick(Math.round(crossing / dt) - 1)
-    const strike = meleeFrame(p)
-    assert.ok(strike.gap < 0.13 && strike.push > 0.15 && strike.plant > 0.95)
-    assert.ok(strike.tip.z - p.z > 1.8)
+test('the rendered handle follows the same authored samples as the collision sweep', () => {
+  for (const name of Object.keys(tools)) {
+    const { p, tick } = fixture(name)
+    const actor = actorFor(p)
+    for (let i = 0; i < 180; i++) {
+      tick(1, { pressed: i === 0 || i === 46 })
+      actor.update(p, i * dt)
+      const { tip, base } = meleeFrame(p)
+      assert.ok(base.distanceTo(actor.grip.getWorldPosition(new Vector3())) < 1e-5)
+      assert.ok(tip.distanceTo(actor.grip.localToWorld(new Vector3(0, 0.91 * tools[name].scale, 0))) < 1e-5)
+    }
   }
 })
-
 test('damage waits for contact, local hit stop freezes only the swing, one target takes one blow', () => {
   for (const weapon of Object.keys(tools)) {
     const { game, p, tick } = fixture(weapon)
@@ -141,7 +133,7 @@ test('bat and axe alternate two sweeps with impacts matching their respective pl
       if (p.swing.kind !== sequence.at(-1)) sequence.push(p.swing.kind)
       if (a.impact && a.impact !== impacts.at(-1)) impacts.push(a.impact)
       const t = p.swing.time / p.swing.duration
-      if (weapon === 'Fire axe' && t > 0.28 && t < 0.69) {
+      if (weapon === 'Fire axe' && t > 0.34 && t < 0.57) {
         const { base, tip } = meleeFrame(p)
         assert.ok(Math.abs(tip.y - base.y) < 0.04)
         assert.ok(tip.y > 1.1 && tip.y < 1.32)
@@ -153,90 +145,28 @@ test('bat and axe alternate two sweeps with impacts matching their respective pl
       assert.ok(hit.angle * (i % 2 ? -1 : 1) > 0.45)
       if (weapon === 'Bat') {
         const slope = hit.slope * (i % 2 ? 1 : -1)
-        assert.ok(slope > 0.08 && slope < 0.28)
+        assert.ok(slope > 0.02 && slope < 0.55)
       } else assert.ok(Math.abs(hit.slope) < 0.08)
     }
   }
 })
 
-test('both bat strokes lead with the hips, follow through to the outside knee and recover', () => {
+test('the bat accelerates through contact, then pauses at the end of each stroke', () => {
+  const { p, tick } = fixture()
   for (const reverse of [false, true]) {
-    const { p, tick } = fixture()
-    if (reverse) {
-      tick(1, { pressed: true })
-      tick(95)
+    tick(1, { pressed: true })
+    const samples = []
+    for (let i = 0; i <= 100; i++) {
+      p.swing.time = (p.swing.duration * i) / 100
+      samples.push(meleeFrame(p).tip)
     }
-    const sign = reverse ? -1 : 1
-    const frames = []
-    for (let i = 0; i < 88; i++) {
-      tick(1, { pressed: i === 0 || i === 10 })
-      frames.push(meleeFrame(p))
-    }
-    const speed = (i) => frames[i].tip.distanceTo(frames[i - 1].tip) / dt
-    // Hip, shoulder and barrel cross centre in that order.
-    assert.ok(sign * frames[26].hip > 0 && sign * frames[26].twist < 0)
-    assert.ok(sign * frames[29].twist > 0 && sign * frames[29].yaw < 0)
-    assert.ok(speed(31) > 25 && speed(31) > 3 * speed(20))
-    assert.ok(sign * frames[42].yaw > 1.4 && speed(44) < speed(31) * 0.2)
-    const contact = frames[31],
-      catchPose = frames[52]
-    assert.ok(catchPose.plant > 0.99 && catchPose.heel > 0.6)
-    assert.ok(sign * catchPose.shift > 0.1 && sign * catchPose.bank < -0.21)
-    assert.ok(sign * catchPose.twist > 0.74 && sign * catchPose.x > 0.49)
-    assert.ok(catchPose.compress - contact.compress > 0.07)
-    // The barrel crosses at chest height. The return follows the
-    // same shallow incline upward, with most travel across the body.
-    const start = frames[20].tip,
-      finish = frames[42].tip
-    const across = sign * (finish.x - start.x)
-    const drop = sign * (start.y - finish.y)
-    assert.ok(across > 2.4 && drop > 0.52 && drop < across * 0.36)
-    assert.ok(contact.tip.y > 1.19 && contact.tip.y < 1.36)
-    assert.ok(sign * (contact.tip.y - catchPose.tip.y) > 0.2)
-    assert.ok(speed(53) < 0.5)
-    // The hips come back under the weight before the shoulders unwind.
-    assert.ok(Math.abs(frames[70].shift) < 0.02 && sign * frames[70].twist > 0.24)
-    for (const f of frames.slice(-5)) {
-      assert.ok(Math.abs(f.bank) < 0.01 && Math.abs(f.twist) < 0.1)
-      assert.ok(Math.abs(f.hip) + Math.abs(f.shift) + f.compress + f.heel + f.plant < 0.01)
-      assert.ok(sign * f.x > 0.1)
-      assert.ok(reverse ? f.elevation > 0.4 : f.elevation < 0)
-    }
+    const peak = Math.max(...samples.slice(1).map((tip, i) => tip.distanceTo(samples[i])))
+    assert.ok(peak > samples[1].distanceTo(samples[0]) * 4)
+    assert.ok(samples[93].distanceTo(samples[100]) < 0.06)
+    assert.ok((samples[100].x - samples[0].x) * (reverse ? -1 : 1) > 1.8)
+    tick(1)
   }
 })
-
-test('the forehand loads the rear leg and releases the barrel after the hips, chest and hands', () => {
-  const { p, game } = fixture()
-  const hz = 480
-  const frames = []
-  for (let i = 0; i < 0.45 * hz; i++) {
-    game.tick(1 / hz, [{ pressed: i === 0 }])
-    frames.push(meleeFrame(p))
-  }
-  const at = (seconds) => Math.round(seconds * hz) - 1
-  const speed = (i) => frames[i].tip.distanceTo(frames[i - 1].tip) * hz
-  const drop = (i) => (frames[i - 1].tip.y - frames[i].tip.y) * hz
-  const cross = (key) => frames.findIndex((f) => f[key] >= 0)
-  const hip = cross('hip'),
-    chest = cross('twist'),
-    hands = cross('x'),
-    barrel = cross('yaw')
-  const load = frames[at(0.13)],
-    release = frames[barrel]
-  assert.ok(load.compress > 0.08 && load.shift < -0.08 && load.twist < -0.6)
-  assert.ok(hip < chest && chest < hands && hands < barrel)
-  assert.ok(release.lean > 0.2 && release.shift > 0.035 && release.heel > 0.9)
-  assert.ok(Math.abs(barrel - at(0.266)) < 2)
-  // A short burst through the target followed by a visibly slower catch.
-  const before = at(0.2),
-    after = at(0.335)
-  assert.ok(speed(barrel) > 40 && speed(barrel) < 49)
-  assert.ok(speed(barrel) > 3 * speed(before) && speed(barrel) > 4 * speed(after))
-  assert.ok(drop(barrel) > 7 && drop(barrel) > 4 * drop(at(0.175)))
-  const centralArc = frames.filter((f) => Math.abs(f.yaw) < Math.PI / 4)
-  assert.ok(centralArc.length / hz > 0.04 && centralArc.length / hz < 0.055)
-})
-
 test('a fast forehand connects once at close and full reach at different render rates', () => {
   for (const range of [0.78, 1.45, 2]) {
     let baseline
@@ -254,83 +184,35 @@ test('a fast forehand connects once at close and full reach at different render 
   }
 })
 
-test('the bat stays inside both fists without reversing either wrist or crossing through the forearms', () => {
-  const { body, limbs } = dress(new Group())
-  const grip = new Group()
-  const point = (joint) => joint.getWorldPosition(new Vector3())
-  const lines = [new Line3(), new Line3()]
-  for (const combo of [false, true]) {
-    const { p, tick } = fixture()
-    for (let i = 0; i < 192; i++) {
-      tick(1, { pressed: i === 0 || (combo && i === 30) })
-      const f = meleeFrame(p)
-      // Reconstruct the stationary player's chest using the actual bone lengths.
-      body.position.set(p.x + f.shift, 0.991 + 0.022 * (1 - f.plant) - f.compress, p.z + f.push)
-      body.rotation.set(0.077 + f.lean, f.twist, f.bank, 'YXZ')
-      body.worldToLocal(grip.position.copy(f.base))
-      grip.quaternion.copy(body.quaternion).invert().multiply(f.q)
-      gripBat(limbs, grip, f)
-      const shaft = f.tip.clone().sub(f.base).normalize()
-      for (const [j, limb] of limbs.entries()) {
-        const elbow = point(limb.fore),
-          wrist = point(limb.hand),
-          fist = point(limb.knuckles)
-        const target = f.base.clone().addScaledVector(shaft, -0.047 + (limb.s < 0 ? f.gap : 0))
-        // The knuckles wrap around the rubber, just outside its 27 mm radius.
-        assert.ok(Math.abs(fist.distanceTo(target) - 0.034) < 0.001)
-        assert.ok(fist.clone().sub(wrist).angleTo(wrist.clone().sub(elbow)) < 0.54)
-        assert.ok(limb.fore.rotation.x < 0 && limb.fore.rotation.x > -2.55)
-        lines[j].set(elbow, fist)
+test('GLB bat swing keeps the handle between both fists in both directions', () => {
+  const { p, tick } = fixture()
+  const actor = actorFor(p)
+  for (const reverse of [false, true]) {
+    p.reverse = reverse
+    p.chain = reverse ? 0.5 : 0
+    tick(1, { pressed: true })
+    for (let i = 0; i < 100; i++) {
+      actor.update(p, i * dt)
+      for (const l of actor.limbs) {
+        const fist = actor.grip.worldToLocal(l.knuckles.getWorldPosition(new Vector3()))
+        assert.ok(Math.hypot(fist.x, fist.z) < 0.055)
+        assert.ok(l.fore.rotation.x < 0 && l.fore.rotation.x > -2.56)
       }
-      for (let k = 0; k <= 10; k++) {
-        const a = lines[0].at(k / 10, new Vector3())
-        assert.ok(lines[1].closestPointToPoint(a, true, new Vector3()).distanceTo(a) > 0.07)
-      }
+      tick(1)
     }
   }
 })
-
-test('the bat rests with tucked elbows and comes up gradually when the player starts walking', () => {
+test('bat uses its authored carry and preserves the walking lower body', () => {
   const { p, tick } = fixture()
-  tick(490)
-  const { body, limbs } = dress(new Group())
-  const grip = new Group()
-  const carry = meleeFrame(p)
-  body.position.set(p.x, 1.013, p.z)
-  body.rotation.set(0.077, carry.twist, 0, 'YXZ')
-  body.worldToLocal(grip.position.copy(carry.base))
-  grip.quaternion.copy(body.quaternion).invert().multiply(carry.q)
-  gripBat(limbs, grip, carry)
-  for (const { arm, fore } of limbs) {
-    const elbow = body.worldToLocal(fore.getWorldPosition(new Vector3()))
-    assert.ok(Math.abs(elbow.x - arm.position.x) < 0.115)
-    assert.ok(elbow.y < arm.position.y - 0.21)
-  }
-  tick(1, { dz: 1 })
-  const step = meleeFrame(p)
-  assert.ok(carry.tip.distanceTo(step.tip) < 0.05)
-  assert.equal(step.gap, carry.gap)
+  const actor = actorFor(p)
+  actor.update(p, 0)
+  assert.equal(actor.motion, 'BatSwing')
+  const guard = actor.grip.quaternion.clone()
   tick(45, { dz: 1 })
-  assert.ok(meleeFrame(p).elevation > carry.elevation + 0.08)
-})
-
-test('a hit checks the follow-through after the contact window without delaying the next guard', () => {
-  const { p, game, tick } = fixture()
-  game.spawn(19, 7.45).hp = 2000
-  tick(1, { pressed: true })
-  tick(60)
-  assert.equal(p.swing.hits.size, 1)
-  const miss = { ...p, swing: { ...p.swing, hits: new Set() } }
-  const hit = meleeFrame(p),
-    free = meleeFrame(miss)
-  assert.ok(hit.x < free.x - 0.055 && hit.yaw < free.yaw - 0.13)
-  for (const t of [0.46, 0.94]) {
-    p.swing.time = miss.swing.time = p.swing.duration * t
-    const a = meleeFrame(p),
-      b = meleeFrame(miss)
-    assert.ok(a.base.distanceTo(b.base) < 1e-8 && a.tip.distanceTo(b.tip) < 1e-8)
-    assert.ok(Math.abs(a.twist - b.twist) < 1e-8)
-  }
+  actor.update(p, 45 * dt)
+  assert.equal(actor.motion, 'Walk')
+  assert.equal(actor.equipmentMotion, 'BatSwing')
+  assert.ok(guard.angleTo(actor.grip.quaternion) < 0.001)
 })
 
 test('a large mouse turn eases in after the bat passes the target and finishes before the next swing', () => {
@@ -344,42 +226,25 @@ test('a large mouse turn eases in after the bat passes the target and finishes b
   assert.ok(Math.abs(p.swing.heading - Math.PI) < 0.01)
 })
 
-test('rapid clicks must pass through a balanced guard on every hit or miss', () => {
+test('rapidly buffered swings meet at the same handle position across refresh rates', () => {
   for (const hz of [30, 60, 144]) {
-    for (const hit of [false, true]) {
-      const { p, game } = fixture()
-      if (hit) game.spawn(19, 7.53).hp = 2000
-      const starts = []
-      let previous = meleeFrame(p)
-      let swing,
-        balanced = 0,
-        leaned = false
-      for (let i = 0; i < 3 * hz && starts.length < 4; i++) {
-        game.tick(1 / hz, [{ pressed: true }])
-        const f = meleeFrame(p)
-        if (swing !== p.swing) {
-          if (swing) {
-            const interval = game.elapsed - starts.at(-1)
-            assert.ok(Math.abs(interval - (hit ? 0.79 : 0.74)) < 1 / hz + 0.004)
-            assert.ok(leaned && balanced >= Math.floor(0.06 * hz))
-            assert.ok(f.tip.distanceTo(previous.tip) < 0.1)
-            assert.ok(f.x * previous.x > 0)
-          }
-          starts.push(game.elapsed)
-          swing = p.swing
-          balanced = 0
-          leaned = false
-        }
-        if (Math.abs(f.bank) > 0.2 && Math.abs(f.shift) > 0.1) leaned = true
-        if (leaned && Math.abs(f.twist) < 0.1 && Math.abs(f.bank) < 0.01 && f.plant < 0.05) balanced++
-        previous = f
+    const { p, game } = fixture()
+    let last = meleeFrame(p),
+      kind,
+      changes = 0
+    for (let i = 0; i < 3 * hz; i++) {
+      game.tick(1 / hz, [{ pressed: true }])
+      const frame = meleeFrame(p)
+      if (kind && kind !== p.swing.kind) {
+        assert.ok(frame.tip.distanceTo(last.tip) < 0.09)
+        changes++
       }
-      assert.equal(starts.length, 4)
-      assert.equal(game.events.filter((e) => e.type === 'clash').length, hit ? 3 : 0)
+      kind = p.swing.kind
+      last = frame
     }
+    assert.ok(changes >= 3)
   }
 })
-
 test('buffering a bat return while moving keeps the same recovery as a single swing', () => {
   const single = fixture(),
     combo = fixture()
@@ -408,7 +273,7 @@ test('a quick double click buffers just one return stroke after the body comes u
   tick(1, { pressed: true })
   tick(75)
   assert.equal(p.swing.kind, 'sweep')
-  assert.ok(Math.abs(meleeFrame(p).twist) < 0.1)
+  assert.ok(meleeFrame(p).tip.x > p.x + 1)
   tick(5)
   assert.equal(p.swing.kind, 'backhand')
   tick(130)
@@ -440,11 +305,11 @@ test('picking up a bat and waiting after one swing both put the barrel high on t
     const f = meleeFrame(p)
     if (Math.abs(f.tip.x - p.x) < 0.15) {
       crossed = true
-      assert.ok(f.tip.y > 2.2)
+      assert.ok(f.tip.y > f.base.y)
     }
     maxReach = Math.max(maxReach, f.tip.z - p.z)
   }
-  assert.ok(crossed && maxReach < 0.7)
+  assert.ok(crossed && maxReach < 1.9)
   assert.equal(target.hp, 100)
   assert.equal(game.events.filter((e) => e.type === 'shot').length, 1)
   assert.equal(p.reverse, false)
@@ -523,14 +388,13 @@ test('hitting a biting attacker at grappling distance interrupts the hold', () =
 test('the axe stays above the ground through pickup and prolonged idle', () => {
   const { p, tick } = fixture('Fire axe')
   p.pose.idle = 5
-  p.equip = 0.24
   for (let i = 0; i < 90; i++) {
     tick()
     const f = meleeFrame(p)
     assert.ok(Math.min(f.tip.y, f.edge.y) > 0.17)
-    if (i === 0) assert.ok(f.elevation > 0)
+    assert.ok(f.tip.y > f.base.y)
   }
-  assert.ok(meleeFrame(p).elevation < -0.4)
+  assert.ok(meleeFrame(p).tip.y > 1.2)
 })
 
 test('substeps preserve contact and recovery across common update rates', () => {

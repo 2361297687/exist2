@@ -1,4 +1,5 @@
-import { Euler, Quaternion, Vector3 } from 'three'
+import { socketAt } from './toolMotion.js'
+import { Vector3 } from 'three'
 import { toolContact } from './targeting.js'
 
 // Local +Z runs down the guide bar. Its two sprockets define both the
@@ -10,45 +11,20 @@ export const handles = [
 ]
 
 export function sawFrame(p) {
-  const saw = p.saw
-  const rev = saw?.rev ?? 0
-  const g = p.pose
-  const heading = g.aim
-  const sn = Math.sin(heading),
-    c = Math.cos(heading)
-  const reach = Math.min(1, (p.equip ?? 0) / 0.23)
-  const rumble = Math.sin((p.clock ?? 0) * 113) * rev
-  const x = -0.102 + rev * 0.054 + 0.015 * g.armDrive
-  const y = 1.035 + 0.106 * rev + 0.006 * rumble + 0.022 * g.stepLift - 0.047 * g.sprint - 0.059 * reach
-  const z = 0.239 + 0.082 * rev + 0.1 * reach - 0.048 * g.struggle
-  const base = new Vector3(p.x + x * c + z * sn, y, p.z + z * c - x * sn)
-  const q = new Quaternion().setFromEuler(
-    new Euler(
-      (1 - rev) * (0.254 - 0.22 * reach) + 0.009 * rumble,
-      heading + (0.42 + g.sprint * 0.29) * (1 - rev) + 0.034 * rev,
-      -0.075 - 0.16 * (1 - rev) + 0.015 * rumble,
-      'YXZ',
-    ),
+  const active = p.saw?.active
+  const duration = active ? 0.56 : 2
+  const { base, q, heading } = socketAt(
+    p,
+    active ? 'SawCut' : 'SawIdle',
+    ((p.clock ?? 0) % duration) / duration,
+    p.pose.hips,
   )
   const tip = new Vector3(0, bar.y, bar.end).applyQuaternion(q).add(base)
   const root = new Vector3(0, bar.y, bar.start).applyQuaternion(q).add(base)
-  return {
-    heading,
-    base,
-    tip,
-    root,
-    q,
-    handles,
-    twist: -0.127 - 0.089 * g.armDrive,
-    lean: 0.081 * rev + 0.18 * reach,
-    compress: 0.019 * rev,
-    grip: 0.43 + rev * 0.5,
-    push: 0.032 * rev,
-  }
+  return { heading, base, q, root, tip, handles }
 }
 
 export function advanceSaw(game, p, w, active, dt) {
-  p.equip = Math.max(0, (p.equip ?? 0) - dt)
   const saw = (p.saw ??= { rev: 0, phase: 0, active: false, contact: 0 })
   if (active && !saw.active) {
     for (const a of game.enemies) if (Math.hypot(a.x - p.x, a.z - p.z) < 11) a.alert = true

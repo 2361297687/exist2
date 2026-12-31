@@ -6,7 +6,7 @@ import { fire } from './ballistics.js'
 import { kick } from './targeting.js'
 import { behaviours, chase, startAttack, advanceAttack, interrupt, wound } from './infected.js'
 import { reaction, transfer, displace, landingTime } from './impact.js'
-import { startPose, advanceFeet, playerStep } from './motion.js'
+import { startPose, advanceMotion, playerStep } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const weapons = {
   SMG: {
@@ -432,8 +432,7 @@ export class Game {
     } else if (weapons[item.name]) {
       p.swing = p.saw = null
       p.reverse = false
-      p.chain = p.tuck = p.guard = 0
-      p.equip = 0.24
+      p.chain = 0
       p.weapon = item.name
       p.climb = p.drift = 0
       p.ammo = weapons[p.weapon].capacity
@@ -513,7 +512,6 @@ export class Game {
     a.roar = 0
     a.rush = 0
     a.runBlend = 0
-    a.grasp = 0
     a.alert = alert
     this.enemies.push(a)
     return a
@@ -534,7 +532,7 @@ export class Game {
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
     if (a.hp > 0) {
-      advanceFeet(a, a.x - x, a.z - z, dt)
+      advanceMotion(a, a.x - x, a.z - z, dt)
       // Several simulation steps can run before the renderer recaptures the pose.
       if (a.rig && (x !== a.x || z !== a.z)) {
         for (const key in a.rig) {

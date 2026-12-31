@@ -1,19 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
 import { attacks } from '../src/infected.js'
 
-// Actor creates two canvas decals at import; pose tests only need the skeleton.
-const ctx = new Proxy({}, { get: () => () => ctx })
-globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
-const { Actor } = await import('../src/actors.js')
-delete globalThis.document
+import { actorFor } from './rig.js'
 const dt = 1 / 120
 const neutral = new Quaternion()
-function actorFor(a) {
-  return new Actor(new Group(), a, false, new MeshBasicMaterial())
-}
 function assertHinges(actor) {
   for (const l of actor.limbs) {
     assert.ok(l.shin.rotation.x > 0 && l.shin.rotation.x <= 2.15)
@@ -84,7 +77,7 @@ test('nonlethal swipes tilt the player along the attack without changing aim or 
   const g = new Game()
   const a = g.players[0]
   const actor = actorFor(a)
-  const neutralPose = () => new Vector3(0, 1, 0).applyQuaternion(actor.body.quaternion)
+  const neutralPose = () => new Vector3(0, 1, 0).applyQuaternion(actor.pivot.quaternion)
   actor.update(a, 0)
   const start = neutralPose()
   for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
@@ -93,7 +86,7 @@ test('nonlethal swipes tilt the player along the attack without changing aim or 
     actor.update(a, 0)
     const response = neutralPose().sub(start)
     assert.ok(response.dot(new Vector3(Math.sin(angle), 0, Math.cos(angle))) > 0.14)
-    assert.ok(a.pose.feet.every((f) => f.contact))
+    assert.equal(a.pose.phase, 0)
     assert.equal(a.pose.aim, a.angle)
   }
   actor.dispose()

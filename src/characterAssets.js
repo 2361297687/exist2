@@ -1,8 +1,8 @@
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 import { BufferGeometry, BufferAttribute } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { validateHuman } from './humanoid.js'
-import { attackClip, infectedSkins } from './characterIds.js'
+import { validateHuman, boneNames } from './humanoid.js'
+import { attackClip, infectedSkins, clipWeapons, playerClips } from './characterIds.js'
 import { behaviours } from './infected.js'
 
 // Only the index buffer changes. Keep UVs, normals and skinning attributes shared.
@@ -31,16 +31,15 @@ export function characterAsset(gltf, id) {
   const clips = new Map(gltf.animations.map((c) => [c.name, c]))
   if (clips.size !== gltf.animations.length) throw Error(id + ' · 动作重名')
   for (const clip of clips.values()) {
-    if (!clip.tracks.some((track) => track.name === 'pelvis.position'))
-      throw Error(id + ' · 缺少骨盆轨道 ' + clip.name)
+    const paths = new Set(clip.tracks.map((track) => track.name))
+    const expected = ['pelvis.position', ...boneNames.map((key) => key + '.quaternion')]
+    if (clipWeapons[clip.name]) expected.push('weaponSocket.position', 'weaponSocket.quaternion')
+    for (const key of expected) if (!paths.has(key)) throw Error(id + ' · ' + clip.name + ' 缺少 ' + key)
+    if (paths.size !== clip.tracks.length) throw Error(id + ' · 动作轨道重复 ' + clip.name)
   }
   const role = infectedSkins.indexOf(id)
   const required =
-    role < 0
-      ? ['Run', 'PistolAim', 'BatSwing', 'Hit', 'Resist']
-      : role === 0
-        ? ['Claw', 'Grab', 'Bite']
-        : [attackClip[behaviours[role].attack]]
+    role < 0 ? playerClips : role === 0 ? ['Claw', 'Grab', 'Bite'] : [attackClip[behaviours[role].attack]]
   if (role === 1) required.push('Run')
   for (const name of ['Idle', 'Walk', ...required]) {
     if (!clips.has(name)) throw Error(id + ' · 缺少动作 ' + name)

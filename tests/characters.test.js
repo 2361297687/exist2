@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { AnimationMixer, Group, LoopOnce, Quaternion, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { dress } from '../src/people.js'
+import { rigFor } from './rig.js'
 
 test('portable skins accept both sets of clips and preserve the gameplay rig', async (t) => {
   // The Node test checks the embedded image bytes, not browser image decoding.
@@ -22,7 +22,7 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
     const bytes = await readFile(new URL('../models/' + path + '.glb', import.meta.url))
     const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
     const mesh = gltf.scene.children.find((c) => c.isSkinnedMesh)
-    const rig = dress(new Group(), undefined, variant)
+    const rig = rigFor(new Group(), variant)
     assert.ok(mesh.material.isMeshStandardMaterial)
     for (const map of [mesh.material.map, mesh.material.normalMap, mesh.material.roughnessMap]) {
       assert.ok(map.image.size > 0)
@@ -43,7 +43,7 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
       if (i) assert.equal(b.parent.name, rig.model.skeleton.bones[i].parent.name)
     }
     skins.push({ scene: gltf.scene, mesh })
-    clips.push(...gltf.animations)
+    clips.push(...gltf.animations.slice(0, variant < 0 ? 7 : 5))
   }
   assert.equal(clips.length, 12)
   for (const { scene, mesh } of skins) {

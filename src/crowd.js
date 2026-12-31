@@ -23,6 +23,8 @@ const local = new T.Matrix4(),
   inverse = new T.Matrix4()
 class Batch {
   constructor(scene, model, count) {
+    this.ids = new Int32Array(T.MathUtils.ceilPowerOfTwo(count)).fill(-1)
+    this.versions = new Float64Array(this.ids.length)
     this.capacity = T.MathUtils.ceilPowerOfTwo(count)
     const width = boneNames.length * 4
     this.palette = new T.DataTexture(
@@ -46,9 +48,17 @@ class Batch {
   draw(models) {
     this.mesh.visible = true
     this.mesh.count = models.length
+    let dirty = false
     models.forEach((m, i) => {
       m.visible = false
       this.mesh.setMatrixAt(i, m.matrixWorld)
+      // World translation changes every simulation tick. Local palettes
+      // only change when this slot is reassigned or another pose is sampled.
+      const version = m.userData.poseVersion
+      if (this.ids[i] === m.id && this.versions[i] === version) return
+      this.ids[i] = m.id
+      this.versions[i] = version
+      dirty = true
       inverse.copy(m.matrixWorld).invert()
       const { bones, boneInverses } = m.skeleton
       for (let j = 0; j < bones.length; j++) {
@@ -57,7 +67,7 @@ class Batch {
       }
     })
     this.mesh.instanceMatrix.needsUpdate = true
-    this.palette.needsUpdate = true
+    if (dirty) this.palette.needsUpdate = true
   }
   dispose() {
     this.mesh.removeFromParent()
@@ -85,7 +95,7 @@ export class Crowd {
       m.visible = true
       if (!actor.root.visible || !actor.distant || m.material.transparent || actor.skin.startsWith('local-'))
         continue
-      this.bounds.center.setFromMatrixPosition(m.matrixWorld)
+      this.bounds.copy(m.boundingSphere).applyMatrix4(m.matrixWorld)
       if (!this.frustum.intersectsSphere(this.bounds)) continue
       let group = this.groups.get(m.geometry)
       if (!group) this.groups.set(m.geometry, (group = { models: [] }))

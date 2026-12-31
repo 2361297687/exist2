@@ -5,7 +5,7 @@ import { Game, weapons } from '../src/game.js'
 import { damageScale } from '../src/ballistics.js'
 import { Cover } from '../src/cover.js'
 import { bodyContacts, capture, spreadAngle } from '../src/targeting.js'
-import { dress } from '../src/people.js'
+import { rigFor } from './rig.js'
 import { startAttack } from '../src/infected.js'
 
 function setup(name = 'Pistol') {
@@ -32,7 +32,7 @@ function setup(name = 'Pistol') {
 function skeleton(a) {
   const root = new Group()
   root.position.set(a.x, 0, a.z)
-  const actor = { root, ...dress(root, new MeshBasicMaterial(), 0) }
+  const actor = { root, ...rigFor(root, 0) }
   actor.model.position.y = 0.94
   a.rig = capture(actor)
   return a.rig
