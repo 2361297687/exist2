@@ -42,6 +42,17 @@
           <p>E &nbsp; Interact　 R &nbsp; Reload　 M &nbsp; Sound　 Tab &nbsp; Direction</p>
           <p>Player 2　 Arrow keys &nbsp; Move　 . &nbsp; Fire　 / &nbsp; Interact</p>
         </div>
+        <details id="wardrobe">
+          <summary>Character skins · 角色换肤</summary>
+          <div>
+            <select id="subject" aria-label="选择角色"></select>
+            <select id="costume" aria-label="选择外观"></select>
+            <button id="applySkin">应用</button>
+            <button id="importSkin">导入 GLB</button>
+            <input id="skinFile" type="file" accept=".glb" hidden />
+          </div>
+          <output id="skinState"></output>
+        </details>
         <div class="buttons">
           <button id="resume">Resume</button><button id="join">Add player 2</button>
           <button id="range">Range test</button><button id="chase" hidden>Start chase</button>

@@ -11,6 +11,10 @@ import {
   MathUtils,
 } from 'three'
 
+import { behaviours, attacks } from '../src/infected.js'
+import { infectedPose, infectedArm } from '../src/infectedPose.js'
+import { attackClip } from '../src/characterIds.js'
+
 const tau = 2 * Math.PI
 const { sin, cos, PI } = Math
 const vec = (...v) => new Vector3(...v)
@@ -448,10 +452,83 @@ const clipSets = [
   { Idle: 5.13, Walk: 1.54, Claw: 1.1, Grab: 0.61, Bite: biteDuration },
 ]
 
-export function motions(rig, infected, socket) {
+// Sample the same attack envelope that schedules game contact. World travel
+// stays on the actor, never on an animation root.
+function stylePose(rig, variant, name, phase, duration) {
+  const style = behaviours[variant]
+  const action =
+    name === attackClip[style.attack]
+      ? {
+          kind: style.attack,
+          time: phase * duration,
+          hand: 1,
+          span: 0.73,
+          travel: attacks[style.attack].travel,
+          connected: true,
+        }
+      : null
+  const running = name === 'Run',
+    moving = running || name === 'Walk'
+  const swing = sin(phase * tau)
+  const pose = {
+    phase,
+    weight: +moving,
+    front: +moving,
+    bank: 0,
+    load: swing,
+    drive: cos(phase * tau) * Number(moving),
+    stepLift: 0,
+  }
+  const frame = infectedPose({
+    style,
+    variant,
+    clock: swing * 0.62,
+    runBlend: +running,
+    grasp: +running,
+    roar: 0,
+    pose,
+    action,
+    hand: 1,
+  })
+  const { lean, twist, bank, nod, tilt, jaw, crouch, shift, jump } = frame
+  if (moving) walk(rig, phase, !running, running)
+  else
+    balance(
+      rig,
+      vec(shift, 0.887 - crouch, 0.055 * frame.hit),
+      rot(0, 0.38 * twist),
+      rot(),
+      rot(),
+      [-1, 1].map((s) => placeFoot(s, s * 0.148, s * 0.113, s * 0.147, s < 0 ? 0.22 * frame.hit : 0)),
+    )
+  rig.pelvis.position.y += jump
+  rig.body.quaternion
+    .copy(rig.pelvis.quaternion)
+    .invert()
+    .multiply(rot(lean, twist, bank))
+  rig.head.quaternion.copy(rot(-0.54 * lean + nod, -0.74 * twist, tilt - 0.6 * bank))
+  const angle = rig.head.quaternion.angleTo(rot())
+  if (angle > 0.78) rig.head.quaternion.slerp(rot(), 1 - 0.78 / angle)
+  rig.jaw.rotation.x = jaw
+  for (const limb of rig.limbs) infectedArm(limb, pose, frame, rig.pelvis.position.y + 0.092)
+}
+
+export function motions(rig, variant, socket) {
+  const infected = variant >= 0
+  let clips = clipSets[+infected]
+  if (variant > 0) {
+    const { attack, speed } = behaviours[variant]
+    const { wind, drive, rest } = attacks[attack]
+    clips = {
+      Idle: 4.5,
+      Walk: 1.48 / speed,
+      ...(variant === 1 ? { Run: 0.67 } : {}),
+      [attackClip[attack]]: wind + drive + rest,
+    }
+  }
   const channels = rig.model.skeleton.bones.map((b) => [b, 'quaternion', QuaternionKeyframeTrack])
   channels.push([rig.pelvis, 'position', VectorKeyframeTrack])
-  return Object.entries(clipSets[+infected]).map(([name, duration]) => {
+  return Object.entries(clips).map(([name, duration]) => {
     const tracks = channels.slice()
     if (name === 'BatSwing' || name === 'PistolAim') {
       tracks.push([socket, 'position', VectorKeyframeTrack], [socket, 'quaternion', QuaternionKeyframeTrack])
@@ -462,7 +539,8 @@ export function motions(rig, infected, socket) {
     for (let frame = 0; frame <= count; frame++) {
       const phase = frame / count
       times.push(duration * phase)
-      if (name === 'Walk' || name === 'Run') walk(rig, phase, infected, name === 'Run')
+      if (variant > 0) stylePose(rig, variant, name, phase, duration)
+      else if (name === 'Walk' || name === 'Run') walk(rig, phase, infected, name === 'Run')
       else if (infected) biter(rig, phase, name)
       else if (name === 'Resist') resist(rig, phase)
       else if (name === 'BatSwing') swing(rig, phase, socket)

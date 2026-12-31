@@ -17,7 +17,7 @@ export function garmentUVs(geometry) {
   for (const [k, { first, width }] of parts.entries()) {
     const end = parts[k + 1]?.first ?? position.count
     const tile = surface.getX(first)
-    const jacket = tile === 3 || tile === 6
+    const jacket = tile === 3 || tile === 4 || tile === 6
     const panel = jacket && !coat
     coat ||= panel
     if (width <= 10 || !(jacket || tile === 5 || tile === 12 || tile === 13)) continue
@@ -191,8 +191,8 @@ export function finishMaps(canvas, tiles, span, infected) {
   const grain = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296 - 0.5
   for (const [tile, { left, top }] of tiles) {
     const panel = tile === 14
-    const coat = tile === 3 || tile === 6 || panel
-    const skin = tile < 2 || tile === 10
+    const coat = tile === 3 || tile === 4 || tile === 6 || panel
+    const skin = tile <= 2 || tile === 10
     const fabric = coat || tile === 12 || tile === 5 || tile === 13
     const rough = skin
       ? 0.64
@@ -220,7 +220,7 @@ export function finishMaps(canvas, tiles, span, infected) {
         let tone = 1,
           stain = 0,
           gloss = 0
-        if (tile < 2) {
+        if (tile <= 2) {
           const eye = bell((Math.abs(u - 0.5) - 0.101) / 0.045) * bell((v - 0.527) / 0.024)
           const lip = bell((u - 0.5) / 0.099) * bell((v - 0.796) / 0.035)
           gloss = 0.126 * eye + 0.21 * lip + 0.071 * bell((u - 0.5) / 0.062) * bell((v - 0.638) / 0.084)

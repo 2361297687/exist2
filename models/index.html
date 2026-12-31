@@ -2,7 +2,8 @@
 <html lang="zh-CN">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Night Service · 角色预览</title>
+  <link rel="icon" href="data:," />
+  <title>Night Service · 角色测试场</title>
   <style>
     * {
       box-sizing: border-box;
@@ -42,6 +43,9 @@
       letter-spacing: 3px;
       font-size: 13px;
       color: #f9bd74;
+    }
+    output {
+      color: #ffd8a9;
     }
     small {
       color: #afbbc0;
@@ -91,14 +95,22 @@
   </style>
   <main>
     <header>
-      <b>NIGHT SERVICE</b><span>玩家　×　撕咬型丧尸</span><small>拖动旋转 · 滚轮缩放 · 右键平移</small>
+      <b>NIGHT SERVICE</b
+      ><label
+        >左
+        <select id="left"></select></label
+      ><label
+        >右
+        <select id="right"></select
+      ></label>
+      <output id="result">加载角色中…</output><small>拖动旋转 · 滚轮缩放 · 右键平移</small>
     </header>
     <canvas></canvas>
     <footer>
       <select aria-label="外观" id="skin">
         <option>双人对照</option>
-        <option>玩家</option>
-        <option>撕咬型丧尸</option>
+        <option>仅左侧</option>
+        <option>仅右侧</option>
       </select>
       <select aria-label="动作" id="motion"></select>
       <select id="speed" aria-label="播放速度">

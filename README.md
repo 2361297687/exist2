@@ -6,6 +6,12 @@
 
 [完整游戏手册与本轮更新](game.md)
 
+## 角色与换肤
+
+按 Esc 进入「角色换肤」，可以给单个角色或全部在场丧尸换外观。支持八套内置 GLB 和符合[骨骼规范](models/README.md)的本地 GLB。换肤保留当前角色的行为、装备、弹药、生命、动作进度与物理状态。
+
+[打开角色测试场](https://2361297687.github.io/exist2/models/) 对照任意两个模型。选择动作、调慢播放或暂停拖动，点击身体可检查六区命中和倍率。开发时访问 `/models/`。执行 `npm run build:site` 一起构建游戏和模型测试场。
+
 ## 击退距离测试
 
 [进入门外靶场](https://2361297687.github.io/exist2/?range) 后默认装备左轮手枪。可通过下方链接直接选择武器，也可以在普通游戏中拿起武器，按 Esc 选择 Range test，带着当前武器重新开局。
@@ -70,7 +76,7 @@ npm run dev
 
 ## 人物和步态
 
-主角、同伴和六种僵尸使用带权重的骨骼蒙皮模型。衣袖和裤腿在关节处连续弯曲。两张为游戏生成的贴图集 `people.webp` 和 `detail.webp` 提供面部、皮肤、毛发、针织物、牛仔布、皮革及破损面料的纹理。面部细节按眼眶、鼻梁、嘴唇和下颌的形状对齐。远处的僵尸使用简化网格。
+主角、同伴和六种丧尸使用独立 GLB，每个文件内嵌蒙皮、18 根骨骼、预制动作与 PBR 贴图。角色控制器将预制步态、攻击和实时瞄准、持械、受伤及倒地结合。远处同外观丧尸共享简化网格，使用独立的骨骼矩阵进行实例化绘制。
 
 原地瞄准时，髋部、上身和枪口同步转向。双脚随身体旋转，不触发踏步。正常前进时，走路约 0.09 秒达到全速，冲刺约 0.13 秒。松键后在约 0.07 至 0.10 秒内制动，突然反向会先蹬地刹住再起步。侧移、倒退时步幅缩短。移动中小幅瞄准优先转肩，大幅转身时腰髋参与、身体侧倾，急转身会短暂降速。落脚时屈膝承重，双脚的前后距离决定对侧手臂的摆幅。手臂和腿部采用两段逆向运动学。
 
@@ -183,6 +189,7 @@ npm run dev
 - `src/motion.js` 和 `src/actors.js` 计算步态、瞄准及骨骼姿势。
 - `src/infected.js`、`src/infectedPose.js` 和 `src/infectedArms.js` 控制追击、攻击判定、身体姿态和手臂动作。
 - `src/targeting.js` 负责骨骼命中、射线和准星后坐力，`src/impact.js` 计算冲击力度，`src/ragdoll.js` 模拟关节运动与落地碰撞。
-- `src/people.js`、`src/tailoring.js` 和 `src/skin.js` 构建人物网格、骨骼和材质。
+- `src/characterAssets.js`、`src/humanoid.js` 负责资源缓存与骨骼校验，`src/characterAnimation.js`、`src/characterBody.js` 和 `src/crowd.js` 负责动作混合、角色物理和实例化。
+- `src/people.js`、`src/tailoring.js` 与 `scripts/character*.js` 用于生成和导出模型。
 - `src/gear.js` 和 `src/effects.js` 负责武器、粒子和声音。
 - `src/art.js` 和 `src/surfaces.js` 负责几何体构造、分区合批、程序纹理和光照。

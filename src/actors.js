@@ -1,7 +1,9 @@
+import { applyMotion } from './characterAnimation.js'
 import { reloadFrame } from './reload.js'
 import { infectedPose, infectedArm } from './infectedPose.js'
 import { impactFrame } from './impact.js'
-import { Ragdoll, drawRagdoll } from './ragdoll.js'
+import { CharacterBody } from './characterBody.js'
+import { drawRagdoll } from './ragdoll.js'
 import { capture } from './targeting.js'
 import * as T from 'three'
 import { group, decal, cloud, canvasMap, PI } from './art.js'
@@ -9,6 +11,8 @@ import { lamps } from './surfaces.js'
 import { firearm } from './gear.js'
 import { moveChain } from './sawModel.js'
 import { weapons } from './game.js'
+import { bindHuman } from './humanoid.js'
+import { motionId } from './characterIds.js'
 import { dress } from './people.js'
 import { sawFrame } from './chainsaw.js'
 import { meleeFrame, tools } from './melee.js'
@@ -301,14 +305,40 @@ function castShadow(o, a, fall) {
   cast.scale.set(1.29, length, 1)
   cast.material.opacity = Math.min(0.72, power * 0.72 + 0.13) * (1 - fall)
 }
-export class Actor {
-  constructor(scene, a, second, material) {
+export class CharacterController extends CharacterBody {
+  constructor(scene, a, second, material, library, initialSkin) {
+    super(a)
+    this.library = library
+    this.behavior = motionId(a, second)
+    this.request = 0
     this.root = group(scene)
     this.shadow = decal(this.root, cloud, 0x030208, 0, 0.015, 0, 1.31, 0.86, 0.83)
     this.cast = decal(this.root, silhouette, 0x07050c, 0, 0.013, 0, 1, 1, 0.7)
     this.pivot = group(this.root)
-    Object.assign(this, dress(this.pivot, material, a.monster ? a.variant : -1, second))
+    if (library) {
+      const wanted = initialSkin ?? this.behavior
+      const skin = library.get(wanted) ?? library.get(a.monster ? 'biter' : 'survivor')
+      Object.assign(this, bindHuman(this.pivot, skin.material, skin.geometry))
+      this.skin = skin.id
+      if (this.skin !== wanted) this.setSkin(wanted).catch(console.error)
+      if (wanted !== this.behavior) library.load(this.behavior).catch(console.error)
+    } else {
+      // The mesh generator is also used by offline pose tests.
+      Object.assign(this, dress(this.pivot, material, a.monster ? a.variant : -1, second))
+    }
     this.grip = group(this.body)
+  }
+  async setSkin(id) {
+    const version = ++this.request
+    const asset = await this.library.load(id)
+    if (version !== this.request || this.disposed) return false
+    // Keep this skeleton, grip, simulation and in-flight animation intact.
+    this.geometry = asset.geometry
+    this.model.geometry = this.geometry(this.distant)
+    this.model.material = asset.material
+    this.skin = asset.id
+    this.nextPose = 0
+    return true
   }
   barrel() {
     if (!this.muzzle) return
@@ -317,11 +347,36 @@ export class Actor {
     return { origin, direction }
   }
   dispose() {
+    this.disposed = true
     this.chain?.dispose()
     this.root.removeFromParent()
     this.shadow.material.dispose()
     this.cast.material.dispose()
     this.model.skeleton.dispose()
+  }
+  advance(t, distance) {
+    const a = this.entity
+    const distant = !!(
+      a.monster &&
+      distance > 5.5 &&
+      a.hp > 0 &&
+      !a.action &&
+      !a.interrupted &&
+      !a.impact &&
+      !a.stumble &&
+      !a.roar &&
+      !a.tackleHit
+    )
+    this.model.geometry = this.geometry(distant)
+    this.distant = distant
+    if (distant && a.rig && t < this.nextPose) {
+      // Game.move translates the live contact capsules on every simulation tick.
+      this.root.position.set(a.x, 0, a.z)
+      this.root.updateMatrixWorld(true)
+      return
+    }
+    this.nextPose = distant ? t + 1 / (distance > 12 ? 12 : 24) : 0
+    this.update(a, t)
   }
   update(a, t) {
     const { body, head, grip, limbs, pelvis } = this
@@ -338,7 +393,7 @@ export class Actor {
           a.rig = capture(this)
         }
         this.lastHit = impact
-        this.ragdoll = a.ragdoll ??= new Ragdoll(a.rig, impact)
+        this.ragdoll = this.knockDown(impact)
       }
       this.ragdoll.advance(a.dead)
       drawRagdoll(this, a, this.ragdoll)
@@ -467,6 +522,56 @@ export class Actor {
     limitRotation(head, zombie ? 0.79 : 0.68)
     if (fall) head.quaternion.slerp(end.setFromEuler(angles.set(0.042, 0.46 * Math.cos(a.x), -0.094)), fall)
 
+    // Set unarmed arm poses before blending. Solve weapons after the torso
+    // has settled so the barrel and melee collision path remain authoritative.
+    for (const l of limbs) {
+      const { s, arm, fore, hand } = l
+      if (tool) continue
+      l.knuckles.rotation.z = 0
+      if (armed) continue
+      if (zombie) {
+        infectedArm(l, g, stance, this.model.position.y + body.position.y)
+        const wound = a.wounds?.['arm' + s]
+        if (wound) {
+          arm.quaternion.slerp(end.setFromEuler(angles.set(-0.14 - stance.lean, 0, s * 0.14)), wound)
+          fore.rotation.x += (-0.38 - fore.rotation.x) * wound
+        }
+        if (pose) {
+          arm.quaternion.premultiply(end.setFromEuler(angles.set(pose['armX' + s], 0, pose['armZ' + s])))
+        }
+      } else {
+        const swing = -s * g.armDrive
+        const run = weight * g.sprint
+        // Walk with relaxed elbows. At speed the forearm folds closer
+        // to the ribs while the opposite leg drives the shoulder.
+        arm.rotation.set(
+          0.123 + 0.072 * weight + (0.43 + 0.094 * run) * swing + 0.045 * s * g.bank,
+          s * 0.065 - 0.083 * g.bank,
+          s * (0.13 + 0.052 * weight) + 0.045 * g.passing - 0.032 * g.bank,
+          'YXZ',
+        )
+        fore.rotation.set(-0.316 - 0.257 * weight - 0.49 * run + 0.15 * swing, 0, 0)
+        hand.rotation.set(-0.047 + 0.069 * swing, 0, -0.043 * g.bank)
+      }
+      if (fall) {
+        // At rest the impact axis points into the ground. The higher
+        // shoulder needs more reach down than the one under the body.
+        const spread = 0.41 * Math.sin(a.x + s * 2.37) - 0.32
+        basis.copy(pelvis.quaternion).multiply(body.quaternion)
+        const normal = pole.set(side, 0, front)
+        const y = this.pivot.position.y - aim.copy(arm.position).applyQuaternion(basis).dot(normal)
+        const drop = clamp((y - 0.074) / 0.626, -0.36, 0.78)
+        joint
+          .set(s * front, spread, -s * side)
+          .setLength(Math.sqrt(1 - drop * drop))
+          .addScaledVector(normal, drop)
+          .applyQuaternion(basis.invert())
+        arm.quaternion.slerp(end.setFromUnitVectors(down, joint), fall)
+        fore.quaternion.slerp(end.setFromEuler(angles.set(-0.072, 0, s * 0.16)), fall)
+        hand.quaternion.slerp(identity, fall)
+      }
+    }
+    applyMotion(this, a, t)
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
       (pistol ? -0.03 : -0.088) - 0.052 * reload + 0.01 * g.load - 0.016 * g.bank - 0.059 * struggle,
@@ -522,55 +627,13 @@ export class Actor {
         )
     }
     if (this.feed) handleAmmo(grip, this.feed, a.weapon, cycle)
-    for (const l of limbs) {
-      const { s, arm, fore, hand } = l
-      if (tool) continue
-      l.knuckles.rotation.z = 0
-      if (armed) {
-        const offset = s < 0 ? 0 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
+    if (armed && !tool)
+      for (const l of limbs) {
+        const offset = l.s < 0 ? 0 : pistol ? 0.046 : a.weapon === 'SMG' ? 0.19 : 0.221
         reach(l, grip, offset, cycle)
-      } else if (zombie) {
-        infectedArm(l, g, stance, this.model.position.y + body.position.y)
-        const wound = a.wounds?.['arm' + s]
-        if (wound) {
-          arm.quaternion.slerp(end.setFromEuler(angles.set(-0.14 - stance.lean, 0, s * 0.14)), wound)
-          fore.rotation.x += (-0.38 - fore.rotation.x) * wound
-        }
-        if (pose) {
-          arm.quaternion.premultiply(end.setFromEuler(angles.set(pose['armX' + s], 0, pose['armZ' + s])))
-        }
-      } else {
-        const swing = -s * g.armDrive
-        const run = weight * g.sprint
-        // Walk with relaxed elbows. At speed the forearm folds closer
-        // to the ribs while the opposite leg drives the shoulder.
-        arm.rotation.set(
-          0.123 + 0.072 * weight + (0.43 + 0.094 * run) * swing + 0.045 * s * g.bank,
-          s * 0.065 - 0.083 * g.bank,
-          s * (0.13 + 0.052 * weight) + 0.045 * g.passing - 0.032 * g.bank,
-          'YXZ',
-        )
-        fore.rotation.set(-0.316 - 0.257 * weight - 0.49 * run + 0.15 * swing, 0, 0)
-        hand.rotation.set(-0.047 + 0.069 * swing, 0, -0.043 * g.bank)
       }
-      if (fall) {
-        // At rest the impact axis points into the ground. The higher
-        // shoulder needs more reach down than the one under the body.
-        const spread = 0.41 * Math.sin(a.x + s * 2.37) - 0.32
-        basis.copy(pelvis.quaternion).multiply(body.quaternion)
-        const normal = pole.set(side, 0, front)
-        const y = this.pivot.position.y - aim.copy(arm.position).applyQuaternion(basis).dot(normal)
-        const drop = clamp((y - 0.074) / 0.626, -0.36, 0.78)
-        joint
-          .set(s * front, spread, -s * side)
-          .setLength(Math.sqrt(1 - drop * drop))
-          .addScaledVector(normal, drop)
-          .applyQuaternion(basis.invert())
-        arm.quaternion.slerp(end.setFromUnitVectors(down, joint), fall)
-        fore.quaternion.slerp(end.setFromEuler(angles.set(-0.072, 0, s * 0.16)), fall)
-        hand.quaternion.slerp(identity, fall)
-      }
-    }
     if (zombie) a.rig = capture(this, a.rig)
   }
 }
+
+export { CharacterController as Actor }

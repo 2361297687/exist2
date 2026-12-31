@@ -384,3 +384,36 @@ button:focus-visible {
   border-inline: 2px solid currentColor;
   margin: auto;
 }
+
+#overlay {
+  overflow: auto;
+  touch-action: pan-y;
+}
+#wardrobe {
+  margin: 1em auto;
+  max-width: min(94vw, 680px);
+}
+#wardrobe summary {
+  cursor: pointer;
+  color: #edc794;
+  padding: 0.5em;
+}
+#wardrobe div {
+  display: flex;
+  gap: 0.4em;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#wardrobe select {
+  max-width: 90%;
+  background: #16181e;
+  color: inherit;
+  border: 1px solid #aa92785c;
+  padding: 0.52em;
+}
+#wardrobe output {
+  display: block;
+  margin-top: 0.6em;
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}

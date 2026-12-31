@@ -1,5 +1,5 @@
 import { beginReload, advanceReload } from './reload.js'
-import { Ragdoll } from './ragdoll.js'
+import { CharacterBody } from './characterBody.js'
 import { advanceSaw } from './chainsaw.js'
 import { advanceMelee, startSwing } from './melee.js'
 import { fire } from './ballistics.js'
@@ -117,27 +117,63 @@ export const door = { x: 13.65, z: 4.25 }
 const streetEncounters = {
   shambler: {
     approach: { x: 18.5, z: 9 },
-    positions: [[20.45, 14.2], [16.7, 15.9], [23.3, 16.3], [19, 18.4], [22.1, 19.7]],
+    positions: [
+      [20.45, 14.2],
+      [16.7, 15.9],
+      [23.3, 16.3],
+      [19, 18.4],
+      [22.1, 19.7],
+    ],
   },
   limper: {
     approach: { x: 27, z: 21.5 },
-    positions: [[29.8, 20.5], [32.2, 22.3], [33.6, 19.6], [36, 21.5], [37.6, 18.8]],
+    positions: [
+      [29.8, 20.5],
+      [32.2, 22.3],
+      [33.6, 19.6],
+      [36, 21.5],
+      [37.6, 18.8],
+    ],
   },
   runner: {
     approach: { x: 41.5, z: 21.5 },
-    positions: [[44, 21.8], [45.4, 17.5], [47.2, 21.7], [48.7, 18.2], [50.9, 21.6]],
+    positions: [
+      [44, 21.8],
+      [45.4, 17.5],
+      [47.2, 21.7],
+      [48.7, 18.2],
+      [50.9, 21.6],
+    ],
   },
   brute: {
     approach: { x: 55, z: 19.2 },
-    positions: [[58, 16], [60, 21.2], [61.7, 17], [64.5, 20.3], [65.8, 14.5]],
+    positions: [
+      [58, 16],
+      [60, 21.2],
+      [61.7, 17],
+      [64.5, 20.3],
+      [65.8, 14.5],
+    ],
   },
   stalker: {
     approach: { x: 65.8, z: 10 },
-    positions: [[67.6, 6.6], [61.7, 5.2], [66.1, 3.5], [63.4, 0.8], [69.2, 2.4]],
+    positions: [
+      [67.6, 6.6],
+      [61.7, 5.2],
+      [66.1, 3.5],
+      [63.4, 0.8],
+      [69.2, 2.4],
+    ],
   },
   weaver: {
     approach: { x: 65.8, z: -5 },
-    positions: [[65.6, -8.8], [62.4, -10.3], [69.2, -12.1], [66.3, -14.2], [62.5, -17.6]],
+    positions: [
+      [65.6, -8.8],
+      [62.4, -10.3],
+      [69.2, -12.1],
+      [66.3, -14.2],
+      [62.5, -17.6],
+    ],
   },
 }
 
@@ -555,7 +591,7 @@ export class Game {
     hit.hits = contact?.hits
     if (hit.hits && !hit.lethal) wound(a, hit)
     if (followup) {
-      a.ragdoll.strike(hit)
+      CharacterBody.for(this, a).strike(hit)
       this.events.push({
         type: 'blood',
         slope,
@@ -577,7 +613,7 @@ export class Game {
       hit.walls = this.blocks.filter(
         ([x0, z0, x1, z1]) => x0 < a.x + 9 && x1 > a.x - 9 && z0 < a.z + 9 && z1 > a.z - 9,
       )
-      if (a.rig) a.ragdoll = new Ragdoll(a.rig, hit)
+      if (a.rig) CharacterBody.for(this, a).knockDown(hit)
     }
     interrupt(a)
     if (a.hp <= 0) p.kills++
@@ -656,13 +692,7 @@ export class Game {
       a.dead += dt
       if (a.ragdoll) {
         const rag = a.ragdoll
-        const landed = rag.landed
-        rag.advance(a.dead)
-        const left = rag.points['hip-1'],
-          right = rag.points.hip1
-        a.x = (left.x + right.x) * 0.5
-        a.z = (left.z + right.z) * 0.5
-        if (!landed && rag.landed) {
+        if (CharacterBody.for(this, a).advanceFall()) {
           this.events.push({
             type: 'skid',
             x: a.x,

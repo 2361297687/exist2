@@ -20,5 +20,10 @@ const html = output
 fs.mkdirSync('dist/models', { recursive: true })
 fs.writeFileSync(
   'dist/models/index.html',
-  html + '\n<!--' + fs.readFileSync('node_modules/three/LICENSE', 'utf8') + '-->',
+  html +
+    '\n<!--' +
+    fs.readFileSync('node_modules/three/LICENSE', 'utf8') +
+    '\n' +
+    fs.readFileSync('node_modules/meshoptimizer/LICENSE.md', 'utf8') +
+    '-->',
 )

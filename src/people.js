@@ -1,4 +1,4 @@
-import * as T from 'three'
+import { bindHuman, boneNames as names } from './humanoid.js'
 import { Tailor, soft, bell } from './tailoring.js'
 
 const sides = [-1, 1],
@@ -11,13 +11,6 @@ const webbing = [5, 0x8e8171, 0.77, 0.16],
   canvas = [5, 0xb6bdac, 1.18, 0.19]
 const wool = [13, 0xbdbabc, 1.47, 0.17],
   thread = [9, 0x574335, 1, 0.21]
-const names = [
-  'pelvis',
-  'chest',
-  'head',
-  'jaw',
-  ...sides.flatMap((s) => ['thigh', 'shin', 'foot', 'arm', 'fore', 'hand', 'knuckles'].map((n) => n + s)),
-]
 const patterns = new Map()
 const jacketDye = [0x99a3ba, 0x92abb4, 0xbe826e, 0xd0c8b9, 0xa48b69, 0x90a28a]
 const faceDye = [0xe5e0d3, 0xbdbeb9, 0xcac5bd, 0xc5c4bd, 0xd2cebe, 0xddd9c9]
@@ -833,33 +826,5 @@ export function dress(parent, material, variant = -1, second = false) {
     if (!patterns.has(id)) patterns.set(id, pattern(variant, second, coarse))
     return patterns.get(id)
   }
-  const model = new T.SkinnedMesh(geometry(variant >= 0), material)
-  const bones = {}
-  function joint(name, parent, x, y, z = 0) {
-    const b = new T.Bone()
-    b.position.set(x, y, z)
-    b.name = name
-    parent.add(b)
-    bones[name] = b
-    return b
-  }
-  const pelvis = joint('pelvis', model, 0, 0)
-  const body = joint('chest', pelvis, 0, 0.092)
-  const head = joint('head', body, 0, 0.489, 0.044)
-  const jaw = joint('jaw', head, 0, 0.093, 0.034)
-  const limbs = sides.map((s) => {
-    const thigh = joint('thigh' + s, pelvis, s * 0.094, 0)
-    const shin = joint('shin' + s, thigh, 0, -0.43)
-    const foot = joint('foot' + s, shin, 0, -0.43)
-    const arm = joint('arm' + s, body, s * 0.207, 0.388)
-    const fore = joint('fore' + s, arm, 0, -0.302)
-    const hand = joint('hand' + s, fore, 0, -0.324)
-    const knuckles = joint('knuckles' + s, hand, 0, -0.064)
-    return { s, thigh, shin, foot, arm, fore, hand, knuckles }
-  })
-  model.updateMatrixWorld(true)
-  model.bind(new T.Skeleton(names.map((n) => bones[n])))
-  model.boundingSphere = new T.Sphere(new T.Vector3(), 1.54)
-  parent.add(model)
-  return { body, head, jaw, pelvis, limbs, model, geometry }
+  return bindHuman(parent, material, geometry, variant >= 0)
 }

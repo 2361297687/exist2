@@ -1,5 +1,6 @@
 import { Box3, Ray, Vector3 } from 'three'
-import { bodyContacts, multipliers, spreadAngle, targets } from './targeting.js'
+import { CharacterBody } from './characterBody.js'
+import { multipliers, spreadAngle, targets } from './targeting.js'
 
 export function damageScale(w, distance) {
   const u = Math.min(1, Math.max(0, (distance - w.effective) / (w.range - w.effective)))
@@ -42,7 +43,7 @@ function contacts(game, ray, limit) {
   for (const a of game.enemies) {
     const rig = targets(a)
     if (rig) {
-      if (ray.distanceSqToPoint(rig.waist) <= 3) hits.push(...bodyContacts(a, ray, limit))
+      if (ray.distanceSqToPoint(rig.waist) <= 3) hits.push(...CharacterBody.for(game, a).contacts(ray, limit))
     } else if (a.hp > 0) {
       const d = Math.hypot(direction.x, direction.z)
       const dx = a.x - origin.x,
@@ -151,17 +152,15 @@ export function fire(game, p, w, sight) {
         const transfer = energy - remaining
         if (!groups.has(h.a)) groups.set(h.a, [])
         const { a, ...contact } = h
-        groups
-          .get(a)
-          .push({
-            ...contact,
-            angle,
-            slope,
-            direction: ray.direction,
-            damage: w.damage * energy * multipliers[h.region] * damageScale(w, h.depth),
-            transfer,
-            weight: transfer * Math.exp(-h.depth / 9.5),
-          })
+        groups.get(a).push({
+          ...contact,
+          angle,
+          slope,
+          direction: ray.direction,
+          damage: w.damage * energy * multipliers[h.region] * damageScale(w, h.depth),
+          transfer,
+          weight: transfer * Math.exp(-h.depth / 9.5),
+        })
       } else {
         if (h.material === 'glass') glass.push(h)
         game.events.push({ type: 'surface', ...h, direction: ray.direction })

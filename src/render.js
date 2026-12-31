@@ -1,6 +1,8 @@
-import { characterMaterial } from './skin.js'
+import { Crowd } from './crowd.js'
+import { CharacterAssets } from './characterAssets.js'
+import { infectedSkins } from './characterIds.js'
 import * as T from 'three'
-import { Actor } from './actors.js'
+import { CharacterController } from './actors.js'
 import { house, setLens, frameCamera } from './house.js'
 import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
@@ -11,9 +13,16 @@ import { sightLine } from './targeting.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
-  const files = import.meta.glob('../assets/*.webp', { eager: true, query: '?url', import: 'default' })
-  return Object.fromEntries(
-    await Promise.all(
+  const files = import.meta.glob(['../assets/*.webp', '!../assets/people.webp', '!../assets/detail.webp'], {
+    eager: true,
+    query: '?url',
+    import: 'default',
+  })
+  const library = new CharacterAssets(
+    import.meta.glob('../models/*/*.glb', { eager: true, query: '?url', import: 'default' }),
+  )
+  const [textures] = await Promise.all([
+    Promise.all(
       Object.entries(files).map(async ([path, url]) => {
         const file = path.split('/').pop().split('.')[0]
         const tex = await loader.loadAsync(url)
@@ -22,7 +31,10 @@ export async function loadAssets() {
         return [file, tex]
       }),
     ),
-  )
+    library.load('survivor'),
+    library.load('biter'),
+  ])
+  return { ...Object.fromEntries(textures), library }
 }
 export class View {
   constructor(canvas, textures) {
@@ -39,7 +51,8 @@ export class View {
     this.rain = rain(scene)
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
-    this.characterMaterial = characterMaterial(textures.people, textures.detail)
+    this.library = textures.library
+    this.crowd = new Crowd(scene)
     this.focus = new T.Vector3()
     this.ray = new T.Raycaster()
     this.plane = new T.Plane(new T.Vector3(0, 1, 0), -1.19)
@@ -106,6 +119,7 @@ export class View {
     const outside = game.started
     if (game.cover !== this.cover) {
       game.cover = this.cover
+      game.controllers = actors
       game.barrel = (p) => {
         const actor = actors.get(p)
         if (!actor) return
@@ -129,15 +143,16 @@ export class View {
         actors.delete(a)
       }
     for (const a of active) {
-      if (!actors.has(a)) actors.set(a, new Actor(scene, a, a === game.players[1], this.characterMaterial))
+      if (!actors.has(a)) {
+        const skin = game.rangeTest && a.monster ? infectedSkins[a.variant] : undefined
+        actors.set(a, new CharacterController(scene, a, a === game.players[1], null, this.library, skin))
+      }
       const actor = actors.get(a)
       actor.root.visible =
         !a.monster || !!a.ragdoll?.falling || game.players.some((k) => distance(a, k) < shotRange + 4)
       if (!actor.root.visible && a.hp > 0) a.rig = null
       if (actor.root.visible) {
-        const distant = a.monster && game.players.every((k) => distance(k, a) > 5.5)
-        actor.model.geometry = actor.geometry(distant)
-        actor.update(a, game.elapsed)
+        actor.advance(game.elapsed, a.monster ? Math.min(...game.players.map((k) => distance(k, a))) : 0)
       }
     }
     this.house(game, dt)
@@ -163,6 +178,7 @@ export class View {
     const x = this.focus.x,
       z = this.focus.z
     frameCamera(camera, x + k * (Math.random() - 0.5), z + k * (Math.random() - 0.5), this.zoom)
+    this.crowd.draw(actors, camera)
     this.hero.position.set(p.x - 0.3, 2.7, p.z - 0.86)
     street.visible = outside
     ground.floor.visible = outside

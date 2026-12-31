@@ -12,7 +12,10 @@ const chunk = output.find((file) => file.type === 'chunk' && file.isEntry)
 const style = output.find((file) => file.fileName.endsWith('.css'))
 const entry = output.find((file) => file.fileName === 'index.html')
 if (output.length !== 3 || !chunk || !style || !entry) throw new Error('Unexpected build layout')
-const license = await readFile('node_modules/three/LICENSE', 'utf8')
+const license =
+  (await readFile('node_modules/three/LICENSE', 'utf8')) +
+  '\n' +
+  (await readFile('node_modules/meshoptimizer/LICENSE.md', 'utf8'))
 const html = entry.source
   .replace(
     /<script [^>]*src="[^"]+"[^>]*><\/script>/,

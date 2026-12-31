@@ -1,10 +1,10 @@
 import * as T from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { CharacterAssets } from '../src/characterAssets.js'
+import { skinNames } from '../src/characterIds.js'
+import { rigParts } from '../src/humanoid.js'
+import { capture, bodyContacts, multipliers } from '../src/targeting.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { firearm } from '../src/gear.js'
-import survivor from './player/survivor.glb?url'
-import biter from './zombies/biter.glb?url'
-
 const canvas = document.querySelector('canvas')
 const skin = document.querySelector('#skin'),
   motion = document.querySelector('#motion')
@@ -78,8 +78,23 @@ for (const [x, y, z, color, power] of [
   scene.add(light)
 }
 scene.add(new T.GridHelper(22, 88, 0x50606b, 0x34404a))
-const loader = new GLTFLoader()
-const models = await Promise.all([survivor, biter].map((url) => loader.loadAsync(url)))
+const library = new CharacterAssets(
+  import.meta.glob('./*/*.glb', { eager: true, query: '?url', import: 'default' }),
+)
+const assets = await Promise.all(Object.keys(skinNames).map((id) => library.load(id)))
+const models = ['survivor', 'biter'].map((id) => library.get(id).gltf)
+const result = document.querySelector('#result')
+const marker = new T.Mesh(
+  new T.SphereGeometry(0.026),
+  new T.MeshBasicMaterial({ color: 0xffbb4b, depthTest: false }),
+)
+marker.renderOrder = 10
+scene.add(marker)
+function clearHit() {
+  marker.visible = false
+  result.value = '点击身体暂停并检查命中区域'
+}
+clearHit()
 const propMaterial = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.57 })
 const shade = document.createElement('canvas')
 shade.width = shade.height = 128
@@ -96,6 +111,13 @@ const shadow = new T.Mesh(
 shadow.rotation.x = -Math.PI / 2
 const sole = new T.Vector3()
 for (const model of models) {
+  model.scene.traverse((o) => {
+    if (o.isSkinnedMesh) model.mesh = o
+  })
+  model.parts = {
+    root: model.scene,
+    ...rigParts(Object.fromEntries(model.mesh.skeleton.bones.map((b) => [b.name, b]))),
+  }
   const socket = model.scene.getObjectByName('weaponSocket')
   model.props = { PistolAim: firearm(socket, 'Pistol'), BatSwing: firearm(socket, 'Bat') }
   socket.traverse((o) => {
@@ -120,14 +142,37 @@ const labels = {
   Claw: '横爪',
   Grab: '抓取（单次）',
   Bite: '持续撕咬',
+  Tackle: '冲锋扑咬',
+  Pounce: '飞扑',
+  Hammer: '重砸',
+  Rake: '扫爪',
 }
 const choices = [
   { text: '各自待机', clips: models.map((m) => m.animations[0]) },
   { text: '各自行走', clips: models.map((m) => m.animations[1]) },
 ]
-for (const [i, model] of models.entries()) {
-  for (const clip of model.animations) {
-    choices.push({ text: (i ? '丧尸' : '玩家') + ' · ' + labels[clip.name], clips: [clip, clip] })
+for (const { id, clips } of assets) {
+  for (const clip of clips.values()) {
+    choices.push({ text: skinNames[id] + ' · ' + labels[clip.name], clips: [clip, clip] })
+  }
+}
+for (const [i, id] of ['left', 'right'].entries()) {
+  const picker = document.getElementById(id)
+  for (const [key, name] of Object.entries(skinNames)) picker.add(new Option(name, key))
+  picker.value = i ? 'biter' : 'survivor'
+  const model = models[i]
+  model.id = picker.value
+  picker.onchange = () => {
+    const asset = library.get(picker.value)
+    model.id = asset.id
+    model.mesh.geometry = asset.geometry()
+    model.mesh.material = asset.material
+    choices[0].clips[i] = asset.clips.get('Idle')
+    choices[1].clips[i] = asset.clips.get('Walk')
+    const time = seconds
+    if (motion.selectedIndex < 2) select()
+    seconds = time
+    clearHit()
   }
 }
 // Play the catch once and loop the held portion without re-grabbing.
@@ -141,6 +186,7 @@ function paired() {
   return !skin.selectedIndex && !!choices[motion.selectedIndex].hold
 }
 function show() {
+  clearHit()
   for (const [i, m] of models.entries()) {
     m.scene.visible = !skin.selectedIndex || skin.selectedIndex === i + 1
     const gap = closeUp ? 0.321 : m.clip?.name === 'BatSwing' ? 1.04 : 0.61
@@ -177,6 +223,7 @@ modelsReady = true
 motion.onchange = select
 select()
 function pause(value) {
+  clearHit()
   playing = !value
   play.textContent = playing ? '暂停' : '播放'
 }
@@ -232,4 +279,37 @@ renderer.setAnimationLoop((now) => {
   const span = reference().duration
   slider.value = !playing && Math.abs(seconds - span) < 0.00001 ? 1 : (seconds % span) / span
   renderer.render(scene, camera)
+})
+
+const regions = {
+  head: '头部',
+  chest: '躯干',
+  leftArm: '左臂',
+  rightArm: '右臂',
+  leftLeg: '左腿',
+  rightLeg: '右腿',
+}
+const pointer = new T.Vector2(),
+  caster = new T.Raycaster()
+canvas.addEventListener('pointerdown', (e) => pointer.set(e.clientX, e.clientY))
+canvas.addEventListener('pointerup', (e) => {
+  if (e.button !== 0 || Math.hypot(pointer.x - e.clientX, pointer.y - e.clientY) > 4) return
+  const rect = canvas.getBoundingClientRect()
+  caster.setFromCamera(
+    { x: (2 * (e.clientX - rect.left)) / rect.width - 1, y: 1 - (2 * (e.clientY - rect.top)) / rect.height },
+    camera,
+  )
+  const hit = models
+    .filter((m) => m.scene.visible)
+    .flatMap((m) => bodyContacts({ hp: 1, id: m.id, rig: capture(m.parts) }, caster.ray, 40))
+    .sort((a, b) => a.depth - b.depth)[0]
+  if (!hit) {
+    clearHit()
+    result.value = '未命中'
+    return
+  }
+  pause(true)
+  marker.position.copy(hit.point)
+  marker.visible = true
+  result.value = skinNames[hit.a.id] + ' · ' + regions[hit.region] + ' × ' + multipliers[hit.region]
 })

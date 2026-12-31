@@ -1,5 +1,6 @@
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
+import { skinNames } from './characterIds.js'
 import { Sound } from './effects.js'
 import { reticle, spreadAngle } from './targeting.js'
 
@@ -29,6 +30,8 @@ function showOverlay(value) {
   resetInputs()
   $('overlay').hidden = !value
   const end = game.end
+  $('wardrobe').hidden = !!end
+  if (value && !end) populateCharacters()
   $('title').textContent =
     { escaped: 'Last ride home', fallen: 'You fell', missed: 'Last car missed' }[end] || 'Night Service'
   $('instructions').hidden = !!end
@@ -60,6 +63,67 @@ function mute() {
   $('mute').textContent = muted ? 'Sound off' : 'Sound on'
   audio.update(muted || paused, game.started)
 }
+const subject = $('subject'),
+  costume = $('costume')
+for (const [id, name] of Object.entries(skinNames)) costume.add(new Option(name, id))
+function selectedActors() {
+  return subject.value === 'all'
+    ? game.enemies
+    : [...game.players, ...game.enemies].slice(+subject.value, +subject.value + 1)
+}
+function currentSkin() {
+  const actor = view.actors.get(selectedActors()[0])
+  if (actor) costume.value = actor.skin
+  $('skinState').textContent = '仅更换外观，动作和属性保持不变'
+}
+function populateCharacters() {
+  subject.replaceChildren()
+  game.players.forEach((p, i) => subject.add(new Option('玩家 ' + (i + 1), i)))
+  if (game.enemies.length) subject.add(new Option('全部在场丧尸', 'all'))
+  game.enemies.forEach((a, i) => {
+    const label = skinNames[view.actors.get(a)?.behavior] ?? '丧尸'
+    subject.add(
+      new Option(
+        i + 1 + ' · ' + label + ' · ' + (a.hp > 0 ? Math.ceil(a.hp) + ' HP' : '倒地'),
+        game.players.length + i,
+      ),
+    )
+  })
+  currentSkin()
+}
+subject.onchange = currentSkin
+async function changeAppearance(file) {
+  const actors = selectedActors()
+    .map((a) => view.actors.get(a))
+    .filter(Boolean)
+  if (!actors.length) return
+  $('skinState').textContent = '加载中…'
+  $('applySkin').disabled = $('importSkin').disabled = true
+  try {
+    const id = file ? await view.library.importSkin(file) : costume.value
+    if (file) {
+      costume.add(new Option(file.name, id))
+      costume.value = id
+    }
+    const applied = await Promise.all(actors.map((o) => o.setSkin(id)))
+    if (applied.some(Boolean)) {
+      if (paused) view.draw(game, 0)
+      $('skinState').textContent = '已应用 · ' + costume.selectedOptions[0].text
+    }
+  } catch (error) {
+    $('skinState').textContent = error.message
+  } finally {
+    $('applySkin').disabled = $('importSkin').disabled = false
+  }
+}
+$('applySkin').onclick = () => changeAppearance()
+$('importSkin').onclick = () => $('skinFile').click()
+$('skinFile').onchange = (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (file) changeAppearance(file)
+}
+
 $('pause').onclick = () => showOverlay(true)
 $('resume').onclick = () => showOverlay(false)
 $('restart').onclick = () => restart()

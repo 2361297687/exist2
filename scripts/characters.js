@@ -2,6 +2,7 @@ import * as T from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { contactShade, encodeFinish, finishMaps, garmentUVs, tailorPanel } from './characterFinish.js'
 import { motions } from './characterMotion.js'
+import { infectedSkins, skinNames } from '../src/characterIds.js'
 import { dress } from '../src/people.js'
 import people from '../assets/people.webp'
 import detail from '../assets/detail.webp'
@@ -66,7 +67,7 @@ async function materialFor(geometry) {
       tiles.set(key, { left, top })
       if (tile !== 9) {
         const crop = source.width / cols
-        if (tile < 2) portrait(ctx, faces, fabric, left, top, span, tile)
+        if (tile <= 2) portrait(ctx, faces, fabric, left, top, span, tile)
         else ctx.drawImage(source, x * crop, y * crop, crop, crop, left, top, span, span)
         if (key === 14) tailorPanel(ctx, left, top, span, tile === 6)
         for (const offset of [0, span - 1]) {
@@ -89,7 +90,7 @@ async function materialFor(geometry) {
     let u = uv.getX(i) * cols - x,
       v = (1 - uv.getY(i)) * cols - y
     if (coords[i]) ({ u, v } = coords[i])
-    if (tile < 2) {
+    if (tile <= 2) {
       const z = position.getZ(i)
       u = 0.19 + 0.62 * u + Math.sign(u - 0.5) * 0.205 * (1 - T.MathUtils.smoothstep(z, -0.055, 0.085))
       v = 0.3 + (0.7 * (0.79 - position.getY(i))) / 0.188
@@ -97,20 +98,20 @@ async function materialFor(geometry) {
     uv.setXY(i, (left + u * span) / canvas.width, (top + v * span) / canvas.height)
     // glTF vertex colours are linear and restricted to [0,1].
     const tint = new T.Color().fromBufferAttribute(color, i)
-    if (tile === 1 || tile === 6) {
+    if (tile === 1 || tile === 2 || tile === 6) {
       const px = position.getX(i),
         py = position.getY(i),
         pz = position.getZ(i)
       const d =
-        tile === 1
+        tile <= 2
           ? Math.hypot(px - 0.003, py - 0.643) / 0.067
           : Math.hypot((px - 0.014) * 1.26, (py - 0.522) * 0.84) / 0.208
       const stain =
         (1 - T.MathUtils.smoothstep(d, 0.32, 1)) *
-        T.MathUtils.smoothstep(pz, tile === 1 ? 0.075 : -0.087, 0.14)
+        T.MathUtils.smoothstep(pz, tile <= 2 ? 0.075 : -0.087, 0.14)
       tint.multiply(new T.Color(1 - 0.33 * stain, 1 - 0.77 * stain, 1 - 0.82 * stain))
     }
-    if (tile === 11) tint.setRGB(0.88, 0.78, 0.72)
+    if (tile === 11 && tiles.has(1)) tint.setRGB(0.88, 0.78, 0.72)
     if (tile === 9 && position.getZ(i) > 0.16 && position.getY(i) > 0.635 && position.getY(i) < 0.68) {
       const shade = 0.58 + 0.16 * Math.sin(position.getX(i) * 323) + 0.115 * Math.cos(position.getY(i) * 238)
       tint.multiply(new T.Color(shade, shade * 0.89, shade * 0.74))
@@ -132,14 +133,14 @@ async function materialFor(geometry) {
       tangent.setXYZW(i, axis.x, axis.y, axis.z, 1)
     }
   }
-  return finishMaps(canvas, tiles, span, tiles.has(1))
+  return finishMaps(canvas, tiles, span, tiles.has(6))
 }
 
 export async function characterGLB(id) {
-  if (!['survivor', 'biter'].includes(id)) throw Error('Unknown character')
-  const zombie = id === 'biter'
+  if (!Object.hasOwn(skinNames, id)) throw Error('Unknown character')
+  const variant = infectedSkins.indexOf(id)
   const scene = new T.Scene()
-  const rig = dress(scene, undefined, zombie ? 0 : -1)
+  const rig = dress(scene, undefined, variant, id === 'partner')
   const { model, pelvis, geometry } = rig
   model.name = id
   model.geometry = geometry(false).clone()
@@ -155,7 +156,7 @@ export async function characterGLB(id) {
   const socket = new T.Group()
   socket.name = 'weaponSocket'
   scene.add(socket)
-  const animations = motions(rig, zombie, socket)
+  const animations = motions(rig, variant, socket)
   const mixer = new T.AnimationMixer(scene)
   mixer.clipAction(animations[0]).play()
   mixer.update(0)
