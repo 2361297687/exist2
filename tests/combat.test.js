@@ -115,6 +115,7 @@ test('closing a door before the contact frame blocks an attack', () => {
 
 test('a lethal shot uses the pellet direction, preserves facing and includes off-centre torque', () => {
   const { game, a, p, advance } = duel(0, 4)
+  a.hp = 100
   a.x += 0.27
   game.random = () => 1
   game.shoot(p, weapons.Revolver)
@@ -164,7 +165,7 @@ test('knockback follows the shot in all four directions at different time steps'
 test('a wall shortens knockback and redirects the landing without reversing the initial impulse', () => {
   const { game, a, p, advance } = duel()
   a.x = 24.46
-  game.damage(a, 140, p, Math.PI / 2)
+  game.damage(a, a.hp, p, Math.PI / 2)
   const hit = a.impact
   assert.ok(hit.travel > 0 && hit.travel < 0.21)
   assert.equal(impactFrame(hit).side, 1)

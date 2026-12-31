@@ -110,17 +110,34 @@ export const weapons = {
 }
 export const shotRange = Math.max(...Object.values(weapons).map((w) => w.range || 0))
 export const door = { x: 13.65, z: 4.25 }
-// Face the approach on each leg of the route. Start unaware so the
-// encounters stay separate until a survivor comes close or makes noise.
-const streetEncounters = [
-  // x, z, behaviour, facing
-  [20.45, 14.2, 'runner', Math.PI], // Waterloo Terrace
-  [33.3, 21.4, 'limper', -Math.PI / 2], // Between the patio and streetcar
-  [48.45, 18.54, 'runner', -Math.PI / 2], // Along the bike rack
-  [61.75, 16.15, 'limper', -Math.PI / 4], // Spadina intersection
-  [66.8, 2, 'runner', 0], // Beyond the first parked car
-  [65.47, -12.08, 'limper', 0], // Approach to the last stop
-]
+// One group per stretch of the route. Face the approach and leave the
+// doorway quiet until the player reaches the first bend or fires nearby.
+const streetEncounters = {
+  shambler: {
+    approach: { x: 18.5, z: 9 },
+    positions: [[20.45, 14.2], [16.7, 15.9], [23.3, 16.3], [19, 18.4], [22.1, 19.7]],
+  },
+  limper: {
+    approach: { x: 27, z: 21.5 },
+    positions: [[29.8, 20.5], [32.2, 22.3], [33.6, 19.6], [36, 21.5], [37.6, 18.8]],
+  },
+  runner: {
+    approach: { x: 41.5, z: 21.5 },
+    positions: [[44, 21.8], [45.4, 17.5], [47.2, 21.7], [48.7, 18.2], [50.9, 21.6]],
+  },
+  brute: {
+    approach: { x: 55, z: 19.2 },
+    positions: [[58, 16], [60, 21.2], [61.7, 17], [64.5, 20.3], [65.8, 14.5]],
+  },
+  stalker: {
+    approach: { x: 65.8, z: 10 },
+    positions: [[67.6, 6.6], [61.7, 5.2], [66.1, 3.5], [63.4, 0.8], [69.2, 2.4]],
+  },
+  weaver: {
+    approach: { x: 65.8, z: -5 },
+    positions: [[65.6, -8.8], [62.4, -10.3], [69.2, -12.1], [66.3, -14.2], [62.5, -17.6]],
+  },
+}
 
 // Original crowd for the optional full game.
 const entrance = {
@@ -278,6 +295,7 @@ export class Game {
   constructor(random = Math.random, options = {}) {
     const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
     this.random = random
+    this.enemyHealth = options.enemyHealth ?? 500
     this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
     this.holdTargets = rangeTest
@@ -396,9 +414,11 @@ export class Game {
       if (!this.started) {
         this.started = true
         if (!this.fullGame) {
-          for (const [variant, [x, z, name, facing]] of streetEncounters.entries()) {
-            const style = behaviours.findIndex((b) => b.name === name)
-            this.spawn(x, z, false, style, variant, facing)
+          for (const [style, { name }] of behaviours.entries()) {
+            const { approach, positions } = streetEncounters[name]
+            for (const [i, [x, z]] of positions.entries()) {
+              this.spawn(x, z, false, style, (style + i) % 6, angleTo({ x, z }, approach))
+            }
           }
           return
         }
@@ -444,6 +464,7 @@ export class Game {
     if (this.solid(x, z, 0.32)) return
     const a = person(x, z)
     a.monster = true
+    a.hp = this.enemyHealth
     a.angle = facing ?? this.random() * TAU
     a.pose = startPose(a)
     a.variant = variant ?? Math.floor(this.random() * 6)

@@ -10,7 +10,7 @@ import { startPose } from '../src/motion.js'
 
 const dt = 1 / 120
 function fixture(weapon = 'Bat') {
-  const game = new Game(() => 0.5)
+  const game = new Game(() => 0.5, { enemyHealth: 100 })
   const p = game.players[0]
   Object.assign(p, { x: 19, z: 6, angle: 0, weapon, ammo: Infinity })
   p.pose = startPose(p)

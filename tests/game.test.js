@@ -97,7 +97,7 @@ test('line of fire respects the door, kills leave blood, empty guns refill', () 
   const g = session(),
     p = start(g)
   g.enemies = []
-  g.spawn(15, 4.24)
+  g.spawn(15, 4.24).hp = 100
   g.use(p)
   p.weapon = 'Revolver'
   p.ammo = 1
@@ -179,17 +179,21 @@ test('King Street has cover at the kiosk and car and a clear route past the tram
   for (let z = 16; z <= 27; z += 0.1) assert.ok(!g.solid(gap, z), 'passage blocked at ' + z)
 })
 
-test('the exit stays clear and six street encounters spawn only once without reinforcements', () => {
+test('the exit stays clear and six groups of five spawn only once without reinforcements', () => {
   const g = session()
   const p = start(g)
   const original = g.enemies.map((a) => [a.x, a.z])
-  assert.equal(original.length, 6)
-  for (const name of ['runner', 'limper']) {
-    assert.equal(g.enemies.filter((a) => a.style.name === name).length, 3)
+  assert.equal(original.length, 30)
+  for (const style of behaviours) {
+    const group = g.enemies.filter((a) => a.style === style)
+    assert.equal(group.length, 5)
+    assert.equal(new Set(group.map((a) => a.variant)).size, 5)
+    assert.ok(group.every((a) => group.every((b) => distance(a, b) < 12)))
   }
   for (const a of g.enemies) {
     assert.ok(distance(a, door) > 11 && !g.solid(a.x, a.z, 0.6))
-    assert.ok(g.enemies.every((b) => b === a || distance(a, b) > 12))
+    assert.equal(a.hp, 500)
+    assert.ok(g.enemies.every((b) => b === a || distance(a, b) > 2.9))
   }
   g.use(p)
   assert.ok(!g.open)
@@ -202,37 +206,34 @@ test('the exit stays clear and six street encounters spawn only once without rei
     g.enemies.map((a) => [a.x, a.z]),
     original,
   )
-  for (const a of g.enemies) g.damage(a, 150, p)
+  for (const a of g.enemies) g.damage(a, a.hp, p)
   Object.assign(p, { x: 18, z: 4.25 })
   tick(g, 35)
-  assert.equal(g.spawnCount, 6)
+  assert.equal(g.spawnCount, 30)
   assert.equal(g.enemies.length, 0)
 })
 
 test('each street encounter can see and reach the route without waking the next one', () => {
   const g = session()
   const p = start(g)
-  for (const [x, z, attack] of [
-    [18.5, 8.6, 'tackle'],
-    [27.5, 21.68, 'hook'],
-    [43.8, 18.61, 'tackle'],
-    [56.6, 18.61, 'hook'],
-    [65.8, 9, 'tackle'],
-    [65.8, -6.1, 'hook'],
+  for (const [x, z, name, attack] of [
+    [18.5, 9, 'shambler', 'hook'],
+    [27, 21.5, 'limper', 'hook'],
+    [41.5, 21.5, 'runner', 'tackle'],
+    [55, 19.2, 'brute', 'hammer'],
+    [65.8, 10, 'stalker', 'pounce'],
+    [65.8, -5, 'weaver', 'rake'],
   ]) {
-    Object.assign(p, { x, z, hp: 100 })
+    Object.assign(p, { x, z, hp: 100, invincible: 0 })
     g.events.length = 0
     for (let i = 0; i < 900 && p.hp === 100; i++) g.tick(1 / 90)
     const active = g.enemies.filter((a) => a.alert && a.hp > 0)
-    assert.equal(active.length, 1)
+    assert.ok(active.length > 0 && active.every((a) => a.style.name === name), name)
     assert.equal(g.events.find((e) => e.type === 'hurt')?.kind, attack)
-    assert.equal(
-      g.events.some((e) => e.type === 'roar'),
-      attack === 'tackle',
-    )
-    g.damage(active[0], 150, p)
+    assert.equal(g.events.some((e) => e.type === 'roar'), attack === 'tackle')
+    for (const a of g.enemies.filter((a) => a.style.name === name)) g.damage(a, a.hp, p)
   }
-  assert.equal(p.kills, 6)
+  assert.equal(p.kills, 30)
 })
 
 test('the full game still places all six behaviours outside the door exactly once', () => {
@@ -296,8 +297,14 @@ test('the range holds four biters on separate clear firing lines until chase sta
     assert.equal(a.style, behaviours[0])
     assert.ok(Math.abs(distance(p, a) - distances[i]) < 1e-6)
     p.angle = Math.atan2(a.x - p.x, a.z - p.z)
-    g.shoot(p, weapons.Revolver, { slope: 0 })
-    assert.ok(a.impact?.lethal)
+    assert.equal(a.hp, 500)
+    p.ammo = 6
+    p.climb = p.drift = 0
+    for (const hp of [360, 220, 80, -60]) {
+      g.shoot(p, weapons.Revolver, { slope: 0 })
+      assert.equal(a.hp, hp)
+      assert.equal(a.impact.lethal, hp <= 0)
+    }
   }
   assert.equal(p.kills, 4)
   const moving = session({ rangeTest: true, rangeWeapon: 'SMG' })

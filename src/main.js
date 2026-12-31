@@ -236,7 +236,7 @@ function distances(p) {
     label.className = 'label'
     label.style.left = pos.x + 'px'
     label.style.top = pos.y + 'px'
-    label.textContent = distance(a, p).toFixed(1) + ' m'
+    label.textContent = distance(a, p).toFixed(1) + ' m · ' + Math.ceil(a.hp) + ' HP'
   })
 }
 function hud() {

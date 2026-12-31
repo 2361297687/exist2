@@ -9,7 +9,7 @@ import { startPose } from '../src/motion.js'
 import { impactFrame } from '../src/impact.js'
 
 function rangeTest() {
-  const g = new Game(() => 0.5)
+  const g = new Game(() => 0.5, { enemyHealth: 100 })
   const p = g.players[0]
   const a = g.spawn(19, 6, true, 0)
   a.angle = 0

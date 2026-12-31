@@ -9,7 +9,7 @@ import { dress } from '../src/people.js'
 import { startAttack } from '../src/infected.js'
 
 function setup(name = 'Pistol') {
-  const game = new Game(() => 0.5)
+  const game = new Game(() => 0.5, { enemyHealth: 100 })
   game.cover = new Cover()
   const p = game.players[0]
   Object.assign(p, { x: 19, z: 3, angle: 0, weapon: name, ammo: 10 })
