@@ -118,7 +118,7 @@ function portrait(c, { v, female, zombie, skin }) {
       c.cord(teeth, 0.0029, [9, 0xb59776, 1, 0.28], bone)
     }
   }
-  for (const s of sides) {
+  for (const s of c.coarse ? [] : sides) {
     c.sew(
       [
         [0.679, 0.006, 0.009],
@@ -241,7 +241,7 @@ function portrait(c, { v, female, zombie, skin }) {
         },
       },
     )
-    const count = long ? 21 : 13
+    const count = c.coarse ? (long ? 7 : 4) : long ? 15 : 9
     for (let i = 0; i < count; i++) {
       const t = 0.96 + ((tau - 1.92) * i) / (count - 1),
         w = Math.sin(t),
@@ -589,7 +589,7 @@ function leg(c, s, { v, jeans, zombie, female }) {
       shape: (p) => {
         const knee = bell(p.h, -0.437, 0.121),
           ankle = bell(p.h, -0.719, 0.07)
-        const fold = 0.009 * Math.sin(p.h * 117 + p.sin * 3.4 + s + v) * (knee + ankle)
+        const fold = 0.005 * Math.sin(p.h * 117 + p.sin * 3.4 + s + v) * (knee + ankle)
         p.x += p.sin * fold
         p.z += p.cos * fold
         p.y += 0.012 * Math.cos(p.t * 2 + 7 * p.f + s)
@@ -657,7 +657,7 @@ function leg(c, s, { v, jeans, zombie, female }) {
       },
     },
   )
-  if (!zombie)
+  if (!zombie && !c.coarse)
     for (let i = 0; i < 4; i++) {
       const h = -0.876 + 0.021 * i,
         z = 0.126 - i * 0.014
@@ -731,7 +731,7 @@ function sleeve(c, s, { v, skin, jacket, zombie, female }) {
     x,
     shape: (p) => {
       const atElbow = bell(p.h, 0.18, 0.102)
-      const wrinkle = 0.0084 * (atElbow + bell(p.h, -0.007, 0.052)) * Math.sin(p.h * 143 + p.sin * 3 + s)
+      const wrinkle = 0.0048 * (atElbow + bell(p.h, -0.007, 0.052)) * Math.sin(p.h * 143 + p.sin * 3 + s)
       p.x = x + (p.x - x + p.sin * wrinkle) * width
       p.z += wrinkle * p.cos
       p.y += 0.009 * Math.cos(p.t * 2 + 8 * p.f + s)

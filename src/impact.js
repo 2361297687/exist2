@@ -151,19 +151,19 @@ function flinch(hit, recoil) {
   const lean = hit.part === 'leg' ? -0.12 : 0.33
   const pose = {
     lean: front * lean,
-    twist: hit.spin * force,
+    twist: 0.72 * hit.spin * force,
     bank: -side * lean,
-    nod: (hit.part === 'head' ? 0.56 : 0.12) * front,
+    nod: (hit.part === 'head' ? 0.32 : 0.095) * front,
     tilt: -0.19 * side,
   }
   for (const s of [-1, 1]) {
-    const arm = hit.part === 'arm' && hit.limb === s ? 1.05 : 0.39
+    const arm = hit.part === 'arm' && hit.limb === s ? 0.49 : 0.14
     pose['armX' + s] = -arm * front
     pose['armZ' + s] = -arm * side
     const leg = hit.part === 'leg' && hit.limb === s ? force : 0
-    pose['thighX' + s] = -0.35 * hit.front * leg
-    pose['thighZ' + s] = 0.35 * hit.side * leg
-    pose['shin' + s] = -0.23 * leg
+    pose['thighX' + s] = -0.23 * hit.front * leg
+    pose['thighZ' + s] = 0.16 * hit.side * leg
+    pose['shin' + s] = 0.16 * leg
   }
   if (hit.residual) {
     const weight = 1 - smooth(hit.time / 0.085)

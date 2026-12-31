@@ -75,8 +75,10 @@ test('character geometry has normalized weights on valid joints across both leve
   for (let variant = -2; variant < 6; variant++) {
     const { model, geometry } = dress(root, material, Math.max(variant, -1), variant === -2)
     assert.ok(model.isSkinnedMesh)
-    for (const distant of variant < 0 ? [false] : [false, true]) {
+    for (const distant of [false, true]) {
       const mesh = geometry(distant)
+      const budget = variant < 0 ? (distant ? 4100 : 9000) : distant ? 3300 : 8100
+      assert.ok(mesh.index.count / 3 <= budget)
       const { position, skinIndex, skinWeight, uv } = mesh.attributes
       assert.ok(position.array.every(Number.isFinite))
       assert.ok(uv.array.every((u) => u >= 0 && u <= 1))

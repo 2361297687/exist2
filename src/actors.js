@@ -26,23 +26,43 @@ const inverse = new T.Quaternion(),
 const identity = new T.Quaternion()
 const clamp = (v, a, b) => Math.max(a, Math.min(v, b))
 
-// Two-link inverse kinematics. The pole controls which way the joint bends.
-// Orient the ankle or wrist separately so the sole or palm stays in contact.
-function solve(a, b, tip, length, lower) {
-  const d = clamp(aim.length(), Math.abs(length - lower) + 0.001, length + lower - 0.0001)
+const hinge = new T.Vector3(),
+  upperAxis = new T.Vector3(),
+  forward = new T.Vector3()
+const frame = new T.Matrix4()
+
+// Keep the elbow/knee a hinge. Put the out-of-plane rotation on the
+// shoulder/hip so the two halves bend in the same anatomical plane.
+function solve(a, b, tip, length, lower, leg = false) {
+  const sign = leg ? 1 : -1
+  const d = clamp(aim.length(), leg ? 0.41 : 0.19, length + lower - 0.001)
   aim.normalize()
   const along = (length * length - lower * lower + d * d) / (2 * d)
-  pole.addScaledVector(aim, -pole.dot(aim)).normalize()
-  joint
+  hinge.crossVectors(pole, aim).multiplyScalar(sign)
+  if (hinge.lengthSq() < 1e-6) {
+    hinge.set(1, 0, 0).addScaledVector(aim, -aim.x)
+    if (hinge.lengthSq() < 1e-6) hinge.set(0, 0, 1)
+  }
+  hinge.normalize()
+  pole.crossVectors(aim, hinge).multiplyScalar(sign)
+  upperAxis
     .copy(aim)
-    .multiplyScalar(along)
-    .addScaledVector(pole, Math.sqrt(Math.max(0, length * length - along * along)))
-  a.quaternion.setFromUnitVectors(down, joint.normalize())
-  inverse.copy(a.quaternion).invert()
-  aim.multiplyScalar(d).addScaledVector(joint, -length).applyQuaternion(inverse)
-  b.quaternion.setFromUnitVectors(down, aim.normalize())
-  tip.quaternion.copy(b.quaternion).invert().multiply(inverse).multiply(end)
+    .multiplyScalar(-along)
+    .addScaledVector(pole, -Math.sqrt(Math.max(0, length * length - along * along)))
+    .normalize()
+  forward.crossVectors(hinge, upperAxis)
+  a.quaternion.setFromRotationMatrix(frame.makeBasis(hinge, upperAxis, forward))
+  const cosine = (d * d - length * length - lower * lower) / (2 * length * lower)
+  b.rotation.set(sign * Math.acos(clamp(cosine, -1, 1)), 0, 0)
+  inverse.copy(a.quaternion).multiply(b.quaternion).invert()
+  tip.quaternion.copy(inverse).multiply(end)
 }
+
+function limitRotation(bone, max) {
+  const angle = bone.quaternion.angleTo(identity)
+  if (angle > max) bone.quaternion.slerp(identity, 1 - max / angle)
+}
+
 // The support hand and the detachable part share one path, computed in
 // weapon space. Transform the belt pickup from the chest into that frame.
 const well = new T.Vector3(),
@@ -89,8 +109,7 @@ function reach(limb, grip, offset, frame) {
   end.copy(grip.quaternion).multiply(basis.setFromEuler(angles.set(-1.47, supportHand ? -0.86 : 0, 0)))
   if (assist) end.slerp(basis.setFromEuler(angles.set(-0.51, 0.2, -0.32)), assist)
   solve(arm, fore, hand, 0.302, 0.324)
-  const bend = hand.quaternion.angleTo(identity)
-  if (bend > 0.58) hand.quaternion.slerp(identity, 1 - 0.58 / bend)
+  limitRotation(hand, 0.58)
 }
 
 // The tool frame and collision capsules live in world coordinates. Convert
@@ -111,10 +130,13 @@ function holdTool(actor, tool) {
     } else aim.set(s * 0.019, -0.047 + (s > 0 ? tool.gap : 0), -0.032)
     aim.applyQuaternion(grip.quaternion).add(grip.position).sub(arm.position)
     pole.set(s * (0.63 + 0.24 * tool.grip), -1, -0.39)
-    end.copy(grip.quaternion)
-    if (tool.handles) end.multiply(basis.setFromEuler(angles.set(-0.16, s < 0 ? 0 : Math.PI / 2, 0)))
-    else end.multiply(basis.setFromEuler(angles.set(-Math.PI / 2, 0, 0)))
+    // The handle can rotate in the fist. Following its entire rotation
+    // would reverse the wrist on the return stroke or the saw's front grip.
+    end.identity()
     solve(arm, fore, hand, 0.302, 0.324)
+    const shaft = aim.set(0, 1, 0).applyQuaternion(grip.quaternion).applyQuaternion(inverse)
+    if (tool.handles) hand.rotation.set(-0.16, s * 0.28, -s * 0.09)
+    else hand.rotation.set(-0.4 * shaft.y, s * 0.35, -s * 0.11)
     knuckles.rotation.z = -s * (0.09 + 0.23 * tool.grip)
   }
 }
@@ -160,8 +182,8 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
   // The hip on the reaching side leads, while the opposite shoulder follows.
   pelvis.rotation.set(
     0.021 * weight,
-    0.144 * g.drive + 0.056 * g.passing * side + (tool?.hip ?? 0),
-    0.047 * g.load + 0.025 * side,
+    0.093 * g.drive + 0.035 * g.passing * side + (tool?.hip ?? 0),
+    0.034 * g.load + 0.018 * side,
     'YXZ',
   )
   if (fall) pelvis.quaternion.slerp(identity, fall)
@@ -214,13 +236,15 @@ function lowerBody(actor, a, g, t, fall, stance, response, tool) {
       { s, thigh, shin, foot } = l
     aim.set(l.x - pelvis.position.x, 0.09 + f.height + l.lift - height, l.z - pelvis.position.z)
     aim.applyQuaternion(basis).sub(thigh.position)
-    pole.set(0.14 * s + 0.17 * side + (bat ? s * 0.18 * stride * brace : 0), 0, 1)
+    // Follow the toe while leaving some rotation at the hip during a pivot.
+    const yaw = 0.62 * l.yaw + 0.065 * s + 0.065 * side
+    pole.set(Math.sin(yaw), 0, Math.cos(yaw)).applyQuaternion(basis)
     end.setFromEuler(angles.set(f.pitch + l.roll, l.yaw, 0, 'YXZ')).premultiply(basis)
-    solve(thigh, shin, foot, 0.43, 0.43)
+    solve(thigh, shin, foot, 0.43, 0.43, true)
     const pose = response?.pose
     if (pose && pose['shin' + s]) {
       thigh.quaternion.premultiply(end.setFromEuler(angles.set(pose['thighX' + s], 0, pose['thighZ' + s])))
-      shin.rotation.x += pose['shin' + s]
+      shin.rotation.x = Math.min(2.14, shin.rotation.x + pose['shin' + s])
     }
     if (fall) {
       const bend = Math.sin(a.x) + s * 0.6
@@ -407,7 +431,13 @@ export class Actor {
         const direction = angle - g.aim - twist
         lean += 0.32 * pulse * Math.cos(direction)
         bank -= 0.29 * pulse * Math.sin(direction)
-      } else lean -= 0.26 * a.hit
+      } else if (a.hit && a.hp > 0) {
+        // A side swipe loads the opposite foot instead of always pitching back.
+        const direction = a.fall - g.aim - twist
+        const flinch = 0.155 * (a.hit / 0.55) ** 2
+        lean += flinch * Math.cos(direction)
+        bank -= flinch * Math.sin(direction)
+      }
     }
     twist += 0.315 * reload - 0.12 * pickup
     lean += 0.093 * reload + 0.051 * pickup
@@ -434,13 +464,14 @@ export class Actor {
       -bank * 0.6 + (pose?.tilt ?? 0) + (stance?.tilt ?? 0),
       'YXZ',
     )
+    limitRotation(head, zombie ? 0.79 : 0.68)
     if (fall) head.quaternion.slerp(end.setFromEuler(angles.set(0.042, 0.46 * Math.cos(a.x), -0.094)), fall)
 
     const pistol = a.weapon === 'Pistol' || a.weapon === 'Revolver'
     grip.position.set(
-      (pistol ? -0.03 : -0.088) - 0.052 * reload + 0.016 * g.load - 0.023 * g.bank - 0.059 * struggle,
+      (pistol ? -0.03 : -0.088) - 0.052 * reload + 0.01 * g.load - 0.016 * g.bank - 0.059 * struggle,
       0.368 +
-        0.012 * (g.stepLift - 0.48 * weight) -
+        0.008 * (g.stepLift - 0.48 * weight) -
         0.048 * a.kick -
         0.063 * reload +
         0.026 * rack -
@@ -503,11 +534,10 @@ export class Actor {
         const wound = a.wounds?.['arm' + s]
         if (wound) {
           arm.quaternion.slerp(end.setFromEuler(angles.set(-0.14 - stance.lean, 0, s * 0.14)), wound)
-          fore.quaternion.slerp(end.setFromEuler(angles.set(-0.22, 0, s * 0.09)), wound)
+          fore.rotation.x += (-0.38 - fore.rotation.x) * wound
         }
         if (pose) {
-          arm.rotation.x += pose['armX' + s]
-          arm.rotation.z += pose['armZ' + s]
+          arm.quaternion.premultiply(end.setFromEuler(angles.set(pose['armX' + s], 0, pose['armZ' + s])))
         }
       } else {
         const swing = -s * g.armDrive
@@ -517,10 +547,10 @@ export class Actor {
         arm.rotation.set(
           0.123 + 0.072 * weight + (0.43 + 0.094 * run) * swing + 0.045 * s * g.bank,
           s * 0.065 - 0.083 * g.bank,
-          s * (0.13 + 0.052 * weight) + 0.083 * g.passing - 0.048 * g.bank,
+          s * (0.13 + 0.052 * weight) + 0.045 * g.passing - 0.032 * g.bank,
           'YXZ',
         )
-        fore.rotation.set(-0.316 - 0.257 * weight - 0.49 * run + 0.15 * swing, 0, -s * 0.074)
+        fore.rotation.set(-0.316 - 0.257 * weight - 0.49 * run + 0.15 * swing, 0, 0)
         hand.rotation.set(-0.047 + 0.069 * swing, 0, -0.043 * g.bank)
       }
       if (fall) {

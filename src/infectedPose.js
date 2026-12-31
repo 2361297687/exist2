@@ -36,12 +36,12 @@ export function infectedPose(a) {
     shift = 0,
     reach = 0
   let jaw = 0.15 + 0.047 * wave,
-    tilt = sign * 0.146 + 0.073 * sway
+    tilt = sign * 0.104 + 0.044 * sway
   switch (mode) {
     case 'shambler':
       lean = (drag ? 0.48 : 0.428) + 0.059 * wave + 0.055 * plant
-      twist = 0.337 * Math.sin(a.clock * 2.7) + 0.09 * g.drive
-      bank = 0.141 * Math.cos(a.clock * 2.7) + 0.112 * beat
+      twist = 0.278 * Math.sin(a.clock * 2.7) + 0.09 * g.drive
+      bank = 0.091 * Math.cos(a.clock * 2.7) + 0.112 * beat
       crouch = 0.013 + 0.038 * plant
       nod = 0.242 + 0.112 * sway - 0.095 * g.weight
       tilt += 0.108 * sign
@@ -82,8 +82,8 @@ export function infectedPose(a) {
       break
     case 'weaver':
       lean = 0.477 + 0.068 * wave
-      twist = 0.254 * Math.sin(a.clock * 4.1)
-      bank = -0.185 * Math.cos(a.clock * 4.1)
+      twist = 0.19 * Math.sin(a.clock * 4.1)
+      bank = -0.125 * Math.cos(a.clock * 4.1)
       nod = 0.101 + 0.151 * wave
       crouch = 0.039 + 0.034 * plant
       tilt -= 0.151 * sway
@@ -185,10 +185,10 @@ export function infectedPose(a) {
   }
   if (a.stumble) {
     const dip = Math.sin((Math.PI * a.stumble) / 0.9) ** 2
-    crouch += 0.39 * dip
-    lean += 0.65 * dip
+    crouch += 0.25 * dip
+    lean += 0.39 * dip
     nod += 0.25 * dip
-    reach += 0.14 * dip
+    reach += 0.068 * dip
   }
   // Work in facing space. The torso and the IK solver share this frame.
   lean += 0.052 * g.front * g.weight + 0.021 * Math.sin(2.6 * a.clock)

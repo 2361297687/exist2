@@ -7,8 +7,7 @@ const parts = [
   ['chest', 0, 'waist', 'collar', 0.174],
   ...[-1, 1].flatMap((s) => [
     ['arm', s, 'arm' + s, 'fore' + s, 0.088],
-    ['arm', s, 'fore' + s, 'hand' + s, 0.078],
-    ['arm', s, 'hand' + s, 'fingers' + s, 0.069],
+    ['arm', s, 'fore' + s, 'fingers' + s, 0.082],
     ['leg', s, 'hip' + s, 'shin' + s, 0.107],
     ['leg', s, 'shin' + s, 'foot' + s, 0.089],
   ]),
@@ -57,24 +56,26 @@ export function targets(a) {
 
 // Keep the cursor on the camera ray. A narrow margin beside the torso
 // helps estimate height without moving the cursor to the bone.
+// Multiple segments follow a bent limb, but share one damage region.
+// The sign is in the actor's frame, independent of camera and shot direction.
 const zones = [
   ...parts,
-  ['neck', 0, 'collar', 'chin', 0.083],
-  ['pelvis', 0, 'hip-1', 'hip1', 0.109],
-  ...[-1, 1].map((s) => ['foot', s, 'foot' + s, 'toe' + s, 0.073]),
+  ['chest', 0, 'collar', 'chin', 0.083],
+  ['chest', 0, 'hip-1', 'hip1', 0.109],
+  ...[-1, 1].map((s) => ['leg', s, 'foot' + s, 'toe' + s, 0.073]),
 ]
 export const multipliers = {
   head: 3,
-  neck: 2,
   chest: 1,
-  abdomen: 0.85,
-  pelvis: 0.8,
-  upperArm: 0.55,
-  forearm: 0.4,
-  hand: 0.25,
-  thigh: 0.7,
-  shin: 0.5,
-  foot: 0.3,
+  leftArm: 0.45,
+  rightArm: 0.45,
+  leftLeg: 0.6,
+  rightLeg: 0.6,
+}
+function regionOf(part, side) {
+  if (part === 'arm') return side < 0 ? 'leftArm' : 'rightArm'
+  if (part === 'leg') return side < 0 ? 'leftLeg' : 'rightLeg'
+  return part
 }
 
 export function sightLine(cameraRay, enemies) {
@@ -87,7 +88,7 @@ export function sightLine(cameraRay, enemies) {
       const [part, , start, end, r] = zone
       if (!rig[end]) continue
       const d = cameraRay.distanceSqToSegment(rig[start], rig[end], closest, bone)
-      const margin = part === 'chest' ? 0.035 : 0
+      const margin = start === 'waist' ? 0.035 : 0
       if (d > (r + margin) ** 2) continue
       const cost = (a.hp > 0 ? 0 : 2) + d / (r * r) + 0.0001 * cameraRay.origin.distanceTo(closest)
       if (cost < score) {
@@ -142,29 +143,16 @@ export function bodyContacts(a, ray, limit) {
       to = rig[end]
     if (!to) continue
     // Stop the rounded chest cap below the neck, including when bent.
-    const cap = name === 'chest' && a.hp > 0 ? ribs.copy(to).lerp(from, 0.23) : to
+    const cap = start === 'waist' && a.hp > 0 ? ribs.copy(to).lerp(from, 0.23) : to
     const depth = entry(ray, from, cap, radius)
     if (depth > limit) continue
     const point = ray.at(depth, new Vector3())
-    let region = name,
-      part = name
-    if (name === 'chest') {
-      axis.subVectors(to, from)
-      const u = rel.subVectors(point, from).dot(axis) / axis.lengthSq()
-      if (u < 0.1) region = 'pelvis'
-      else if (u < 0.42) region = 'abdomen'
-    }
-    if (name === 'arm')
-      region = start.startsWith('arm') ? 'upperArm' : start.startsWith('fore') ? 'forearm' : 'hand'
-    if (name === 'leg') {
-      region = start.startsWith('hip') ? 'thigh' : 'shin'
-      if (region === 'shin' && point.distanceToSquared(to) < 0.012) region = 'foot'
-    }
-    // Map the anatomical damage zone to the existing skeleton solver.
-    if (region === 'pelvis' || region === 'abdomen') part = 'abdomen'
-    if (region === 'neck') part = 'head'
-    if (region === 'foot') part = 'leg'
-    contacts.push({ a, part, region, side, point, depth })
+    const region = regionOf(name, side)
+    const existing = contacts.findIndex((contact) => contact.region === region)
+    if (existing !== -1 && contacts[existing].depth <= depth) continue
+    const hit = { a, part: name, region, side, point, depth }
+    if (existing === -1) contacts.push(hit)
+    else contacts[existing] = hit
   }
   return contacts.sort((a, b) => a.depth - b.depth)
 }
@@ -215,8 +203,12 @@ export function toolContact(a, frame, radius) {
         d = bone.distanceToSquared(end)
         if (d > (width + r) ** 2) return
       }
-      if (part === 'chest' && bone.y < from.y + (to.y - from.y) * 0.36) part = 'abdomen'
-      return { part, side, point: closest.clone().lerp(bone, width / (width + r)) }
+      return {
+        part,
+        side,
+        region: regionOf(part, side),
+        point: closest.clone().lerp(bone, width / (width + r)),
+      }
     }
     if (!rig) {
       // Before the first draw there are no joint matrices yet.

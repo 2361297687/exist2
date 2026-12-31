@@ -115,7 +115,7 @@ function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot) {
 test('aim selects skull, torso, hands and legs on both sides of the live skeleton', () => {
   for (const [key, part, limb] of [
     ['skull', 'head', 0],
-    ['waist', 'abdomen', 0],
+    ['waist', 'chest', 0],
     ['collar', 'chest', 0],
     ['hand-1', 'arm', -1],
     ['hand1', 'arm', 1],
@@ -518,45 +518,59 @@ test('falling limbs remain within reach without a second launch after ground con
   }
 })
 
-test('a raised elbow can finish rolling after the usual rest time without a second landing', () => {
-  const { a, advance, g, p } = setupTarget(4, 'Revolver', (actor) => {
-    actor.body.rotation.x = 0.33
-    for (const l of actor.limbs) {
-      l.arm.rotation.set(-2.2, 0.2 * l.s, 0.3 * l.s)
-      l.fore.rotation.x = -0.8
-    }
+// With firmer damping, only the more tightly folded arm still props
+// up the body at the first sleep check. Exercise both sides of that check.
+for (const folded of [false, true])
+  test('a raised elbow settles with one landing, folded=' + folded, () => {
+    const { a, advance, g, p } = setupTarget(4, 'Revolver', (actor) => {
+      actor.body.rotation.x = 0.33
+      for (const l of actor.limbs) {
+        l.arm.rotation.set(folded ? -2.45 : -2.2, 0.2 * l.s, 0.3 * l.s)
+        l.fore.rotation.x = folded ? -1.25 : -0.8
+      }
+    })
+    // Apply the original full impulse at the elbow to isolate the sleep
+    // threshold from the new energy carried away by a penetrating bullet.
+    const point = a.rig.fore1
+    p.angle = Math.atan2(point.x - p.x, point.z - p.z)
+    const depth = Math.hypot(point.x - p.x, point.z - p.z)
+    const offset = (a.x - p.x) * Math.cos(p.angle) - (a.z - p.z) * Math.sin(p.angle)
+    g.damage(a, 140, p, p.angle, offset, depth, {
+      point,
+      part: 'arm',
+      side: 1,
+      slope: (point.y - 1.38) / depth,
+    })
+    const rag = a.ragdoll
+    advance(0.35)
+    assert.ok(rag.landed)
+    // Reach the earliest sleep check in solver ticks, independent of how
+    // quickly this pose passed through the airborne part of its fall.
+    while (rag.ticks < 192 && a.dead < 1.2) advance(1 / 120)
+    assert.ok(rag.ticks >= 192)
+    assert.equal(rag.settled, !folded)
+    assert.equal(
+      rag.nodes.some((n) => n.p.distanceTo(n.prev) > 0.006),
+      folded,
+    )
+    advance(0.3)
+    assert.equal(rag.ticks > 192, folded)
+    assert.ok(rag.landed && rag.settled)
+    assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
+    const ticks = rag.ticks
+    advance(1)
+    assert.equal(rag.ticks, ticks)
   })
-  // Apply the original full impulse at the elbow to isolate the sleep
-  // threshold from the new energy carried away by a penetrating bullet.
-  const point = a.rig.fore1
-  p.angle = Math.atan2(point.x - p.x, point.z - p.z)
-  const depth = Math.hypot(point.x - p.x, point.z - p.z)
-  const offset = (a.x - p.x) * Math.cos(p.angle) - (a.z - p.z) * Math.sin(p.angle)
-  g.damage(a, 140, p, p.angle, offset, depth, {
-    point,
-    part: 'arm',
-    side: 1,
-    slope: (point.y - 1.38) / depth,
-  })
-  const rag = a.ragdoll
-  advance(0.35)
-  assert.ok(rag.landed)
-  // Reach the earliest sleep check in solver ticks, independent of how
-  // quickly this pose passed through the airborne part of its fall.
-  while (rag.ticks < 192 && a.dead < 1.2) advance(1 / 120)
-  assert.ok(rag.ticks >= 192 && !rag.settled)
-  assert.ok(rag.nodes.some((n) => n.p.distanceTo(n.prev) > 0.006))
-  advance(0.3)
-  assert.ok(rag.ticks > 192 && rag.landed && rag.settled)
-  assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
-  const ticks = rag.ticks
-  advance(1)
-  assert.equal(rag.ticks, ticks)
-})
 
 test('a distant killing shot moves an approaching target throughout its fall, even from a crouch', () => {
   for (const gun of ['SMG', 'Revolver']) {
-    for (const part of ['head', 'chest', 'arm', 'leg', 'abdomen']) {
+    for (const [part, key] of [
+      ['head', 'skull'],
+      ['chest', 'sternum'],
+      ['arm', 'fore1'],
+      ['leg', 'shin1'],
+      ['chest', 'waist'],
+    ]) {
       const { g, a, p, advance } = setupTarget(18, gun, (actor) => {
         actor.model.position.y = 0.72
         actor.body.rotation.x = 0.64
@@ -567,7 +581,6 @@ test('a distant killing shot moves an approaching target throughout its fall, ev
         }
       })
       a.pose.vz = 1.1
-      const key = { head: 'skull', chest: 'sternum', arm: 'fore1', leg: 'shin1', abdomen: 'waist' }[part]
       const point = a.rig[key]
       p.angle = Math.PI
       g.damage(a, 150, p, p.angle, 0, 18, { part, side: 1, point, slope: (point.y - 1.38) / 18 })
@@ -597,7 +610,7 @@ test('abdominal hits drive the hips back while the chest folds forward', () => {
     advance(0.075)
     return collar.z - waist.z - start
   }
-  assert.equal(belly.a.impact.part, 'abdomen')
+  assert.equal(belly.a.impact.part, 'chest')
   assert.equal(chest.a.impact.part, 'chest')
   assert.ok(pitch(belly) > 0.08)
   assert.ok(pitch(chest) < -0.08)

@@ -66,8 +66,12 @@ export class Tailor {
   }
   sew(rows, m, bind, opts = {}) {
     const { sides = 16, sub: steps = 1, power = 1, fold = 0, phase = 0, shape, x = 0, z = 0 } = opts
-    const n = this.coarse ? Math.max(8, 2 * Math.round(sides * 0.29)) : sides
-    const sub = this.coarse ? 1 : steps
+    // Keep authored sections at every joint. Only the head and torso
+    // need extra rings up close; distant silhouettes use the same weights.
+    const n = this.coarse
+      ? Math.max(6, 2 * Math.round(sides * 0.19))
+      : Math.max(8, 2 * Math.round(sides * 0.35))
+    const sub = !this.coarse && steps === 3 ? 2 : 1
     const count = (rows.length - 1) * sub,
       base = this.pos.length / 3
     for (let i = 0; i <= count; i++) {
@@ -111,7 +115,7 @@ export class Tailor {
   }
   // Profile a curved seam, piece of webbing or finger in its own frame.
   cord(points, r, m, bind, flat = 1, n = 6) {
-    if (this.coarse) n = 4
+    n = this.coarse ? 4 : Math.min(n, 6)
     const v = points.map((p) => new T.Vector3(...p))
     const axis = new T.Vector3(),
       cross = new T.Vector3(),

@@ -48,14 +48,17 @@ export function gripBat(limbs, grip, tool) {
     const along = lower + palm * Math.cos(flex)
     const across = palm * Math.sin(flex)
     const link = Math.hypot(along, across)
-    const d = Math.max(0.206, Math.min(distance, upper + link - 0.002))
+    // Limit the fold on a moving backhand using the actual palm offset.
+    const wristOffset = Math.atan2(across, along)
+    const minReach = Math.sqrt(upper ** 2 + link ** 2 + 2 * upper * link * Math.cos(2.54 - wristOffset))
+    const d = Math.max(minReach, Math.min(distance, upper + link - 0.002))
     const projection = (upper * upper + d * d - link * link) / (2 * d)
     const offset = Math.sqrt(Math.max(0, upper * upper - projection * projection))
     up.copy(reach).multiplyScalar(-projection).addScaledVector(pole, -offset).normalize()
     forward.crossVectors(hinge, up)
     arm.quaternion.setFromRotationMatrix(basis.makeBasis(hinge, up, forward))
     const bend = Math.acos((d * d - upper * upper - link * link) / (2 * upper * link))
-    fore.rotation.set(-bend - Math.atan2(across, along), 0, 0)
+    fore.rotation.set(-bend - wristOffset, 0, 0)
     // Turn the fingers inward, limiting pronation when the arm is
     // almost parallel to the handle.
     const angle = fore.rotation.x + flex

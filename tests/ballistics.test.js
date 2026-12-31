@@ -118,10 +118,10 @@ test('overlapping limbs have no mouse priority and a penetrating rifle loses ene
   const h = a.impact.hits
   assert.deepEqual(
     h.map((c) => c.region),
-    ['forearm', 'chest'],
+    ['rightArm', 'chest'],
   )
   assert.ok(h[0].depth < h[1].depth)
-  assert.ok(Math.abs(h[0].damage - 62 * 0.4) < 1e-8)
+  assert.ok(Math.abs(h[0].damage - 62 * 0.45) < 1e-8)
   assert.ok(Math.abs(h[1].damage - 62 * 0.64) < 1e-8)
   assert.equal(p.kills, 0)
   assert.equal(game.events.filter((e) => e.type === 'blood').length, 1)
@@ -134,9 +134,9 @@ test('a bullet can miss between the legs and fly over a lowered skull', () => {
   assert.equal(probe(0.26).length, 0)
   assert.equal(probe(rig.crown.y + 0.12).length, 0)
   assert.equal(probe(rig.skull.y)[0].region, 'head')
-  assert.equal(probe(rig.collar.y + 0.093)[0].region, 'neck')
-  assert.equal(probe(rig.waist.y + 0.13)[0].region, 'abdomen')
-  assert.equal(probe(rig.waist.y)[0].region, 'pelvis')
+  assert.equal(probe(rig.collar.y + 0.093)[0].region, 'chest')
+  assert.equal(probe(rig.waist.y + 0.13)[0].region, 'chest')
+  assert.equal(probe(rig.waist.y)[0].region, 'chest')
 })
 
 test('an intact torso stops a pistol but allows limited pass-through by a rifle', () => {
@@ -159,7 +159,7 @@ test('a shell keeps multiple contact points and distributes one impulse across t
   const hit = a.impact
   assert.equal(p.kills, 1)
   assert.equal(hit.hits.length, 9)
-  assert.ok(new Set(hit.hits.map((h) => h.region)).size >= 3)
+  assert.equal(new Set(hit.hits.map((h) => h.point.y)).size, 3)
   const expected = new Vector3(),
     actual = new Vector3()
   for (const h of hit.hits) expected.addScaledVector(h.direction, h.weight * hit.momentum)
@@ -229,4 +229,38 @@ test('a single shell can hit two targets without multiplying its impulse', () =>
   assert.equal(p.kills, 2)
   assert.equal(a.impact.hits.length + b.impact.hits.length, w.pellets)
   assert.equal(game.events.filter((e) => e.kill).length, 2)
+})
+
+test('six damage zones keep hand and foot hits on the same side through a half turn', () => {
+  const { a } = setup()
+  const rig = skeleton(a)
+  const seen = new Set()
+  for (const sign of [1, -1]) {
+    if (sign < 0)
+      for (const p of Object.values(rig)) {
+        p.x = 2 * a.x - p.x
+        p.z = 2 * a.z - p.z
+      }
+    for (const [point, zone] of [
+      ['skull', 'head'],
+      ['waist', 'chest'],
+      ['collar', 'chest'],
+      ['fingers-1', 'leftArm'],
+      ['fore-1', 'leftArm'],
+      ['hand1', 'rightArm'],
+      ['fore1', 'rightArm'],
+      ['toe-1', 'leftLeg'],
+      ['shin-1', 'leftLeg'],
+      ['toe1', 'rightLeg'],
+      ['shin1', 'rightLeg'],
+    ]) {
+      const origin = rig[point].clone()
+      origin.z -= 2 * sign
+      const hits = bodyContacts(a, new Ray(origin, new Vector3(0, 0, sign)), 4)
+      assert.equal(hits[0]?.region, zone, point)
+      assert.equal(new Set(hits.map((h) => h.region)).size, hits.length)
+      seen.add(hits[0].region)
+    }
+  }
+  assert.equal(seen.size, 6)
 })

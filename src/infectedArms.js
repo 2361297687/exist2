@@ -54,7 +54,7 @@ export function infectedArm(l, g, pose, height = 0.97) {
   const drift = s * (0.036 * sway + 0.027 * lag)
   let flare = 0.14,
     curl = 0.303 + 0.108 * s * wave,
-    wrist = 0.337 + 0.131 * wave,
+    wrist = 0.232 + 0.082 * wave,
     roll = 0.077
   // Gravity keeps the relaxed hand below the shoulder even when the
   // head and ribs tilt. Slightly different lag on each side breaks symmetry.
@@ -176,7 +176,7 @@ export function infectedArm(l, g, pose, height = 0.97) {
           y = (high ? 0.691 : 0.373) - (high ? 0.696 : 0.301) * sweep + 0.085 * arc
           z = 0.135 + 0.181 * sweep + arc * Math.min(0.68, Math.max(0.536, span - 0.147))
           flex = 0.874 - 0.281 * arc
-          rotate = 0.13 + 0.81 * sweep
+          rotate = 0.13 + 0.51 * sweep
         } else {
           const trail = ease(t, -drive * 0.61, 0.13)
           x = 0.239 + 0.173 * trail
@@ -220,6 +220,6 @@ export function infectedArm(l, g, pose, height = 0.97) {
     wrist = mix(wrist, grip ? 0.18 - 0.15 * pose.hit : snap, active)
   }
   solve(arm, fore, s, flare)
-  hand.rotation.set(wrist, s * roll, -s * (0.126 + 0.155 * curl), 'YXZ')
+  hand.rotation.set(wrist, s * roll, -s * (0.094 + 0.114 * curl), 'YXZ')
   if (knuckles) knuckles.rotation.z = -s * curl
 }

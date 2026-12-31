@@ -108,6 +108,7 @@ export class Ragdoll {
     this.ticks = 0
     this.elapsed = 0
     this.landed = false
+    this.settled = false
     this.points = {}
     this.nodes = []
     this.mass = bodyMass
@@ -176,8 +177,8 @@ export class Ragdoll {
     link('shin-1', 'shin1', 0.175, 0.8, true)
     link('foot-1', 'foot1', 0.154, 0.8, true)
     link('hand-1', 'hand1', 0.133, 0.7, true)
-    link('foot-1', 'foot1', 0.71, 0.39, false, true)
-    link('shin-1', 'shin1', 0.47, 0.34, false, true)
+    link('foot-1', 'foot1', 0.59, 0.53, false, true)
+    link('shin-1', 'shin1', 0.4, 0.46, false, true)
     // These landmarks track the falling skeleton, not the last standing pose.
     this.targets = {
       ...this.points,
@@ -240,9 +241,17 @@ export class Ragdoll {
     const speed = Math.max(initial ? 2.2 : 0, (3.86 * h.power) / (0.48 + h.power))
     const pitch = up.clone().cross(d)
     const moment = clamp(torque.dot(pitch) * 1.64, -1.46, 1.46)
+    // A single torso zone. Vary the lever continuously along the trunk
+    // instead of giving the belly and pelvis their own damage rules.
+    let low = 0
+    if (h.part === 'chest') {
+      const { waist, collar } = this.targets
+      const spineAxis = tmp.subVectors(collar, waist)
+      const fraction = delta.subVectors(h.point, waist).dot(spineAxis) / Math.max(1e-6, spineAxis.lengthSq())
+      low = clamp((0.48 - fraction) / 0.35, 0, 1)
+    }
     let turn = moment * speed
     if (initial) {
-      if (h.part === 'abdomen') turn = -0.52 * speed
       if (h.part === 'leg') turn = Math.min(turn, -0.87 * speed)
       if (h.part === 'arm') turn = Math.max(turn, 0.18 * speed)
       if (h.part === 'head' || h.part === 'chest') {
@@ -251,7 +260,8 @@ export class Ragdoll {
         const lean = Math.max(0, tmp.subVectors(this.targets.waist, this.targets.collar).dot(d))
         const tip = (h.part === 'head' ? 1.1 : 0.88) * speed + 6 * lean + this.yieldFactor * 0.4
         turn = Math.min(4.3, (1.8 + 0.2 * this.yieldFactor) * speed, Math.max(turn, tip))
-        if (this.yieldFactor && lean > 0.08) this.tipping = d
+        turn += (-0.52 * speed - turn) * low
+        if (turn > 0 && this.yieldFactor && lean > 0.08) this.tipping = d
       }
     }
     const omega = pitch.multiplyScalar(turn)
@@ -291,11 +301,14 @@ export class Ragdoll {
               : 0
         if (local) v.y -= speed * 0.82
       }
-      if (h.part === 'abdomen') {
-        local = name.startsWith('hip') ? 1.45 : name === 'sternum' ? 0.72 : 0
-        if (name.startsWith('arm')) v.y -= 0.42 * speed
+      if (h.part === 'chest') {
+        if (name === 'sternum') local = 1.41 - 0.69 * low
+        if (name.startsWith('hip')) local = 1.45 * low
+        if (name.startsWith('arm')) {
+          local = 0.62 * (1 - low)
+          v.y -= 0.42 * speed * low
+        }
       }
-      if (h.part === 'chest') local = name === 'sternum' ? 1.41 : name.startsWith('arm') ? 0.62 : 0
       // Concentrate the hit near the actual point on the limb. A hand
       // shot pulls the elbow along, whereas a shoulder shot turns the ribs.
       if (local && (h.part === 'arm' || h.part === 'leg')) {
@@ -310,7 +323,7 @@ export class Ragdoll {
       // the mean below makes this a relative motion, not extra translation.
       if (initial && h.gaitX != null) {
         const lower = name.startsWith('shin') || name.startsWith('foot')
-        const lowHit = h.part === 'leg' || h.part === 'abdomen'
+        const lowHit = h.part === 'leg' || low > 0.5
         if (lower !== lowHit) {
           v.x += h.gaitX
           v.z += h.gaitZ
@@ -400,7 +413,7 @@ export class Ragdoll {
     // Let a struck arm fold sooner so the elbow cannot prop up the chest.
     const releaseStart = (hit.part === 'arm' ? 0.38 : 0.58) - this.yieldFactor * 0.2
     const release = clamp(((this.dampingTick ?? this.ticks) * step - releaseStart) * 0.67, 0, 0.27)
-    const slack = 0.071 + 0.06 * Math.min(0.6, t) + release
+    const slack = 0.052 + 0.042 * Math.min(0.6, t) + release
     for (let iter = 0; iter < 7; iter++) {
       for (const { a, b, length, stiffness, minimum, maximum } of links) {
         delta.subVectors(b.p, a.p)
@@ -426,18 +439,18 @@ export class Ragdoll {
           limitSpan(shoulder, elbow, up, -0.064, 0.302, 0.21)
         }
         axis.copy(cross).multiplyScalar(s)
-        limitSpan(hip, knee, axis, -0.031, 0.137, k)
-        limitSpan(hip, ankle, axis, -0.046, 0.218, k)
+        limitSpan(hip, knee, axis, -0.024, 0.105, k)
+        limitSpan(hip, ankle, axis, -0.038, 0.182, k)
         limitSpan(hip, knee, spine, -0.43, -0.13, k)
         limitSpan(hip, knee, forward, -0.146, 0.4, k)
-        hinge(hip, knee, ankle, axis, -0.062, 0.04, k)
+        hinge(hip, knee, ankle, axis, -0.03, 0.025, k)
         hinge(hip, knee, ankle, forward, -0.345, -0.008, k)
         // Elbows can spread and fold inwards. Keep the upper arm away
         // from the ribs and prevent flinging wrists behind the shoulder.
-        limitSpan(shoulder, elbow, axis, -0.06, 0.25, k)
-        limitSpan(shoulder, wrist, axis, -0.295, 0.4, k)
+        limitSpan(shoulder, elbow, axis, -0.05, 0.202, k)
+        limitSpan(shoulder, wrist, axis, -0.262, 0.327, k)
         limitSpan(shoulder, elbow, forward, -0.154, 0.303, k)
-        limitSpan(shoulder, wrist, forward, -0.188, 0.626, k)
+        limitSpan(shoulder, wrist, forward, -0.125, 0.626, k)
         limitSpan(
           shoulder,
           elbow,
@@ -549,7 +562,7 @@ export class Ragdoll {
 
     // Dissipate motion relative to the parent bone, not overall recoil.
     const resistance =
-      this.dampingTick != null ? 0.254 : 0.079 - this.yieldFactor * 0.042 * clamp(1 - t / 0.28, 0, 1)
+      this.dampingTick != null ? 0.32 : 0.099 - this.yieldFactor * 0.042 * clamp(1 - t / 0.28, 0, 1)
     for (const { hip, knee, ankle, shoulder, elbow, wrist } of this.limbs) {
       damp(hip, knee, resistance * 0.55)
       damp(knee, ankle, resistance)
@@ -576,9 +589,16 @@ function frame(q, left, right) {
   cross.crossVectors(spine, forward)
   q.setFromRotationMatrix(matrix.makeBasis(cross, spine, forward))
 }
-function orient(bone, from, to, q, direction = down) {
+const neutral = new Quaternion()
+function orient(bone, from, to, q, direction = down, start, relax) {
   axis.subVectors(to, from).normalize().applyQuaternion(parent.copy(q).invert())
-  bone.quaternion.setFromUnitVectors(direction, axis)
+  if (start && relax < 1) {
+    // The points constrain swing, but not rotation around the bone.
+    // Unwind the captured shoulder/hip roll gradually during the fall.
+    parent.copy(start).slerp(neutral, relax)
+    tmp.copy(direction).applyQuaternion(parent)
+    bone.quaternion.setFromUnitVectors(tmp, axis).multiply(parent)
+  } else bone.quaternion.setFromUnitVectors(direction, axis)
   return pose.copy(q).multiply(bone.quaternion)
 }
 
@@ -599,16 +619,22 @@ export function drawRagdoll(actor, a, ragdoll) {
   body.quaternion.copy(pelvis.quaternion).invert().multiply(chest)
   // Relax the face and fingers over the first part of the fall.
   const relax = Math.min(1, ragdoll.ticks / 30)
-  if (!ragdoll.face)
-    ragdoll.face = {
+  if (!ragdoll.initialPose)
+    ragdoll.initialPose = {
       z: head.position.z,
       jaw: actor.jaw.rotation.x,
       curl: limbs.map((l) => l.knuckles.rotation.z),
+      limbs: limbs.map(({ arm, thigh, hand, foot }) => ({
+        arm: arm.quaternion.clone(),
+        thigh: thigh.quaternion.clone(),
+        hand: hand.quaternion.clone(),
+        foot: foot.quaternion.clone(),
+      })),
     }
-  head.position.z = ragdoll.face.z * (1 - relax) + 0.044 * relax
-  actor.jaw.rotation.x = ragdoll.face.jaw * (1 - relax) + 0.127 * relax
+  head.position.z = ragdoll.initialPose.z * (1 - relax) + 0.044 * relax
+  actor.jaw.rotation.x = ragdoll.initialPose.jaw * (1 - relax) + 0.127 * relax
   for (const [i, l] of limbs.entries())
-    l.knuckles.rotation.z = ragdoll.face.curl[i] * (1 - relax) - l.s * 0.31 * relax
+    l.knuckles.rotation.z = ragdoll.initialPose.curl[i] * (1 - relax) - l.s * 0.31 * relax
   const neck = tmp
     .copy(head.position)
     .applyQuaternion(chest)
@@ -617,16 +643,19 @@ export function drawRagdoll(actor, a, ragdoll) {
   orient(head, neck, p.skull, chest, up)
   // Limit neck extension when a shoulder or the skull touches first.
   const turn = 2 * Math.acos(clamp(head.quaternion.w, -1, 1))
-  if (turn > 0.9) head.quaternion.slerp(parent.identity(), 1 - 0.9 / turn)
-  for (const { s, thigh, shin, foot, arm, fore, hand } of limbs) {
-    orient(thigh, p['hip' + s], p['shin' + s], pelvis.quaternion)
+  if (turn > 0.68) head.quaternion.slerp(parent.identity(), 1 - 0.68 / turn)
+  for (const [i, { s, thigh, shin, foot, arm, fore, hand }] of limbs.entries()) {
+    const start = ragdoll.initialPose.limbs[i]
+    orient(thigh, p['hip' + s], p['shin' + s], pelvis.quaternion, down, start.thigh, relax)
     orient(shin, p['shin' + s], p['foot' + s], pose)
     // Let the toe rotate out to the side when the shin rolls face down.
     const ground = axis.set(0, 0, 1).applyQuaternion(pose).y
     foot.rotation.set(0.1 + Math.max(0, -ground) * 0.63, s * 0.19, 0)
-    orient(arm, p['arm' + s], p['fore' + s], chest)
+    foot.quaternion.slerp(start.foot, 1 - relax)
+    orient(arm, p['arm' + s], p['fore' + s], chest, down, start.arm, relax)
     orient(fore, p['fore' + s], p['hand' + s], pose)
     hand.rotation.set(0.13, s * 0.09, 0)
+    hand.quaternion.slerp(start.hand, 1 - relax)
   }
   const feet = tmp.copy(p['foot-1']).lerp(p.foot1, 0.5)
   delta.subVectors(p.skull, feet)
