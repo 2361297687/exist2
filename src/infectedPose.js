@@ -178,6 +178,18 @@ export function infectedPose(a) {
       jaw += 0.358 * pull
       break
   }
+  if (a.limp) {
+    const side = (a.wounds.leg1 || 0) - (a.wounds['leg-1'] || 0)
+    crouch += 0.045 * a.limp
+    bank += side * (0.125 + 0.07 * beat)
+  }
+  if (a.stumble) {
+    const dip = Math.sin((Math.PI * a.stumble) / 0.9) ** 2
+    crouch += 0.39 * dip
+    lean += 0.65 * dip
+    nod += 0.25 * dip
+    reach += 0.14 * dip
+  }
   // Work in facing space. The torso and the IK solver share this frame.
   lean += 0.052 * g.front * g.weight + 0.021 * Math.sin(2.6 * a.clock)
   twist += 0.062 * g.bank

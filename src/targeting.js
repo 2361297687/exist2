@@ -14,7 +14,15 @@ const parts = [
   ]),
 ]
 const names = [
-  ...new Set([...parts.flatMap(([, , start, end]) => [start, end]), 'skull', 'sternum', 'hand-1', 'hand1']),
+  ...new Set([
+    ...parts.flatMap(([, , start, end]) => [start, end]),
+    'skull',
+    'sternum',
+    'hand-1',
+    'hand1',
+    'toe-1',
+    'toe1',
+  ]),
 ]
 export function capture(actor, rig) {
   // An actor re-entering the draw range has had its previous rig cleared.
@@ -33,6 +41,7 @@ export function capture(actor, rig) {
   for (const l of limbs) {
     point('hip' + l.s, l.thigh)
     for (const key of ['arm', 'fore', 'hand', 'shin', 'foot']) point(key + l.s, l[key])
+    point('toe' + l.s, l.foot, -0.045, 0.144)
     point('fingers' + l.s, l.hand, -0.112)
   }
   return rig
@@ -46,52 +55,129 @@ export function targets(a) {
   return a.ragdoll?.falling ? a.ragdoll.targets : null
 }
 
-// Pick against the camera ray, then check the path FROM the shooter. A
-// visible hand can be aimed at even when it overlaps its own torso.
+// Keep the cursor on the camera ray. A narrow margin beside the torso
+// helps estimate height without moving the cursor to the bone.
+const zones = [
+  ...parts,
+  ['neck', 0, 'collar', 'chin', 0.083],
+  ['pelvis', 0, 'hip-1', 'hip1', 0.109],
+  ...[-1, 1].map((s) => ['foot', s, 'foot' + s, 'toe' + s, 0.073]),
+]
+export const multipliers = {
+  head: 3,
+  neck: 2,
+  chest: 1,
+  abdomen: 0.85,
+  pelvis: 0.8,
+  upperArm: 0.55,
+  forearm: 0.4,
+  hand: 0.25,
+  thigh: 0.7,
+  shin: 0.5,
+  foot: 0.3,
+}
+
 export function sightLine(cameraRay, enemies) {
   let choice,
     score = Infinity
   for (const a of enemies) {
     const rig = targets(a)
-    if (!rig || cameraRay.distanceSqToPoint(rig.waist) > 2.6) continue
-    for (const zone of parts) {
-      const [, , start, end, r] = zone
+    if (!rig || cameraRay.distanceSqToPoint(rig.waist) > 3) continue
+    for (const zone of zones) {
+      const [part, , start, end, r] = zone
+      if (!rig[end]) continue
       const d = cameraRay.distanceSqToSegment(rig[start], rig[end], closest, bone)
-      // Prefer live targets under the cursor. The muzzle ray still checks occlusion.
-      const cost = (a.hp > 0 ? 0 : 1.2) + d / (r * r) + 0.0001 * cameraRay.origin.distanceTo(closest)
-      if (d > r * r || cost >= score) continue
-      score = cost
-      choice = { a, zone, point: closest.clone() }
+      const margin = part === 'chest' ? 0.035 : 0
+      if (d > (r + margin) ** 2) continue
+      const cost = (a.hp > 0 ? 0 : 2) + d / (r * r) + 0.0001 * cameraRay.origin.distanceTo(closest)
+      if (cost < score) {
+        score = cost
+        choice = { a, zone, point: closest.clone() }
+      }
     }
   }
   return choice
 }
 
-export function shotContact(a, p, dx, dz, slope, sight) {
-  const rig = targets(a)
-  if (!rig) return null
-  ray.origin.set(p.x, 1.38, p.z)
-  ray.direction.set(dx, slope, dz).normalize()
-  let contact,
-    score = Infinity
-  for (const zone of parts) {
-    const [part, side, start, end, r] = zone
-    const d = ray.distanceSqToSegment(rig[start], rig[end], closest, bone)
-    if (d > r * r) continue
-    const depth = (closest.x - p.x) * dx + (closest.z - p.z) * dz
-    if (depth <= 0.015) continue
-    const aimed = sight?.a === a && sight.zone === zone
-    const cost = aimed ? -1 : depth - Math.sqrt(r * r - d)
-    if (cost >= score) continue
-    score = cost
-    // Use the projected point on the moving torso, so a hunched or
-    // sideways target keeps the same abdominal region as an upright one.
-    const abdomen =
-      part === 'chest' &&
-      bone.distanceToSquared(rig.waist) < 0.36 ** 2 * rig.collar.distanceToSquared(rig.waist)
-    contact = { part: abdomen ? 'abdomen' : part, side, depth, point: closest.clone(), slope }
+// Exact entry on the cylinder or either spherical cap. Distance to the
+// centreline alone would misorder crossing limbs and cover at shallow angles.
+const axis = new Vector3(),
+  rel = new Vector3(),
+  ribs = new Vector3()
+function entry(ray, a, b, radius) {
+  axis.subVectors(b, a)
+  const length = axis.length()
+  axis.normalize()
+  rel.subVectors(ray.origin, a)
+  const u = rel.dot(axis),
+    v = ray.direction.dot(axis)
+  const along = rel.dot(ray.direction),
+    c = rel.lengthSq() - radius * radius
+  const t = Math.max(0, Math.min(length, u))
+  if (c + t * (t - 2 * u) <= 0) return 0
+  const A = 1 - v * v,
+    B = along - u * v,
+    C = c - u * u
+  const disc = B * B - A * C
+  if (A > 1e-10 && disc >= 0) {
+    const depth = (-B - Math.sqrt(disc)) / A
+    const h = u + depth * v
+    if (depth >= 0 && h >= 0 && h <= length) return depth
   }
-  return contact
+  let first = Infinity
+  for (const offset of [0, length]) {
+    const near = along - offset * v
+    const det = near * near - (c + offset * (offset - 2 * u))
+    if (near <= 0 && det >= 0) first = Math.min(first, -near - Math.sqrt(det))
+  }
+  return first
+}
+
+export function bodyContacts(a, ray, limit) {
+  const rig = targets(a)
+  if (!rig) return []
+  const contacts = []
+  for (const [name, side, start, end, radius] of zones) {
+    const from = rig[start],
+      to = rig[end]
+    if (!to) continue
+    // Stop the rounded chest cap below the neck, including when bent.
+    const cap = name === 'chest' && a.hp > 0 ? ribs.copy(to).lerp(from, 0.23) : to
+    const depth = entry(ray, from, cap, radius)
+    if (depth > limit) continue
+    const point = ray.at(depth, new Vector3())
+    let region = name,
+      part = name
+    if (name === 'chest') {
+      axis.subVectors(to, from)
+      const u = rel.subVectors(point, from).dot(axis) / axis.lengthSq()
+      if (u < 0.1) region = 'pelvis'
+      else if (u < 0.42) region = 'abdomen'
+    }
+    if (name === 'arm')
+      region = start.startsWith('arm') ? 'upperArm' : start.startsWith('fore') ? 'forearm' : 'hand'
+    if (name === 'leg') {
+      region = start.startsWith('hip') ? 'thigh' : 'shin'
+      if (region === 'shin' && point.distanceToSquared(to) < 0.012) region = 'foot'
+    }
+    // Map the anatomical damage zone to the existing skeleton solver.
+    if (region === 'pelvis' || region === 'abdomen') part = 'abdomen'
+    if (region === 'neck') part = 'head'
+    if (region === 'foot') part = 'leg'
+    contacts.push({ a, part, region, side, point, depth })
+  }
+  return contacts.sort((a, b) => a.depth - b.depth)
+}
+
+export function spreadAngle(p, w) {
+  if (!w || w.melee) return 0
+  const g = p.pose
+  const speed = Math.hypot(g.vx, g.vz)
+  const moving =
+    speed < 0.12 ? 1 - 0.35 * Math.min(1, g.idle / 0.48) : speed < 2.3 ? 1.3 : speed < 4.1 ? 1.6 : 2.5
+  const motion = p.grabbedBy ? 3 : Math.max(moving, 2 * (p.turnBlur || 0))
+  // The intrinsic choke of a shotgun stays even with a steady grip.
+  return w.spread * (w.pellets ? 1 : 0.52) * motion * (1 + 12 * p.climb)
 }
 
 // Recoil is a fraction of viewport height, independent of display resolution.

@@ -210,10 +210,23 @@ export class Ragdoll {
   }
 
   strike(h) {
+    this.tipping = null
+    const initial = h === this.hit
+    if (!h.hits || h.hits.length === 1) return this.applyContact(h, initial, 1)
+    // Blend rotations and distribute a single impulse budget across the
+    // contacts. Each one contributes its own r × J about the same centre.
+    for (const c of h.hits)
+      this.applyContact(
+        { ...h, part: c.part, limb: c.side, point: c.point, angle: c.angle, slope: c.slope },
+        initial,
+        c.weight,
+      )
+  }
+
+  applyContact(h, initial, weight) {
     const pts = this.points
     const d = new Vector3(Math.sin(h.angle), 0, Math.cos(h.angle))
     const impulse = d.clone().setY(h.slope).normalize()
-    this.tipping = null
     const centre = new Vector3()
     for (const n of this.nodes) centre.addScaledVector(n.p, 1 / n.inv)
     centre.divideScalar(this.mass)
@@ -224,7 +237,6 @@ export class Ragdoll {
     // moment reverses: the leg is swept away under the falling torso.
     // Loss of support determines the initial rotation separately from
     // the bullet's linear impulse. Later rounds add only their own spin.
-    const initial = h === this.hit
     const speed = Math.max(initial ? 2.2 : 0, (3.86 * h.power) / (0.48 + h.power))
     const pitch = up.clone().cross(d)
     const moment = clamp(torque.dot(pitch) * 1.64, -1.46, 1.46)
@@ -311,7 +323,7 @@ export class Ragdoll {
     // limb leads. Add to the CURRENT velocities, including previous hits.
     mean.divideScalar(this.mass)
     const translation = impulse.multiplyScalar(h.momentum / this.mass).sub(mean)
-    for (const n of this.nodes) n.v.add(n.kick).add(translation)
+    for (const n of this.nodes) n.v.addScaledVector(n.kick, weight).addScaledVector(translation, weight)
   }
 
   advance(seconds) {

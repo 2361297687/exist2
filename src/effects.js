@@ -23,6 +23,35 @@ const paint = canvasMap(256, 384, (c) => {
     }
   }
 })
+const hole = canvasMap(64, 64, (c) => {
+  const ring = c.createRadialGradient(32, 32, 2, 32, 32, 32)
+  ring.addColorStop(0, '#050307')
+  ring.addColorStop(0.34, '#151114')
+  ring.addColorStop(0.41, '#a39684')
+  ring.addColorStop(0.52, '#544c45')
+  ring.addColorStop(1, 'rgba(23,17,13,0)')
+  c.fillStyle = ring
+  c.fillRect(0, 0, 64, 64)
+})
+const fractured = canvasMap(128, 128, (c) => {
+  c.drawImage(hole.image, 43, 43, 42, 42)
+  c.translate(64, 64)
+  c.strokeStyle = 'rgba(201,227,255,0.83)'
+  for (let i = 0; i < 13; i++) {
+    c.rotate((2 * Math.PI) / 13)
+    c.beginPath()
+    c.moveTo(6, 0)
+    c.lineTo(18, 4)
+    c.lineTo(28, -3)
+    c.lineTo(34 + 26 * Math.random(), 5)
+    c.moveTo(18, 4)
+    c.lineTo(25, 14)
+    c.stroke()
+  }
+})
+const dust = flat(0x948777),
+  shards = flat(0xa3cae7),
+  splinter = flat(0xb48351)
 const brass = flat(0xd7924e),
   spark = flat(0xffcf8c),
   gore = flat(0x500a14)
@@ -60,10 +89,7 @@ export class Effects {
     if (e.type === 'shot' && !weapons[e.weapon].melee) {
       const dx = Math.sin(e.angle),
         dz = Math.cos(e.angle),
-        reach = weapons[e.weapon].muzzle,
-        height = 1.38 + Math.max(-0.67, Math.min(0.45, e.slope)) * reach,
-        x = e.x + dx * reach,
-        z = e.z + dz * reach
+        { x, y: height, z } = e
       this.shake = e.weapon === 'Shotgun' ? 0.121 : 0.057
       this.light.position.set(x, height, z)
       this.light.intensity = 11
@@ -99,21 +125,30 @@ export class Effects {
         })
       }
     }
-    if (e.type === 'trail') {
-      const len = Math.min(8, e.reach, e.slope < 0 ? -1.38 / e.slope : Infinity)
+    if (e.type === 'surface') this.surface(e)
+    if (e.type === 'spray') this.particles(e.point.x, e.point.z, e.angle, e.point.y, e.slope, 3)
+    if (e.type === 'trail' && e.reach > 0.01) {
+      const len = e.reach
+      const w = weapons[e.weapon]
+      const width = w.pellets ? 0.006 : 0.006 + 0.008 * w.impulse
       const tracer = box(
         g,
         new T.MeshBasicMaterial({ color: 0xffde99, transparent: true, depthWrite: false }),
         e.x + (e.dx * len) / 2,
-        1.38 + (e.slope * len) / 2,
+        e.y + (e.slope * len) / 2,
         e.z + (e.dz * len) / 2,
-        0.013,
-        0.013,
+        width,
+        width,
         len * Math.hypot(1, e.slope),
       )
       tracer.rotation.set(-Math.atan(e.slope), Math.atan2(e.dx, e.dz), 0, 'YXZ')
-      this.add(tracer, 0.05, (t) => (tracer.material.opacity = 0.53 * t))
-      if (e.wall) this.particles(e.x + e.dx * (e.reach - 0.12), e.z + e.dz * (e.reach - 0.12), 0, false)
+      const brightness = w.pellets ? 0.29 : 0.33 + 0.26 * w.impulse
+      tracer.material.opacity = brightness
+      this.add(
+        tracer,
+        w.pellets ? 0.047 : 0.038 + 0.024 * w.impulse,
+        (t) => (tracer.material.opacity = brightness * t),
+      )
     }
     if (e.type === 'skid') {
       // Grow the mark from the actual touchdown to the moving waist.
@@ -133,7 +168,7 @@ export class Effects {
       })
     }
     if (e.type === 'blood') {
-      this.particles(e.point.x, e.point.z, e.angle, true, e.point.y)
+      this.particles(e.point.x, e.point.z, e.angle, e.point.y, e.slope)
       if (e.followup || e.skid) return
       const size = e.kill ? 3.23 : 1.49
       // Anchor the stain along the slide, even when a wall turns the landing.
@@ -156,17 +191,63 @@ export class Effects {
     }
   }
 
-  particles(x, z, angle, blood, height = 1.33) {
-    for (let i = 0; i < (blood ? 20 : 8); i++) {
+  surface({ material, point, normal, direction, mesh }) {
+    const metal = material === 'metal' || material === 'car'
+    const glass = material === 'glass'
+    const wood = material === 'wood' || material === 'door'
+    const ground = material === 'ground'
+    const color = metal ? spark : glass ? shards : wood ? splinter : dust
+    const p = point.clone().addScaledVector(normal, 0.009)
+    const size = glass ? 0.31 : 0.089
+    const mark = decal(this.root, glass ? fractured : hole, 0xffffff, p.x, p.y, p.z, size, size)
+    mark.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal)
+    if (mesh) mesh.attach(mark)
+    // Cap both the number and lifetime of holes, including rapid fire.
+    const marks = this.active.filter((m) => m.o.userData.hole && m.left > 0)
+    if (marks.length >= 72) marks[0].left = 0
+    mark.userData.hole = true
+    this.add(mark, 32, (t) => (mark.material.opacity = Math.min(1, t * 8)))
+    if (!glass && !metal) {
+      const puff = glow(this.root, p.x, p.y, p.z, 0.33, 0.33, wood ? 0xb58862 : 0x9e9690, 0.35, cloud)
+      this.add(puff, 0.32, (t, s) => {
+        puff.position.copy(p).addScaledVector(ground ? direction : normal, 0.7 * s)
+        puff.position.y = Math.max(0.03, p.y + s * 0.48)
+        puff.scale.setScalar(0.25 + 1.9 * s)
+        puff.material.opacity = 0.38 * t
+      })
+    }
+    for (let i = 0; i < (glass ? 11 : 6); i++) {
+      const v = direction
+        .clone()
+        .reflect(normal)
+        .multiplyScalar(ground ? 2.6 : 1.2)
+      v.addScaledVector(normal, Math.random() * 2)
+      v.x += Math.random() * 2 - 1
+      v.z += Math.random() * 2 - 1
+      v.y += Math.random() * 2
+      if (metal) v.multiplyScalar(1.75)
+      const o = new T.Object3D()
+      o.scale.set(0.012, glass ? 0.035 : 0.014, metal ? 0.09 : 0.044)
+      o.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), v.clone().normalize())
+      this.bit(o, color, metal ? 0.14 : 0.48, (s) => {
+        o.position.copy(p).addScaledVector(v, s)
+        o.position.y -= 8 * s * s
+        if (o.position.y < 0) o.scale.setScalar(0)
+      })
+    }
+  }
+
+  particles(x, z, angle, height = 1.33, slope = 0, count = 20) {
+    for (let i = 0; i < count; i++) {
       const v = Math.random() * 4 + 1.2,
-        a = angle + (Math.random() - 0.5) * (blood ? 1.49 : 6.28)
-      const r = (blood ? 0.056 : 0.031) * Math.random() + 0.009
+        a = angle + (Math.random() - 0.5) * 1.49
+      const r = 0.056 * Math.random() + 0.009
       const o = new T.Object3D()
       o.position.set(x, height, z)
       o.scale.set(r, r, 2.1 * r)
       o.rotation.y = a
-      const dy = Math.random() * 3
-      this.bit(o, blood ? gore : spark, blood ? 6 : 0.2, (s) => {
+      const dy = Math.random() * 3 + Math.max(-3, Math.min(3, slope * v))
+      this.bit(o, gore, 6, (s) => {
         if (o.position.y > 0.031) {
           o.position.set(
             x + v * s * Math.sin(a),

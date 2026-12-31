@@ -22,8 +22,11 @@ export function transfer(a, hit) {
   const speed = hit.momentum / (bodyMass * Math.hypot(1, hit.slope))
   // Carry real residual velocity through the transition. During stagger
   // the foot solver already follows the shove, so don't count gait twice.
-  hit.vx = staggered ? old.pushX : 0.16 * a.pose.vx
-  hit.vz = staggered ? old.pushZ : 0.16 * a.pose.vz
+  // A charging leg buckles before the foot can brake. Carry more of
+  // the runner's existing forward speed into this nonlethal stumble.
+  const carry = a.stumble && !hit.lethal ? 0.72 : 0.16
+  hit.vx = staggered ? old.pushX : carry * a.pose.vx
+  hit.vz = staggered ? old.pushZ : carry * a.pose.vz
   if (hit.lethal && !staggered) {
     // Preserve sideways travel. A runner's last step can absorb some of
     // the kick, but should never erase the hit on a distant target.
@@ -113,6 +116,32 @@ export function reaction(a, impulse, range, angle, offset, clearance, slope = 0,
 // Local rotations in the standing pose. Carry the last offsets through
 // the next recoil so the struck limb won't snap to rest between rounds.
 function flinch(hit, recoil) {
+  if (hit.hits?.length > 1) {
+    const combined = {}
+    for (const c of hit.hits) {
+      const delta = c.angle - hit.angle
+      const pose = flinch(
+        {
+          ...hit,
+          hits: null,
+          part: c.part,
+          limb: c.side,
+          spin: Math.max(
+            -0.58,
+            Math.min(
+              0.58,
+              ((hit.x - c.point.x) * Math.cos(c.angle) - (hit.z - c.point.z) * Math.sin(c.angle)) * 1.28,
+            ),
+          ),
+          front: hit.front * Math.cos(delta) - hit.side * Math.sin(delta),
+          side: hit.side * Math.cos(delta) + hit.front * Math.sin(delta),
+        },
+        recoil,
+      )
+      for (const key in pose) combined[key] = (combined[key] || 0) + pose[key] * c.weight
+    }
+    return combined
+  }
   const force = recoil * Math.min(1.48, hit.power)
   const front = hit.front * force,
     side = hit.side * force

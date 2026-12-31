@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, MeshBasicMaterial, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
+import { damageScale } from '../src/ballistics.js'
 import { capture, sightLine, reticle } from '../src/targeting.js'
 import { dress } from '../src/people.js'
 import { startPose } from '../src/motion.js'
@@ -46,7 +47,7 @@ test('all guns impart progressively less knockback as muzzle distance increases'
     for (const range of [0, 1, 4, 10, 17]) {
       const h = shoot(name, range)
       assert.ok(Math.abs(h.range - range) < 1e-8, name)
-      assert.equal(a.hp, 1 - w.damage)
+      assert.ok(Math.abs(a.hp - (1 - w.damage * (w.pellets || 1) * damageScale(w, range))) < 1e-8)
       assert.ok(h.travel > 0 && h.travel < last && h.travel < 3.4, name)
       if (range === 0) assert.ok(Math.abs(h.travel - inside.travel) < 1e-8)
       last = h.travel
@@ -61,7 +62,7 @@ test('point blank shotgun pellets produce one bounded knockback, while melee ign
   const { a, p, shoot } = rangeTest()
   const shotgun = shoot('Shotgun', 0, 100)
   assert.equal(p.kills, 1)
-  assert.equal(a.hp, 100 - 3 * weapons.Shotgun.damage)
+  assert.equal(a.hp, 100 - 9 * weapons.Shotgun.damage)
   assert.ok(shotgun.travel > 3 && shotgun.travel < 3.4)
   assert.ok(shotgun.travel > shoot('Revolver', 0).travel)
   for (const weapon of ['Bat', 'Fire axe']) {
@@ -97,6 +98,8 @@ function setupTarget(range, weapon, beforeShot = () => {}) {
 
 function posedTarget(key, range = 4, weapon = 'Revolver', beforeShot) {
   const { g, a, p, advance } = setupTarget(range, weapon, beforeShot)
+  // Isolate the fatal pose even for reduced-damage hand and shin hits.
+  a.hp = 1
   const target = a.rig[key]
   const camera = new Vector3(10, 17, 16)
   const focus = sightLine(new Ray(camera, target.clone().sub(camera).normalize()), [a])
@@ -122,7 +125,7 @@ test('aim selects skull, torso, hands and legs on both sides of the live skeleto
     const { a, g } = posedTarget(key)
     assert.equal(a.impact.part, part, key)
     assert.equal(a.impact.limb, limb, key)
-    assert.ok(g.events.find((e) => e.type === 'blood').point.distanceTo(a.rig[key]) < 0.13)
+    assert.ok(g.events.find((e) => e.type === 'blood').point.distanceTo(a.rig[key]) < 0.185, key)
   }
 })
 
@@ -516,12 +519,24 @@ test('falling limbs remain within reach without a second launch after ground con
 })
 
 test('a raised elbow can finish rolling after the usual rest time without a second landing', () => {
-  const { a, advance, g } = posedTarget('fore1', 4, 'Revolver', (actor) => {
+  const { a, advance, g, p } = setupTarget(4, 'Revolver', (actor) => {
     actor.body.rotation.x = 0.33
     for (const l of actor.limbs) {
       l.arm.rotation.set(-2.2, 0.2 * l.s, 0.3 * l.s)
       l.fore.rotation.x = -0.8
     }
+  })
+  // Apply the original full impulse at the elbow to isolate the sleep
+  // threshold from the new energy carried away by a penetrating bullet.
+  const point = a.rig.fore1
+  p.angle = Math.atan2(point.x - p.x, point.z - p.z)
+  const depth = Math.hypot(point.x - p.x, point.z - p.z)
+  const offset = (a.x - p.x) * Math.cos(p.angle) - (a.z - p.z) * Math.sin(p.angle)
+  g.damage(a, 140, p, p.angle, offset, depth, {
+    point,
+    part: 'arm',
+    side: 1,
+    slope: (point.y - 1.38) / depth,
   })
   const rag = a.ragdoll
   advance(0.35)
@@ -616,18 +631,14 @@ function shotgunPattern(distance, hits) {
     g.random = () => (samples++ < count * 2 ? 0.5 : 0.999)
     g.shoot(p, w, { slope: 0 })
   }
-  if (hits === 1) {
-    fire(1)
-    assert.equal(a.hp, 61)
-    advance(0.6)
-    fire(1)
-    assert.equal(a.hp, 22)
-    advance(0.6)
-  }
+  // Leave one pellet's worth of health for a clean comparison of the
+  // final impulse, independent of damage falloff and the preceding stagger.
+  a.hp = 1
   const start = a.z
   fire(hits)
   assert.equal(p.kills, 1)
-  assert.equal(a.hp, -17)
+  assert.equal(a.impact.hits.length, hits)
+  assert.ok(Math.abs(a.hp - (1 - hits * w.damage * damageScale(w, a.impact.range))) < 1e-8)
   assert.equal(g.events.filter((e) => e.kill).length, 1)
   const rag = a.ragdoll
   const travel = () => rag.nodes.reduce((sum, n) => sum + (a.rig[n.name].z - n.p.z) / n.inv, 0) / rag.mass
@@ -652,7 +663,7 @@ test('one lethal pellet carries an approaching body through touchdown at long ra
   assert.ok(near > far && far > 0.4)
 })
 
-test('a partial lethal pattern pushes less than a full shell, even when damage is capped', () => {
+test('a partial lethal pattern pushes less than a full shell at the same range', () => {
   const partial = shotgunPattern(12, 3)
   const full = shotgunPattern(12, 9)
   assert.ok(partial > 0.55 && full > partial)
@@ -664,7 +675,7 @@ test('every firearm moves a distant victim through landing after the actual kill
     const { g, a, p, advance } = setupTarget(22, name)
     p.angle = Math.PI
     a.pose.vz = 1
-    const shots = Math.ceil(a.hp / (w.damage * (w.pellets ?? 1)))
+    const shots = Math.ceil(a.hp / (w.damage * (w.pellets ?? 1) * damageScale(w, 22 - w.muzzle)))
     for (let i = 0; i < shots; i++) {
       if (i) advance(Math.ceil(w.delay * 120) / 120)
       g.shoot(p, w, { slope: 0 })

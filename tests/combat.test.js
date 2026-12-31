@@ -119,7 +119,9 @@ test('a lethal shot uses the pellet direction, preserves facing and includes off
   game.random = () => 1
   game.shoot(p, weapons.Revolver)
   const hit = a.impact
-  assert.equal(hit.angle, Math.PI + weapons.Revolver.spread)
+  const trail = game.events.find((e) => e.type === 'trail')
+  assert.ok(Math.abs(Math.sin(hit.angle) - trail.dx) < 1e-9)
+  assert.ok(trail.dx < 0 && trail.slope > 0)
   assert.equal(hit.lethal, true)
   assert.equal(p.kills, 1)
   assert.ok(hit.front < -0.99 && hit.spin < -0.2)

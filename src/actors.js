@@ -286,6 +286,12 @@ export class Actor {
     Object.assign(this, dress(this.pivot, material, a.monster ? a.variant : -1, second))
     this.grip = group(this.body)
   }
+  barrel() {
+    if (!this.muzzle) return
+    const origin = this.muzzle.getWorldPosition(new T.Vector3())
+    const direction = this.muzzle.getWorldDirection(new T.Vector3())
+    return { origin, direction }
+  }
   dispose() {
     this.chain?.dispose()
     this.root.removeFromParent()
@@ -358,6 +364,7 @@ export class Actor {
       if (melee && !saw) item.scale.y = tools[a.weapon].scale
       this.chain = saw ? item.getObjectByName('chain') : null
       this.feed = item?.getObjectByName('feed')
+      this.muzzle = item?.getObjectByName('muzzle')
       this.weapon = a.weapon
     }
     if (this.chain) moveChain(this.chain, a.saw?.phase ?? 0)
@@ -447,8 +454,23 @@ export class Actor {
     )
     if (tool) holdTool(this, tool)
     else if (armed) {
-      // The hands share a grip frame. Body sway does not move the aim ray.
-      const gunYaw = wrap(g.gun - g.hips)
+      // Orient the bore from the hands, including the offset above the
+      // grip. Retain the wrist lag of a running turn and the recoil arc.
+      let gunYaw = wrap(g.gun - g.hips)
+      let pitch = a.aimPitch ?? 0
+      if (a.aimPoint && this.muzzle && !reload) {
+        const base = grip.getWorldPosition(joint)
+        const dx = a.aimPoint.x - base.x,
+          dz = a.aimPoint.z - base.z
+        const horizontal = Math.hypot(dx, dz)
+        if (horizontal > 0.08) {
+          gunYaw += clamp(wrap(Math.atan2(dx, dz) - a.angle), -0.48, 0.48)
+          const dy = a.aimPoint.y - base.y
+          pitch =
+            Math.atan2(dy, horizontal) -
+            Math.asin(Math.min(1, this.muzzle.position.y / Math.hypot(horizontal, dy)))
+        }
+      }
       grip.quaternion
         .copy(body.quaternion)
         .invert()
@@ -459,8 +481,8 @@ export class Actor {
               -0.552 * reload -
                 0.138 * rack -
                 0.116 * pickup -
-                0.244 * a.kick -
-                (1 - reload) * clamp(a.aimPitch ?? 0, -0.67, 0.45),
+                0.22 * a.kick ** 3 -
+                (1 - reload) * clamp(pitch, -1.17, 0.82),
               gunYaw + 0.65 * reload - 0.182 * pickup,
               0.883 * reload - 0.06 * g.bank,
               'YXZ',
@@ -478,6 +500,11 @@ export class Actor {
         reach(l, grip, offset, cycle)
       } else if (zombie) {
         infectedArm(l, g, stance, this.model.position.y + body.position.y)
+        const wound = a.wounds?.['arm' + s]
+        if (wound) {
+          arm.quaternion.slerp(end.setFromEuler(angles.set(-0.14 - stance.lean, 0, s * 0.14)), wound)
+          fore.quaternion.slerp(end.setFromEuler(angles.set(-0.22, 0, s * 0.09)), wound)
+        }
         if (pose) {
           arm.rotation.x += pose['armX' + s]
           arm.rotation.z += pose['armZ' + s]

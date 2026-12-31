@@ -1,7 +1,7 @@
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
 import { Sound } from './effects.js'
-import { reticle } from './targeting.js'
+import { reticle, spreadAngle } from './targeting.js'
 
 const $ = (id) => document.getElementById(id)
 const audio = new Sound()
@@ -265,6 +265,8 @@ function hud() {
   $('district').textContent = game.rangeTest ? 'Firing range' : district
   $('reticle').hidden = !pointer.active || !p.weapon
   const cross = reticle(p, pointer, innerHeight)
+  const spread = spreadAngle(p, weapons[p.weapon])
+  $('reticle').style.setProperty('--gap', Math.min(62, 94 * Math.sqrt(spread)) + 'px')
   $('reticle').style.left = cross.x + 'px'
   $('reticle').style.top = cross.y + 'px'
   $('reticle').classList.toggle('loading', p.loading > 0)

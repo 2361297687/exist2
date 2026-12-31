@@ -6,6 +6,7 @@ import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
 import { distance, shotRange } from './game.js'
+import { Cover } from './cover.js'
 import { sightLine } from './targeting.js'
 
 export async function loadAssets() {
@@ -32,8 +33,9 @@ export class View {
     const street = (this.street = new T.Scene())
     scene.add(street)
     const ground = (this.ground = pavement(scene, street))
-    this.house = house(scene, textures)
-    this.loot = streets(street, textures)
+    this.cover = new Cover()
+    this.house = house(scene, textures, this.cover)
+    this.loot = streets(street, textures, this.cover)
     this.rain = rain(scene)
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
@@ -102,6 +104,15 @@ export class View {
     const p = game.players[0],
       q = game.players[1] || p
     const outside = game.started
+    if (game.cover !== this.cover) {
+      game.cover = this.cover
+      game.barrel = (p) => {
+        const actor = actors.get(p)
+        if (!actor) return
+        actor.update(p, game.elapsed)
+        return actor.barrel()
+      }
+    }
     // Lower the drawing buffer only when a device consistently misses 30 FPS.
     if (outside && dt > 0.034 && this.quality > 0.61) {
       this.slowFrames++

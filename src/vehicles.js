@@ -71,7 +71,7 @@ export function car(parent, x, z, angle, index, parked = false) {
       [0.858, 1.375, 0.828, 0, 0.27],
     ],
     clearcoat,
-  )
+  ).userData.cover = 'car'
   box(g, tire, 0, 0.237, 0, 3.64, 0.14, 1.39)
   if (!parked) {
     // Bonnet shut lines and wipers resting just above the cowl.

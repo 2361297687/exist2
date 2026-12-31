@@ -145,12 +145,31 @@ export function interrupt(a) {
   a.roar = 0
 }
 
+// Retain damage separately for each limb, including pellets that crossed
+// an arm on the way to the chest. The underlying behaviour stays intact.
+export function wound(a, hit) {
+  a.wounds ??= {}
+  for (const c of hit.hits) {
+    if (c.part !== 'arm' && c.part !== 'leg') continue
+    const key = c.part + c.side
+    a.wounds[key] = Math.min(1, (a.wounds[key] || 0) + c.damage / 47)
+    if (c.part === 'leg') {
+      if ((a.runBlend > 0.55 || a.action?.kind === 'tackle') && hit.power > 0.35) {
+        a.stumble = 0.9
+        a.cool = Math.max(1, a.cool)
+      }
+      a.rush = 0
+    }
+  }
+  a.limp = Math.max(a.wounds.leg1 || 0, a.wounds['leg-1'] || 0)
+}
+
 export function chase(a, d, clear, dt, events) {
   const type = a.style.name
   const phase = a.pose.phase * 2 * Math.PI
   a.roar = Math.max(0, a.roar - dt)
   a.rush = Math.max(0, a.rush - dt)
-  if (type === 'runner' && clear && d > 2.4 && d < 8.3 && !a.rush && !a.hit && !a.cool) {
+  if (!(a.limp > 0.48) && type === 'runner' && clear && d > 2.4 && d < 8.3 && !a.rush && !a.hit && !a.cool) {
     a.roar = 0.53
     a.rush = 5.6
     events.push({ type: 'roar', strength: Math.min(1, 3.5 / d) })
@@ -163,7 +182,7 @@ export function chase(a, d, clear, dt, events) {
     a.grasp += (goal - a.grasp) * (1 - Math.exp(-dt * (goal > a.grasp ? 23 : 7)))
   }
   a.runBlend += (Number(sprint) - a.runBlend) * (1 - Math.exp(-dt * 10))
-  if (a.hit || a.roar || d < 0.71) return { dx: 0, dz: 0 }
+  if (a.stumble || a.hit || a.roar || d < 0.71) return { dx: 0, dz: 0 }
   let v = a.pace,
     side = 0
   if (type === 'shambler') v *= 1 - 0.31 * Math.sin(2 * phase + 0.53)
@@ -172,6 +191,7 @@ export function chase(a, d, clear, dt, events) {
   if (type === 'stalker') v *= 1 + 0.13 * Math.sin(2 * phase)
   if (type === 'weaver' && clear && d > 1.55) side = 0.81 * Math.sin(a.clock * 4.1)
   if (type === 'brute') v *= 1 + 0.24 * Math.cos(phase * 2)
+  if (a.limp) v *= 1 - a.limp * (0.48 + 0.24 * Math.sin(phase))
   const s = Math.sin(a.angle),
     c = Math.cos(a.angle)
   return { dx: s * v + c * side, dz: c * v - s * side }
@@ -181,7 +201,16 @@ export function chase(a, d, clear, dt, events) {
 // victims mid-swing. Test the swept distance again when the blow lands.
 export function startAttack(a, p, d, clear) {
   if (!clear || a.hit || a.cool || a.roar || a.action) return
-  const kind = a.style.attack === 'bite' && d > attacks.bite.start ? 'hook' : a.style.attack
+  const left = a.wounds?.['arm-1'] || 0,
+    right = a.wounds?.arm1 || 0
+  const impaired = Math.max(left, right) > 0.52
+  if (impaired) a.hand = left > right ? 1 : -1
+  const kind =
+    impaired || (a.limp > 0.48 && ['tackle', 'pounce'].includes(a.style.attack))
+      ? 'hook'
+      : a.style.attack === 'bite' && d > attacks.bite.start
+        ? 'hook'
+        : a.style.attack
   if (d > attacks[kind].start) return
   if (Math.cos(a.angle - a.pose.aim) < 0.74) return
   // Remember the anticipated contact plane. Once the lunge commits,
@@ -281,7 +310,7 @@ export function advanceAttack(a, dt, game, unobstructed) {
       x * dx + z * dz >= r * Math.cos(spec.arc) &&
       unobstructed(a, p)
     ) {
-      p.hp = Math.max(0, p.hp - spec.damage)
+      p.hp = Math.max(0, p.hp - Math.round(spec.damage * (1 - 0.65 * (a.wounds?.['arm' + act.hand] || 0))))
       if (!p.hp && p.grabbedBy) breakGrip(p.grabbedBy)
       p.hit = 0.55
       p.invincible = 0.82

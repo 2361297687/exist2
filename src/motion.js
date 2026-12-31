@@ -87,7 +87,10 @@ function sweep(a, f, u, speed, back) {
   if (a.monster) {
     const limp =
       a.style?.name === 'limper' && f.side === (a.variant % 2 ? 1 : -1) ? 0.21 : (a.style?.lift ?? 1)
-    height = limp * (0.045 + Math.min(speed, 5.45) * (0.025 - 0.011 * Math.abs(g.side)))
+    height =
+      limp *
+      (1 - 0.79 * (a.wounds?.['leg' + f.side] || 0)) *
+      (0.045 + Math.min(speed, 5.45) * (0.025 - 0.011 * Math.abs(g.side)))
     pitch = 0.25 + 0.44 * Math.cos(Math.PI * u)
     peak = u
   } else {

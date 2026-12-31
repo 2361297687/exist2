@@ -2,14 +2,18 @@ import { beginReload, advanceReload } from './reload.js'
 import { Ragdoll } from './ragdoll.js'
 import { advanceSaw } from './chainsaw.js'
 import { advanceMelee, startSwing } from './melee.js'
-import { kick, shotContact, targets } from './targeting.js'
-import { behaviours, chase, startAttack, advanceAttack, interrupt } from './infected.js'
+import { fire } from './ballistics.js'
+import { kick } from './targeting.js'
+import { behaviours, chase, startAttack, advanceAttack, interrupt, wound } from './infected.js'
 import { reaction, transfer, displace, landingTime } from './impact.js'
 import { startPose, advanceFeet, playerStep } from './motion.js'
 // World coordinates are metres. The camera looks toward +X and -Z.
-export const shotRange = 23
 export const weapons = {
   SMG: {
+    effective: 10,
+    range: 25,
+    remaining: 0.35,
+    penetration: 0.38,
     muzzle: 0.79,
     impulse: 0.49,
     capacity: 32,
@@ -20,6 +24,10 @@ export const weapons = {
     auto: true,
   },
   Shotgun: {
+    effective: 6,
+    range: 24,
+    remaining: 0.25,
+    penetration: 0.28,
     muzzle: 1.26,
     impulse: 1.18,
     capacity: 6,
@@ -30,6 +38,10 @@ export const weapons = {
     pellets: 9,
   },
   Revolver: {
+    effective: 18,
+    range: 35,
+    remaining: 0.55,
+    penetration: 0.86,
     muzzle: 0.926,
     impulse: 0.93,
     capacity: 6,
@@ -40,8 +52,24 @@ export const weapons = {
   },
   Chainsaw: { impulse: 0.44, capacity: Infinity, delay: 0.115, damage: 42, melee: 1.78 },
   Bat: { impulse: 0.73, capacity: Infinity, delay: 0.74, spread: 0.86, damage: 115, melee: 2.15 },
-  Pistol: { muzzle: 0.79, impulse: 0.52, capacity: 15, delay: 0.19, spread: 0.018, damage: 66, reload: 1.48 },
+  Pistol: {
+    effective: 12,
+    range: 28,
+    remaining: 0.45,
+    penetration: 0.43,
+    muzzle: 0.79,
+    impulse: 0.52,
+    capacity: 15,
+    delay: 0.19,
+    spread: 0.018,
+    damage: 66,
+    reload: 1.48,
+  },
   Rifle: {
+    effective: 25,
+    range: 45,
+    remaining: 0.65,
+    penetration: 1,
     muzzle: 0.926,
     impulse: 0.76,
     capacity: 30,
@@ -53,6 +81,10 @@ export const weapons = {
   },
   'Fire axe': { impulse: 0.91, capacity: Infinity, delay: 0.65, spread: 1.04, damage: 210, melee: 2.4 },
   Carbine: {
+    effective: 30,
+    range: 50,
+    remaining: 0.7,
+    penetration: 1.15,
     muzzle: 0.926,
     impulse: 1.04,
     capacity: 10,
@@ -62,6 +94,10 @@ export const weapons = {
     reload: 1.78,
   },
   LMG: {
+    effective: 22,
+    range: 45,
+    remaining: 0.6,
+    penetration: 1.08,
     muzzle: 0.926,
     impulse: 0.85,
     capacity: 60,
@@ -72,6 +108,7 @@ export const weapons = {
     auto: true,
   },
 }
+export const shotRange = Math.max(...Object.values(weapons).map((w) => w.range || 0))
 export const door = { x: 13.65, z: 4.25 }
 // Face the approach on each leg of the route. Start unaware so the
 // encounters stay separate until a survivor comes close or makes noise.
@@ -244,6 +281,7 @@ export class Game {
     this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
     this.holdTargets = rangeTest
+    this.brokenGlass = new WeakMap()
     this.players = [person(8.76, 2.56)]
     this.enemies = []
     this.events = []
@@ -458,74 +496,8 @@ export class Game {
     if (w.melee) return startSwing(p, w)
     p.cool = w.delay
     p.ammo--
-    p.kick = 1
-    const pitch = sight?.slope ?? (sight ? 0 : p.climb * 0.92)
-    this.events.push({ type: 'shot', x: p.x, z: p.z, angle: p.angle, weapon: p.weapon, slope: pitch })
-    const hits = new Map()
-    for (let i = 0; i < (w.pellets || 1); i++) {
-      const spread = sight?.focus && !w.pellets ? w.spread * (0.22 + 9 * p.climb) : w.spread
-      const angle = p.angle + (sight ? 0 : p.drift * 0.68) + spread * (this.random() * 2 - 1)
-      const slope = pitch + (w.pellets ? spread * 0.69 * (this.random() * 2 - 1) : 0)
-      const dx = Math.sin(angle),
-        dz = Math.cos(angle)
-      let reach = ray(p.x, p.z, dx, dz, shotRange, this.blocks)
-      let victim, contact
-      for (const a of this.enemies) {
-        const rig = targets(a)
-        if (a.hp <= 0 && !rig) continue
-        const x = a.x - p.x,
-          z = a.z - p.z
-        const depth = x * dx + z * dz
-        if (Math.hypot(x, z) < 10) a.alert = true
-        if (rig) {
-          if (depth < -1 || depth > reach + 1.3 || Math.abs(dz * x - dx * z) > 1.35) continue
-          const hit = shotContact(a, p, dx, dz, slope, sight?.focus)
-          if (!hit || hit.depth >= reach) continue
-          contact = hit
-          reach = hit.depth
-          victim = a
-        } else if (depth > 0 && depth < reach && Math.abs(dz * x - dx * z) < 0.43) {
-          // Distant, culled enemies have no rendered skeleton.
-          const y = 1.38 + slope * depth
-          if (y < 0 || y > 1.8) continue
-          reach = depth
-          victim = a
-          contact = null
-        }
-      }
-      this.events.push({
-        type: 'trail',
-        x: p.x,
-        z: p.z,
-        dx,
-        dz,
-        slope,
-        reach,
-        wall: !victim && reach < shotRange,
-      })
-      if (victim) {
-        const offset = (victim.x - p.x) * dz - (victim.z - p.z) * dx
-        const previous = hits.get(victim)
-        // Select the most central strike for the pose and aggregate the
-        // pellet count so each victim gets one reaction per shell.
-        if (!previous || Math.abs(angle - p.angle) < Math.abs(previous.angle - p.angle))
-          hits.set(victim, { angle, offset, reach, contact, count: (previous?.count ?? 0) + 1 })
-        else previous.count++
-      }
-    }
-    for (const [a, h] of hits) {
-      const damaging = a.hp > 0 ? Math.min(h.count, Math.ceil(a.hp / w.damage)) : 0
-      this.damage(
-        a,
-        w.damage * damaging,
-        p,
-        h.angle,
-        h.offset,
-        h.reach,
-        h.contact,
-        h.count / (w.pellets || 1),
-      )
-    }
+    fire(this, p, w, sight)
+    p.kick = Math.min(1.18, 0.43 + w.impulse * 0.69)
     kick(p, w)
   }
 
@@ -534,13 +506,13 @@ export class Game {
     const weapon = weapons[p.weapon]
     if (followup && (!a.ragdoll?.falling || weapon?.melee)) return
     if (!followup) a.hp -= amount
-    // The shot starts at the same muzzle as the flash. Project it onto
-    // the individual pellet ray and clamp hits inside the barrel to zero.
+    // Ballistic contacts already measure 3D travel from the actual muzzle.
     const slope = contact?.slope ?? 0
     const range =
-      weapon?.muzzle == null
+      contact?.range ??
+      (weapon?.muzzle == null
         ? null
-        : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle)) * Math.hypot(1, slope)
+        : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle)) * Math.hypot(1, slope))
     const hit = reaction(
       a,
       weapon?.impulse ?? 0.74,
@@ -555,10 +527,14 @@ export class Game {
     hit.limb = contact?.side ?? 0
     hit.point = contact?.point ?? { x: a.x, y: 1.19, z: a.z }
     hit.slope = slope
+    hit.region = contact?.region
+    hit.hits = contact?.hits
+    if (hit.hits && !hit.lethal) wound(a, hit)
     if (followup) {
       a.ragdoll.strike(hit)
       this.events.push({
         type: 'blood',
+        slope,
         point: hit.point,
         x: hit.point.x,
         z: hit.point.z,
@@ -584,6 +560,7 @@ export class Game {
     else a.cool = Math.max(a.cool, 0.31)
     this.events.push({
       type: 'blood',
+      slope,
       point: hit.point,
       x: a.x,
       z: a.z,
@@ -616,8 +593,12 @@ export class Game {
     p.drift *= recovery
     const dx = input.dx || 0,
       dz = input.dz || 0
+    const oldAngle = p.angle
     if (input.angle != null) p.angle = input.angle
     else if (dx || dz) p.angle = Math.atan2(dx, dz)
+    const turn = Math.abs(Math.atan2(Math.sin(p.angle - oldAngle), Math.cos(p.angle - oldAngle)))
+    p.turnBlur = Math.max((p.turnBlur || 0) * Math.exp(-dt * 10), Math.min(1, turn / (dt * 8)))
+    p.aimPoint = input.sight?.focus?.point
     p.aimPitch += (Math.atan(input.sight?.slope ?? 0) - p.aimPitch) * (1 - Math.exp(-dt * 23))
     const drive = playerStep(p, dx, dz, input.run, dt)
     const x = p.x,
@@ -677,6 +658,7 @@ export class Game {
       return
     }
     a.clock += dt
+    a.stumble = Math.max(0, (a.stumble || 0) - dt)
     if (a.action) return this.attack(a, dt)
     const p = alive.reduce((u, v) => (distance(a, u) < distance(a, v) ? u : v))
     const d = distance(a, p)

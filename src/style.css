@@ -218,8 +218,8 @@ canvas,
 }
 #reticle {
   position: absolute;
-  width: calc(24 * var(--u));
-  height: calc(24 * var(--u));
+  width: calc(24 * var(--u) + var(--gap, 0px));
+  height: calc(24 * var(--u) + var(--gap, 0px));
   transform: translate(-50%, -50%);
   filter: drop-shadow(0 0 1px black);
 }
@@ -233,11 +233,11 @@ canvas,
   height: 1.5px;
   background: linear-gradient(
     90deg,
-    #eee0be 29%,
-    transparent 29% 46%,
-    #eee0be 46% 54%,
-    transparent 54% 71%,
-    #eee0be 71%
+    #eee0be calc(7 * var(--u)),
+    transparent calc(7 * var(--u)) calc(50% - 1px),
+    #eee0be calc(50% - 1px) calc(50% + 1px),
+    transparent calc(50% + 1px) calc(100% - 7 * var(--u)),
+    #eee0be calc(100% - 7 * var(--u))
   );
 }
 #reticle:after {

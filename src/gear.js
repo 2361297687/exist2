@@ -72,6 +72,7 @@ function sidearm(g, revolver, feed) {
     for (let i = 0; i < 6; i++) box(g, iron, 0, 0.056, i * 0.009 - 0.053, 0.064, 0.046, 0.005)
   }
   box(g, iron, 0, 0.092, length - 0.018, 0.01, 0.029, 0.019)
+  group(g, 0, 0.052, length).name = 'muzzle'
   ring(g, edge, 0, 0.052, length, 0.018, 0.005, 12)
 }
 function longGun(g, name, feed) {
@@ -88,6 +89,7 @@ function longGun(g, name, feed) {
   box(g, edge, -0.037, 0.06, 0.099, 0.006, 0.025, 0.083)
   rod(g, steel, [0, 0.064, 0.201], [0, 0.064, length], shotgun ? 0.024 : 0.018)
   rod(g, iron, [0, 0.064, length - 0.082], [0, 0.064, length], 0.027)
+  group(g, 0, 0.064, length).name = 'muzzle'
   ring(g, edge, 0, 0.064, length, 0.022, 0.004, 12)
   box(g, iron, 0, 0.103, length - 0.056, 0.013, 0.057, 0.021)
   // Oriented along the barrel, the butt narrows towards the receiver.

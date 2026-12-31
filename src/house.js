@@ -48,7 +48,7 @@ function project(geometry, mat = false) {
 }
 // Extend the worktop next to the SMG without obscuring the original
 // projected room texture. The lamp and cabinet stay when the saw is taken.
-function chainsawStation(root) {
+function chainsawStation(root, cover) {
   const { x, z, width, depth } = sawBench
   const bench = group(root, x, 0, z)
   const iron = finish('steel', 0x393337)
@@ -74,6 +74,7 @@ function chainsawStation(root) {
   cyl(bench, flat(0xffe4ad), 0.34, 1.82, -0.39, 0.135, 0.022)
   glow(bench, 0.34, 1.82, -0.39, 0.77, 0.63, 0xffbb71, 0.28)
   decal(bench, cloud, 0x190f0e, 0, 0.009, 0.05, 3.28, 2.19, 0.93)
+  cover.collect(bench)
   batch(bench)
   const anchor = group(bench, 0, 0.956, 0.034)
   const saw = firearm(anchor, 'Chainsaw')
@@ -84,7 +85,7 @@ function chainsawStation(root) {
   return { anchor, name: 'Chainsaw' }
 }
 
-export function house(scene, textures) {
+export function house(scene, textures, cover) {
   const root = group(scene)
   const material = new T.MeshBasicMaterial({ map: textures.safehouse, side: T.DoubleSide })
   const empty = new T.MeshBasicMaterial({ map: textures.workbench, side: T.DoubleSide })
@@ -157,6 +158,14 @@ export function house(scene, textures) {
     for (const s of [-1, 1]) rod(props, iron, [x + s * 0.074, 1, z], [x + s * 0.063, 1.198, z], 0.009)
     glow(props, x, 1.089, z, 0.683, 0.749, 0xffc46b, 0.279)
   }
+  for (const o of root.children) {
+    if (!o.isMesh || o.geometry.type !== 'BoxGeometry' || o === doorMesh) continue
+    o.geometry.computeBoundingBox()
+    const b = o.geometry.boundingBox
+    if (b.max.y > 0.05) cover.add(o, b.max.y < 1 ? 'wood' : 'concrete')
+  }
+  cover.add(doorMesh, 'door', true)
+  cover.collect(props)
   batch(props)
   // Align the actual pick-ups with the light-baked mats. The weapon, together
   // with its contact shadow, leaves the bench when a player takes it.
@@ -176,7 +185,7 @@ export function house(scene, textures) {
     decal(anchor, cloud, 0x221914, bat ? 0.365 : 0.091, 0, 0.041, len * 1.469, 0.311, 0.69)
     return { anchor, name }
   })
-  tools.push(chainsawStation(root))
+  tools.push(chainsawStation(root, cover))
   const light = glow(root, 13.4, 2.7, 5.48, 2.4, 2.4, 0xffb45b, 0.13)
   const candle = glow(root, 4.15, 1.12, 6.51, 1.3, 1.3, 0xff9642, 0.1)
   return (game, dt) => {

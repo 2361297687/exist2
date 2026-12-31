@@ -32,7 +32,8 @@ function store(parent, tex, x, z, angle, len, name, label) {
   box(g, finish('brick', 0x27232a), 0, h / 2, -1.22, len, h, 2.4)
   box(g, finish('brick', 0x29252d), 0, 5.88, -0.12, len, 0.64, 0.3)
   for (const y of [0.08, 3.8, 6.38, 9.44]) box(g, 0x34313a, 0, y, 0.064, len, 0.115, 0.25)
-  panel(g, new T.MeshBasicMaterial({ map: tex[name] }), 0, 1.87, 0.026, len - 0.16, 3.52)
+  panel(g, new T.MeshBasicMaterial({ map: tex[name] }), 0, 1.87, 0.026, len - 0.16, 3.52).userData.cover =
+    'glass'
   box(g, finish('steel', 0x262533), 0, 3.725, 0.134, len, 0.097, 0.429)
   if (name === 'west') {
     box(g, lamp, 0, 0.105, 0.064, len * 0.84, 0.09, 0.076)
@@ -101,12 +102,13 @@ function patio(g) {
       for (const a of [-0.18, 0.18])
         for (const b of [-0.18, 0.18])
           cyl(chair, metal, a, b > 0 ? 0.41 : 0.214, b, 0.014, b > 0 ? 0.82 : 0.44)
-      box(chair, 0x7b513c, 0, 0.439, 0, 0.44, 0.049, 0.44)
-      for (const y of [0.654, 0.76, 0.865]) box(chair, 0x7b4934, 0, y, 0.196, 0.427, 0.08, 0.041)
+      box(chair, 0x7b513c, 0, 0.439, 0, 0.44, 0.049, 0.44).userData.cover = 'wood'
+      for (const y of [0.654, 0.76, 0.865])
+        box(chair, 0x7b4934, 0, y, 0.196, 0.427, 0.08, 0.041).userData.cover = 'wood'
     }
   }
 }
-export function streets(root, tex) {
+export function streets(root, tex, cover) {
   const props = group(root)
   store(props, tex, 25, 0.1, -PI / 2, 8.3, 'west')
   store(props, tex, 25, 9.03, -PI / 2, 9.54, 'market')
@@ -242,6 +244,8 @@ export function streets(root, tex) {
   sign(station, 0.6, 2.67, 0.08, 2.37, 0.369, 'QUEEN ST WEST')
   for (const z of [0, 1.62, -1.62]) box(station, warm, 0.8, 0.024, z, 0.118, 0.039, 1.33)
   glow(station, 0, 1.8, 0, 4, 4, 0xffb862, 0.34)
+  cover.collect(props)
+  cover.collect(corner)
   batch(props, true)
   batch(corner, true)
   const loot = streetRacks.map((r) => {
