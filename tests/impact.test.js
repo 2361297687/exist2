@@ -734,3 +734,45 @@ test('a crouched side fall slides on the loaded arm without locking the shoulder
     assert.equal(g.events.filter((e) => e.type === 'land').length, 1)
   }
 })
+
+test('a lethal round overcomes forward speed left by a charging leg stumble', () => {
+  for (const [name, range] of [
+    ['Pistol', 6],
+    ['Rifle', 10],
+    ['SMG', 6],
+  ]) {
+    const w = weapons[name]
+    const { g, a, p, advance } = setupTarget(range + w.muzzle, name)
+    a.runBlend = 1
+    a.pose.vz = 4
+    p.angle = Math.PI
+    const damage = w.damage * 0.5
+    a.hp = damage + 10
+    g.damage(a, damage, p, p.angle, 0, range + w.muzzle, {
+      part: 'leg',
+      side: 1,
+      point: a.rig.shin1.clone(),
+      range,
+      hits: [{ part: 'leg', side: 1, damage }],
+    })
+    advance(w.delay)
+    assert.ok(a.stumble > 0 && a.impact.pushZ > 0, name)
+    g.shoot(p, w, { slope: 0 })
+    assert.equal(a.impact.part, 'chest')
+    assert.ok(momentum(a.ragdoll).z / a.ragdoll.mass < -0.9, name)
+    const fall = measureFall(g, a, advance)
+    assert.ok(fall.travel > 0.5 && fall.slide > 0.08, name)
+  }
+})
+
+test('distant pistol and rifle hits visibly displace the hips of an approaching target', () => {
+  for (const name of ['Pistol', 'Rifle']) {
+    const { g, a, p, advance } = setupTarget(18 + weapons[name].muzzle, name)
+    p.angle = Math.PI
+    a.pose.vz = 4
+    a.hp = 10
+    g.shoot(p, weapons[name], { slope: 0 })
+    const fall = measureFall(g, a, advance)
+    assert.ok(fall.hips > 0.2 && fall.travel > 0.6 && fall.slide > 0.12, name)
+  }
+})

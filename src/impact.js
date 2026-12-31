@@ -27,18 +27,20 @@ export function transfer(a, hit) {
   const carry = a.stumble && !hit.lethal ? 0.72 : 0.16
   hit.vx = staggered ? old.pushX : carry * a.pose.vx
   hit.vz = staggered ? old.pushZ : carry * a.pose.vz
-  if (hit.lethal && !staggered) {
-    // Preserve sideways travel. A runner's last step can absorb some of
-    // the kick, but should never erase the hit on a distant target.
+  if (hit.lethal) {
+    if (!staggered) {
+      hit.vx = hit.gaitX = 0.42 * a.pose.vx
+      hit.vz = hit.gaitZ = 0.42 * a.pose.vz
+    }
+    // A stumble can carry a runner toward the shooter even faster than
+    // normal gait. Cap only the opposing component, regardless of its
+    // source. Preserve lateral motion and the push from earlier rounds.
     const dx = Math.sin(hit.angle),
       dz = Math.cos(hit.angle)
-    hit.gaitX = 0.42 * a.pose.vx
-    hit.gaitZ = 0.42 * a.pose.vz
-    const absorbed = Math.min(0, hit.gaitX * dx + hit.gaitZ * dz + 0.16 * speed)
-    hit.vx = hit.gaitX - dx * absorbed
-    hit.vz = hit.gaitZ - dz * absorbed
-  }
-  if (!hit.lethal) {
+    const absorbed = Math.min(0, hit.vx * dx + hit.vz * dz + 0.16 * speed)
+    hit.vx -= dx * absorbed
+    hit.vz -= dz * absorbed
+  } else {
     hit.pushX = hit.vx + Math.sin(hit.angle) * speed
     hit.pushZ = hit.vz + Math.cos(hit.angle) * speed
     const magnitude = Math.hypot(hit.pushX, hit.pushZ)
@@ -75,9 +77,10 @@ function shotPower(impulse, range, killingBlow, share) {
   return floor + extra * Math.sqrt(share)
 }
 
-export function reaction(a, impulse, range, angle, offset, clearance, slope = 0, share = 1) {
+export function reaction(a, impulse, range, angle, offset, clearance, slope = 0, share = 1, lethalScale = 1) {
   const lethal = a.hp <= 0
-  const power = shotPower(impulse, range, lethal && !a.ragdoll, share)
+  const killingBlow = lethal && !a.ragdoll
+  const power = shotPower(impulse, range, killingBlow, share) * (killingBlow ? lethalScale : 1)
   const strength = smooth((power - 0.29) / 1.38)
   // Measure the impact in the victim’s original facing before any movement.
   const side = Math.sin(angle - a.pose.hips),

@@ -53,6 +53,7 @@ export const weapons = {
   Chainsaw: { impulse: 0.44, capacity: Infinity, delay: 0.115, damage: 42, melee: 1.78 },
   Bat: { impulse: 0.73, capacity: Infinity, delay: 0.74, spread: 0.86, damage: 115, melee: 2.15 },
   Pistol: {
+    lethalScale: 1.4,
     effective: 12,
     range: 28,
     remaining: 0.45,
@@ -66,6 +67,7 @@ export const weapons = {
     reload: 1.48,
   },
   Rifle: {
+    lethalScale: 1.32,
     effective: 25,
     range: 45,
     remaining: 0.65,
@@ -543,6 +545,7 @@ export class Game {
       (x, z, dir, limit) => ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
       slope,
       share,
+      weapon?.lethalScale,
     )
     hit.part = contact?.part ?? 'chest'
     hit.limb = contact?.side ?? 0
