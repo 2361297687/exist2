@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { AnimationMixer, Group, LoopOnce } from 'three'
+import { AnimationMixer, Group, LoopOnce, Quaternion, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dress } from '../src/people.js'
 
@@ -35,7 +35,7 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
     skins.push({ scene: gltf.scene, mesh })
     clips.push(...gltf.animations)
   }
-  assert.equal(clips.length, 11)
+  assert.equal(clips.length, 12)
   for (const { scene, mesh } of skins) {
     const mixer = new AnimationMixer(scene)
     let grip
@@ -44,22 +44,56 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
       const action = mixer.clipAction(clip).setLoop(LoopOnce, 1)
       action.clampWhenFinished = true
       action.play()
-      for (let i = 0; i <= 10; i++) {
-        mixer.setTime((i * clip.duration) / 10)
+      const first = [],
+        palms = []
+      const heights = []
+      const socket = scene.getObjectByName('weaponSocket')
+      const hands = [-1, 1].map((s) => scene.getObjectByName('knuckles' + s))
+      for (let i = 0; i <= 60; i++) {
+        mixer.setTime((i * clip.duration) / 60)
         scene.updateMatrixWorld(true)
+        const phase = i / 60
+        heights.push(scene.getObjectByName('pelvis').position.y)
+        for (const [n, b] of mesh.skeleton.bones.entries()) {
+          if (!i) first.push(b.matrixWorld.clone())
+          if (i === 60 && clip.name !== 'Grab') {
+            assert.ok(
+              b.matrixWorld.elements.every((v, k) => Math.abs(v - first[n].elements[k]) < 1e-5),
+              clip.name + ' seam ' + b.name,
+            )
+          }
+          if (/^(hand|head)/.test(b.name))
+            assert.ok(b.quaternion.angleTo(new Quaternion()) < 0.85, clip.name + ' ' + b.name)
+          if (/^shin/.test(b.name)) assert.ok(b.rotation.x > 0 && b.rotation.x < 2.2)
+          if (/^fore/.test(b.name)) assert.ok(b.rotation.x < 0 && b.rotation.x > -2.5)
+        }
+        for (const [j, hand] of hands.entries()) {
+          const point = hand.getWorldPosition(new Vector3())
+          if (!i) palms.push(point.clone())
+          if (clip.name === 'Bite')
+            assert.ok(point.distanceTo(palms[j]) < 0.004, 'lost shoulder contact at ' + phase)
+          if (clip.name === 'BatSwing' || clip.name === 'PistolAim') {
+            socket.worldToLocal(point)
+            assert.ok(Math.hypot(point.x, point.z) < 0.05, 'lost grip ' + clip.name)
+          }
+        }
+        if (i % 6) continue
         mesh.computeBoundingBox()
         const { min, max } = mesh.boundingBox
         assert.ok(
           min.y > -0.15 && min.y < 0.15 && max.y > 1 && max.y < 2.1,
           clip.name + ' ' + min.y + ' ' + max.y,
         )
-        if (clip.name === 'Grab' && i === 10) grip = mesh.skeleton.bones.map((b) => b.matrixWorld.clone())
+        if (clip.name === 'Grab' && i === 60) grip = mesh.skeleton.bones.map((b) => b.matrixWorld.clone())
         if (clip.name === 'Bite' && i === 0) {
           for (const [n, b] of mesh.skeleton.bones.entries()) {
             assert.ok(b.matrixWorld.elements.every((v, k) => Math.abs(v - grip[n].elements[k]) < 1e-5))
           }
         }
       }
+      const rise = Math.max(...heights) - Math.min(...heights)
+      if (clip.name === 'Run') assert.ok(rise > 0.065)
+      if (clip.name === 'Walk') assert.ok(rise > 0.031)
       action.stop()
     }
   }

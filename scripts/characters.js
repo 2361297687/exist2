@@ -1,12 +1,6 @@
-// Run in a browser served by Vite. Use the same pose solver as gameplay,
-// but keep weapon meshes, shadows and world-space movement out of the skin.
 import * as T from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
-import { Actor } from '../src/actors.js'
-import { Game, weapons } from '../src/game.js'
-import { attacks } from '../src/infected.js'
-import { startSwing } from '../src/melee.js'
-import { advanceFeet, startPose } from '../src/motion.js'
+import { motions } from './characterMotion.js'
 import { dress } from '../src/people.js'
 import people from '../assets/people.webp'
 import detail from '../assets/detail.webp'
@@ -121,98 +115,12 @@ async function materialFor(geometry) {
   return new T.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.81 })
 }
 
-const { wind, drive, rest, grip } = attacks.bite
-const biteEnd = wind + drive + rest
-const hook = attacks.hook
-const playerClips = [
-  { name: 'Idle', duration: 3.4 },
-  { name: 'Walk', speed: 3.82 },
-  { name: 'Run', speed: 5.45 },
-  { name: 'PistolAim', weapon: 'Pistol', duration: 2.4 },
-  { name: 'BatSwing', weapon: 'Bat', duration: weapons.Bat.delay, once: true },
-  { name: 'Hit', duration: 0.6, once: true },
-]
-const biterClips = [
-  { name: 'Idle', duration: 4.6 },
-  { name: 'Walk', speed: 0.92 },
-  { name: 'Claw', kind: 'hook', duration: hook.wind + hook.drive + hook.rest, once: true },
-  { name: 'Grab', kind: 'bite', duration: grip, once: true },
-  { name: 'Bite', kind: 'bite', duration: biteEnd - grip, offset: grip },
-]
-
-function bake(zombie, { name, speed = 0, weapon = null, kind, duration, offset = 0, once }) {
-  const game = new Game(() => 0.5)
-  const a = zombie ? game.spawn(19, 12, true, 0, 0, 0) : game.players[0]
-  Object.assign(a, { angle: 0, weapon, clock: 0 })
-  a.pose = startPose(a)
-  if (kind) a.action = { kind, hand: 1, span: 0.7, travel: 0, gripX: 0, gripZ: 0.7, time: 0 }
-  if (weapon === 'Bat') startSwing(a, weapons.Bat)
-  const actor = new Actor(new T.Group(), a, false, new T.MeshBasicMaterial())
-  const bones = actor.model.skeleton.bones
-  const channels = bones.map((b) => [b, 'quaternion', T.QuaternionKeyframeTrack, []])
-  for (const b of [actor.pelvis, actor.head]) channels.push([b, 'position', T.VectorKeyframeTrack, []])
-  // Sample after the gait has reached a steady stride. Detect the actual
-  // cycle boundary so clips stay in sync with changes to motion.js.
-  const dt = 1 / 120
-  const times = []
-  let start = 0,
-    cycles = 0
-  for (let frame = 0; frame < 1200; frame++) {
-    const t = frame * dt
-    a.clock = t
-    if (kind) a.action.time = t
-    if (a.swing) a.swing.time = t
-    if (name === 'Hit') {
-      a.hit = Math.max(0, 0.55 - t)
-      a.fall = Math.PI
-    }
-    const phase = a.pose.phase
-    a.z += speed * dt
-    advanceFeet(a, 0, speed * dt, dt)
-    actor.update(a, t)
-    if (speed && a.pose.phase < phase && ++cycles === 3) start = t
-    if (speed && cycles < 3) continue
-    if (!speed && t < offset - 1e-6) continue
-    const time = t - (speed ? start : offset)
-    const done = speed ? cycles === 4 : time >= duration - 1e-6
-    if (!done && times.length && time < times.at(-1) + 0.0249) continue
-    times.push(done && !speed ? duration : time)
-    for (const [bone, prop, , values] of channels) {
-      const value = bone[prop].clone()
-      // The game moves the skinned mesh up and down. glTF needs this
-      // vertical motion on the root joint instead.
-      if (bone === actor.pelvis && prop === 'position') value.y += actor.model.position.y
-      values.push(value)
-    }
-    if (done) break
-  }
-  actor.dispose()
-  if (times.length < 2 || (speed && cycles !== 4)) throw Error('Incomplete clip ' + name)
-  const tracks = channels.map(([bone, prop, Track, values]) => {
-    if (!once) {
-      // Blend out non-periodic breathing and idle sway at the seam.
-      const first = values[0],
-        last = values.at(-1)
-      for (const [i, v] of values.entries()) {
-        const f = T.MathUtils.smoothstep(times[i] / times.at(-1), 0.72, 1)
-        if (v.isQuaternion) v.multiply(new T.Quaternion().slerp(last.clone().invert().multiply(first), f))
-        else v.addScaledVector(first.clone().sub(last), f)
-      }
-    }
-    return new Track(
-      bone.name + '.' + prop,
-      times,
-      values.flatMap((v) => v.toArray()),
-    )
-  })
-  return new T.AnimationClip(name, -1, tracks).optimize()
-}
-
 export async function characterGLB(id) {
   if (!['survivor', 'biter'].includes(id)) throw Error('Unknown character')
   const zombie = id === 'biter'
   const scene = new T.Scene()
-  const { model, pelvis, geometry } = dress(scene, undefined, zombie ? 0 : -1)
+  const rig = dress(scene, undefined, zombie ? 0 : -1)
+  const { model, pelvis, geometry } = rig
   model.name = id
   model.geometry = geometry(false).clone()
   const { skinIndex, skinWeight } = model.geometry.attributes
@@ -223,7 +131,10 @@ export async function characterGLB(id) {
   model.material.name = id + '-cloth-and-skin'
   // Siblings keep the mesh at identity. Preserve the original bind matrices.
   scene.add(pelvis)
-  const animations = (zombie ? biterClips : playerClips).map((options) => bake(zombie, options))
+  const socket = new T.Group()
+  socket.name = 'weaponSocket'
+  scene.add(socket)
+  const animations = motions(rig, zombie, socket)
   const mixer = new T.AnimationMixer(scene)
   mixer.clipAction(animations[0]).play()
   mixer.update(0)

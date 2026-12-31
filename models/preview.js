@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { firearm } from '../src/gear.js'
 import survivor from './player/survivor.glb?url'
 import biter from './zombies/biter.glb?url'
 
@@ -9,6 +10,7 @@ const skin = document.querySelector('#skin'),
   motion = document.querySelector('#motion')
 const play = document.querySelector('#play'),
   slider = document.querySelector('input')
+const speed = document.querySelector('#speed')
 const renderer = new T.WebGLRenderer({ canvas, antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
 const scene = new T.Scene()
@@ -19,8 +21,21 @@ const controls = new OrbitControls(camera, canvas)
 controls.minDistance = 0.45
 controls.maxDistance = 7
 controls.maxPolarAngle = Math.PI * 0.54
+let modelsReady = false,
+  interacting = false
 function reset() {
-  camera.position.set(0.48, 1.22, Math.max(3.65, (skin.selectedIndex ? 1.9 : 3.5) / camera.aspect))
+  const bat = modelsReady && models[0].clip?.name === 'BatSwing'
+  const distance = bat ? 4.65 : 3.82
+  camera.position.set(
+    0.67,
+    1.33,
+    Math.max(
+      distance,
+      (bat ? (skin.selectedIndex ? 6.2 : 9.65) : skin.selectedIndex ? 2.91 : 4.95) / camera.aspect,
+    ),
+  )
+  if (modelsReady && paired()) camera.position.set(1.64, 1.39, Math.max(3.31, 2.9 / camera.aspect))
+  controls.maxDistance = Math.max(7, camera.position.length() + 2)
   controls.target.set(0, 0.89, 0)
   controls.update()
 }
@@ -48,7 +63,32 @@ for (const [x, y, z, color, power] of [
 scene.add(new T.GridHelper(22, 88, 0x50606b, 0x34404a))
 const loader = new GLTFLoader()
 const models = await Promise.all([survivor, biter].map((url) => loader.loadAsync(url)))
+const propMaterial = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.57 })
+const shade = document.createElement('canvas')
+shade.width = shade.height = 128
+const ctx = shade.getContext('2d')
+const fade = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+fade.addColorStop(0, '#000a')
+fade.addColorStop(1, '#0000')
+ctx.fillStyle = fade
+ctx.fillRect(0, 0, 128, 128)
+const shadow = new T.Mesh(
+  new T.PlaneGeometry(0.49, 0.69),
+  new T.MeshBasicMaterial({ map: new T.CanvasTexture(shade), transparent: true, depthWrite: false }),
+)
+shadow.rotation.x = -Math.PI / 2
+const sole = new T.Vector3()
 for (const model of models) {
+  const socket = model.scene.getObjectByName('weaponSocket')
+  model.props = { PistolAim: firearm(socket, 'Pistol'), BatSwing: firearm(socket, 'Bat') }
+  socket.traverse((o) => {
+    if (o.isMesh) o.material = propMaterial
+  })
+  model.feet = [-1, 1].map((s) => {
+    const contact = shadow.clone()
+    model.scene.add(contact)
+    return { contact, bone: model.scene.getObjectByName('foot' + s) }
+  })
   scene.add(model.scene)
   model.mixer = new T.AnimationMixer(model.scene)
 }
@@ -56,11 +96,12 @@ const labels = {
   Idle: '待机',
   Walk: '行走',
   Run: '奔跑',
-  PistolAim: '持枪姿势',
-  BatSwing: '挥棍姿势',
+  PistolAim: '双手瞄准',
+  BatSwing: '挥棍',
   Hit: '受击',
+  Resist: '抵抗撕咬',
   Claw: '横爪',
-  Grab: '抓住',
+  Grab: '抓取（单次）',
   Bite: '持续撕咬',
 }
 const choices = [
@@ -75,57 +116,102 @@ for (const [i, model] of models.entries()) {
 // Play the catch once and loop the held portion without re-grabbing.
 const grab = models[1].animations.find((c) => c.name === 'Grab')
 const bite = models[1].animations.find((c) => c.name === 'Bite')
-choices.push({ text: '丧尸 · 抓住并持续撕咬', clips: [grab, grab], hold: true })
+choices.push({ text: '互动 · 抓住并持续撕咬', clips: [grab, grab], hold: true })
 for (const item of choices) motion.add(new Option(item.text))
-let elapsed = 0,
+let seconds = 0,
   playing = true
+function paired() {
+  return !skin.selectedIndex && choices[motion.selectedIndex].hold
+}
 function show() {
   for (const [i, m] of models.entries()) {
     m.scene.visible = !skin.selectedIndex || skin.selectedIndex === i + 1
-    m.scene.position.x = skin.selectedIndex ? 0 : i ? 0.61 : -0.61
+    const gap = m.clip?.name === 'BatSwing' ? 1.04 : 0.61
+    m.scene.rotation.y = paired() ? ((i ? -1 : 1) * Math.PI) / 2 : 0
+    m.scene.position.x = skin.selectedIndex ? 0 : (i ? 1 : -1) * (paired() ? 0.384 : gap)
   }
 }
 skin.onchange = () => {
-  show()
+  if (choices[motion.selectedIndex].hold) select()
+  else show()
   reset()
 }
 show()
 function select() {
-  elapsed = 0
+  seconds = 0
+  const wasPaired = interacting
+  interacting = paired()
+  const wasBat = models[0].clip?.name === 'BatSwing'
   for (const [i, m] of models.entries()) {
     m.mixer.stopAllAction()
-    m.clip = choices[motion.selectedIndex].clips[i]
-    m.mixer.clipAction(m.clip).play()
+    m.clip =
+      interacting && !i
+        ? m.animations.find((c) => c.name === 'Resist')
+        : choices[motion.selectedIndex].clips[i]
+    for (const [key, prop] of Object.entries(m.props)) prop.visible = key === m.clip.name
+    m.action = m.mixer.clipAction(m.clip).setEffectiveWeight(1).play()
+    if (interacting && !i) m.action.setEffectiveWeight(0)
   }
+  show()
+  if (wasPaired !== interacting || wasBat !== (models[0].clip.name === 'BatSwing')) reset()
 }
+modelsReady = true
 motion.onchange = select
 select()
 function pause(value) {
   playing = !value
   play.textContent = playing ? '暂停' : '播放'
 }
-play.onclick = () => pause(playing)
+play.onclick = () => {
+  if (!playing && seconds === grab.duration && reference() === grab) seconds = 0
+  pause(playing)
+}
+function reference() {
+  return models[interacting || skin.selectedIndex === 2 ? 1 : 0].clip
+}
 slider.oninput = () => {
   pause(true)
-  elapsed = +slider.value
+  seconds = +slider.value * reference().duration
 }
 let previous = performance.now()
 renderer.setAnimationLoop((now) => {
-  const duration = models[skin.selectedIndex === 2 ? 1 : 0].clip.duration
+  const choice = choices[motion.selectedIndex]
+  const delta = Math.max(0, (now - previous) / 1000)
+  previous = now
   if (playing) {
-    elapsed += Math.max(0, Math.min(0.1, (now - previous) / 1000)) / duration
-    if (elapsed >= 1 && choices[motion.selectedIndex].hold && models[0].clip === grab) {
+    seconds += Math.min(delta, 0.25) * Number(speed.value)
+    if (choice.hold && reference() === grab && seconds >= grab.duration) {
+      seconds -= grab.duration
       for (const m of models) {
+        if (interacting && m === models[0]) continue
         m.mixer.stopAllAction()
         m.clip = bite
         m.mixer.clipAction(bite).play()
       }
-      elapsed = ((elapsed - 1) * duration) / bite.duration
+    } else if (!choice.hold && reference() === grab && seconds >= grab.duration) {
+      pause(true)
+      seconds = grab.duration
     }
-    elapsed %= 1
   }
-  previous = now
-  for (const m of models) m.mixer.setTime(Math.min(0.99999, elapsed) * m.clip.duration)
-  slider.value = elapsed
+  for (const m of models) {
+    const end = m.clip.duration
+    const atEnd = !playing && Math.abs(seconds - end) < 0.00001
+    let time = atEnd ? end - 0.00001 : seconds % end
+    if (interacting && m === models[0]) {
+      // Raise the guard once during Grab, then run Resist in sync with Bite.
+      const catching = reference() === grab
+      m.action.setEffectiveWeight(catching ? T.MathUtils.smoothstep(seconds / grab.duration, 0.16, 0.98) : 1)
+      if (catching) time = 0
+    }
+    m.mixer.setTime(time)
+    for (const { bone, contact } of m.feet) {
+      bone.localToWorld(sole.set(0, -0.088, 0.063))
+      m.scene.worldToLocal(sole)
+      contact.position.set(sole.x, 0.003, sole.z)
+      contact.scale.setScalar(1 / (1 + Math.max(0, sole.y) * 5))
+    }
+  }
+  const span = reference().duration
+  slider.value = !playing && Math.abs(seconds - span) < 0.00001 ? 1 : (seconds % span) / span
   renderer.render(scene, camera)
 })
