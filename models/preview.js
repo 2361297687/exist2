@@ -21,9 +21,14 @@ const controls = new OrbitControls(camera, canvas)
 controls.minDistance = 0.45
 controls.maxDistance = 7
 controls.maxPolarAngle = Math.PI * 0.54
+let closeUp = false
 let modelsReady = false,
   interacting = false
 function reset() {
+  if (closeUp) {
+    closeUp = false
+    show()
+  }
   const bat = modelsReady && models[0].clip?.name === 'BatSwing'
   const distance = bat ? 4.65 : 3.82
   camera.position.set(
@@ -40,12 +45,24 @@ function reset() {
   controls.update()
 }
 document.querySelector('#reset').onclick = reset
+document.querySelector('#detail').onclick = detail
+function detail() {
+  if (!modelsReady) return
+  closeUp = true
+  show()
+  const d = Math.max(1.65, (paired() ? 2.45 : skin.selectedIndex ? 1.26 : 2.45) / camera.aspect)
+  controls.maxDistance = Math.max(7, d + 1)
+  controls.target.set(0, 1.396, 0.101)
+  camera.position.set(0.085, 1.56, d + 0.101)
+  controls.update()
+}
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
+  if (closeUp) return detail()
   reset()
 }
 new ResizeObserver(resize).observe(canvas)
@@ -121,12 +138,12 @@ for (const item of choices) motion.add(new Option(item.text))
 let seconds = 0,
   playing = true
 function paired() {
-  return !skin.selectedIndex && choices[motion.selectedIndex].hold
+  return !skin.selectedIndex && !!choices[motion.selectedIndex].hold
 }
 function show() {
   for (const [i, m] of models.entries()) {
     m.scene.visible = !skin.selectedIndex || skin.selectedIndex === i + 1
-    const gap = m.clip?.name === 'BatSwing' ? 1.04 : 0.61
+    const gap = closeUp ? 0.321 : m.clip?.name === 'BatSwing' ? 1.04 : 0.61
     m.scene.rotation.y = paired() ? ((i ? -1 : 1) * Math.PI) / 2 : 0
     m.scene.position.x = skin.selectedIndex ? 0 : (i ? 1 : -1) * (paired() ? 0.384 : gap)
   }
@@ -134,6 +151,7 @@ function show() {
 skin.onchange = () => {
   if (choices[motion.selectedIndex].hold) select()
   else show()
+  if (closeUp) return detail()
   reset()
 }
 show()

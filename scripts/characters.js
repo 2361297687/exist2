@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
+import { contactShade, encodeFinish, finishMaps, garmentUVs, tailorPanel } from './characterFinish.js'
 import { motions } from './characterMotion.js'
 import { dress } from '../src/people.js'
 import people from '../assets/people.webp'
@@ -44,7 +45,8 @@ async function materialFor(geometry) {
     gap = 6,
     span = size - 2 * gap
   canvas.width = canvas.height = 2048
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const coords = garmentUVs(geometry)
   ctx.fillStyle = 'white'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   const tiles = new Map()
@@ -55,16 +57,18 @@ async function materialFor(geometry) {
     const slot = tile >= 10 ? tile - 10 : tile === 9 ? 8 : tile
     const x = slot % cols,
       y = Math.floor(slot / cols)
-    if (!tiles.has(tile)) {
+    const key = coords[i]?.panel ? 14 : tile
+    if (!tiles.has(key)) {
       const k = tiles.size
       if (k >= 9) throw Error('Too many character textures')
       const left = (k % 3) * size + gap,
         top = Math.floor(k / 3) * size + gap
-      tiles.set(tile, { left, top })
+      tiles.set(key, { left, top })
       if (tile !== 9) {
         const crop = source.width / cols
         if (tile < 2) portrait(ctx, faces, fabric, left, top, span, tile)
         else ctx.drawImage(source, x * crop, y * crop, crop, crop, left, top, span, span)
+        if (key === 14) tailorPanel(ctx, left, top, span, tile === 6)
         for (const offset of [0, span - 1]) {
           ctx.drawImage(canvas, left + offset, top, 1, span, left + (offset ? span : -gap), top, gap, span)
           ctx.drawImage(
@@ -81,9 +85,10 @@ async function materialFor(geometry) {
         }
       }
     }
-    const { left, top } = tiles.get(tile)
+    const { left, top } = tiles.get(key)
     let u = uv.getX(i) * cols - x,
       v = (1 - uv.getY(i)) * cols - y
+    if (coords[i]) ({ u, v } = coords[i])
     if (tile < 2) {
       const z = position.getZ(i)
       u = 0.19 + 0.62 * u + Math.sign(u - 0.5) * 0.205 * (1 - T.MathUtils.smoothstep(z, -0.055, 0.085))
@@ -105,14 +110,29 @@ async function materialFor(geometry) {
         T.MathUtils.smoothstep(pz, tile === 1 ? 0.075 : -0.087, 0.14)
       tint.multiply(new T.Color(1 - 0.33 * stain, 1 - 0.77 * stain, 1 - 0.82 * stain))
     }
+    if (tile === 11) tint.setRGB(0.88, 0.78, 0.72)
+    if (tile === 9 && position.getZ(i) > 0.16 && position.getY(i) > 0.635 && position.getY(i) < 0.68) {
+      const shade = 0.58 + 0.16 * Math.sin(position.getX(i) * 323) + 0.115 * Math.cos(position.getY(i) * 238)
+      tint.multiply(new T.Color(shade, shade * 0.89, shade * 0.74))
+    }
     color.setXYZ(i, Math.min(1, tint.r), Math.min(1, tint.g), Math.min(1, tint.b))
   }
+  contactShade(geometry)
   geometry.deleteAttribute('surface')
-  const map = new T.CanvasTexture(canvas)
-  map.flipY = false
-  map.colorSpace = T.SRGBColorSpace
-  map.userData.mimeType = 'image/jpeg'
-  return new T.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.81 })
+  geometry.computeTangents()
+  const { tangent, normal } = geometry.attributes
+  const axis = new T.Vector3()
+  for (let i = 0; i < tangent.count; i++) {
+    axis.fromBufferAttribute(tangent, i)
+    if (!(axis.lengthSq() > 0.999)) {
+      const n = new T.Vector3().fromBufferAttribute(normal, i)
+      axis.set(0, 1, 0)
+      if (Math.abs(n.y) > 0.9) axis.set(1, 0, 0)
+      axis.cross(n).normalize()
+      tangent.setXYZW(i, axis.x, axis.y, axis.z, 1)
+    }
+  }
+  return finishMaps(canvas, tiles, span, tiles.has(1))
 }
 
 export async function characterGLB(id) {
@@ -127,7 +147,8 @@ export async function characterGLB(id) {
   for (let i = 0; i < skinWeight.array.length; i++) {
     if (skinWeight.array[i] === 0) skinIndex.array[i] = 0
   }
-  model.material = await materialFor(model.geometry)
+  const maps = await materialFor(model.geometry)
+  model.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })
   model.material.name = id + '-cloth-and-skin'
   // Siblings keep the mesh at identity. Preserve the original bind matrices.
   scene.add(pelvis)
@@ -139,5 +160,5 @@ export async function characterGLB(id) {
   mixer.clipAction(animations[0]).play()
   mixer.update(0)
   scene.updateMatrixWorld(true)
-  return new GLTFExporter().parseAsync(scene, { binary: true, animations })
+  return new GLTFExporter().register(encodeFinish(maps)).parseAsync(scene, { binary: true, animations })
 }

@@ -23,7 +23,17 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
     const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
     const mesh = gltf.scene.children.find((c) => c.isSkinnedMesh)
     const rig = dress(new Group(), undefined, variant)
-    assert.ok(mesh.material.map.image.size > 0)
+    assert.ok(mesh.material.isMeshStandardMaterial)
+    for (const map of [mesh.material.map, mesh.material.normalMap, mesh.material.roughnessMap]) {
+      assert.ok(map.image.size > 0)
+    }
+    assert.equal(mesh.material.roughnessMap, mesh.material.metalnessMap)
+    const { tangent, uv } = mesh.geometry.attributes
+    for (let i = 0; i < uv.count; i++) {
+      assert.ok(uv.getX(i) >= 0 && uv.getX(i) <= 1 && uv.getY(i) >= 0 && uv.getY(i) <= 1)
+      assert.ok(Math.abs(new Vector3().fromBufferAttribute(tangent, i).length() - 1) < 1e-5)
+      assert.equal(Math.abs(tangent.getW(i)), 1)
+    }
     assert.equal(mesh.geometry.index.count, rig.geometry(false).index.count)
     assert.deepEqual(
       mesh.skeleton.bones.map((b) => b.name),
