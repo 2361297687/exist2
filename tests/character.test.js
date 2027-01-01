@@ -15,9 +15,9 @@ test('directional movement uses full GLB cycles and stationary turns stop the st
   for (const speed of [3.82, 5.45])
     for (const [dx, dz, expected] of [
       [0, 1, speed > 4 ? 'Run' : 'Walk'],
-      [1, 0, 'StepLeft'],
-      [-1, 0, 'StepRight'],
-      [0, -1, 'BackStep'],
+      [1, 0, speed > 4 ? 'RunLeft' : 'StepLeft'],
+      [-1, 0, speed > 4 ? 'RunRight' : 'StepRight'],
+      [0, -1, speed > 4 ? 'RunBack' : 'BackStep'],
     ]) {
       const a = new Game().players[0]
       a.angle = 0

@@ -76,7 +76,8 @@ export function advanceMotion(a, dx, dz, dt) {
     z = g.vz / Math.max(v, 0.3)
   g.moving = moving
   if (!a.monster) {
-    g.sprint = mix(g.sprint, clamp((speed - 3.85) / 1.6, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
+    g.sprint = mix(g.sprint, clamp((speed - 3.85) / 0.76, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
+    g.stride = curve(clamp(speed / 2.8, 0, 1))
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
   }
   if (!moving && !a.monster) {
@@ -111,16 +112,26 @@ export function advanceMotion(a, dx, dz, dt) {
   const lead = clamp(wrap(heading - g.gun) * (1 - Math.exp(-dt * 78)), -22 * dt, 22 * dt)
   const gunLimit = a.monster ? 0.46 : 0.29
   g.gun = wrap(g.aim + clamp(wrap(g.gun + lead - g.aim), -gunLimit, gunLimit))
-  g.front = mix(g.front, moving ? front : 0, rate)
-  g.side = mix(g.side, moving ? side : 0, rate)
+  if (a.monster) {
+    g.front = mix(g.front, moving ? front : 0, rate)
+    g.side = mix(g.side, moving ? side : 0, rate)
+  } else {
+    // Project into the actual model frame, independent of the melee swing.
+    // A velocity reversal can cancel the filter for a tick while still moving.
+    const root = g.hips
+    const travel = v > 0.045 ? Math.atan2(g.vx, g.vz) : Math.atan2(dx, dz)
+    g.front = Math.cos(travel - root)
+    g.side = Math.sin(travel - root)
+  }
 
   if (!moving) return
-  // The cycle length follows the displacement authored into each gait.
+  // One phase cycle contains two steps. Keep a common clock across
+  // all directions and ease between walk and run without a tempo jump.
   const hz = a.monster
     ? Math.min(
         2.72,
         a.style.cadence * (0.58 + 0.286 * speed + 0.21 * Math.sqrt(speed) + 0.315 * Math.abs(side)),
       )
-    : Math.min(2.9, speed / (g.sprint > 0.5 ? 2.58 : 1.34))
+    : Math.min(1, speed / 3.34) * (1.18 + 0.42 * g.sprint)
   g.phase = (g.phase + dt * hz) % 1
 }

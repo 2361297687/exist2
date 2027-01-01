@@ -34,7 +34,7 @@ const batCross = 0.26
 
 // The hit test follows the GLB handle in substeps, even at low frame rates.
 export function meleeFrame(p) {
-  const heading = p.swing?.heading ?? p.pose.aim
+  const heading = p.swing?.heading ?? p.pose.hips
   const { q, base } = socketAt(p, p.weapon === 'Bat' ? 'BatSwing' : 'AxeSwing', swingPhase(p), heading)
   const axis = new Vector3(0, 1, 0).applyQuaternion(q)
   const tool = tools[p.weapon]

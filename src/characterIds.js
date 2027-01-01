@@ -36,5 +36,8 @@ export const playerClips = [
   'StepLeft',
   'StepRight',
   'BackStep',
+  'RunLeft',
+  'RunRight',
+  'RunBack',
   ...Object.keys(clipWeapons),
 ]

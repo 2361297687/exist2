@@ -1,3 +1,4 @@
+import { playerGait } from './playerGait.js'
 import { swingPhase } from './toolMotion.js'
 import { Quaternion, Vector3, MathUtils } from 'three'
 import { attacks } from './infected.js'
@@ -67,14 +68,14 @@ function attack(actor, act, clips) {
     : act.time / (contact + spec.rest)
   play(actor, clip, phase, act.hand === (claw ? 1 : -1))
 }
-function locomotion(a, clips) {
-  const g = a.pose
-  if (!g.moving || Math.hypot(g.vx, g.vz) < 0.04) return null
-  if (!a.monster) {
-    if (Math.abs(g.side) > Math.abs(g.front)) return g.side > 0 ? 'StepLeft' : 'StepRight'
-    if (g.front < 0) return 'BackStep'
+function blend(actor, clip, phase, weight) {
+  if (weight === 1) return sampleClip(actor.nodes, clip, phase)
+  for (const c of channels(clip)) {
+    const v = c.read.evaluate(phase * clip.duration)
+    const node = actor.nodes[c.name]
+    if (c.property === 'position') node.position.lerp(tmp.fromArray(v), weight)
+    else node.quaternion.slerp(q.fromArray(v).normalize(), weight)
   }
-  return clips.has('Run') && (a.monster ? a.runBlend : g.sprint) > 0.5 ? 'Run' : 'Walk'
 }
 function reloadPhase(a) {
   const { individual, open, total, interval, missing } = a.refill
@@ -105,18 +106,22 @@ function equipment(a, clips, t) {
   const clip = clips.get(name)
   return [clip, (t % clip.duration) / clip.duration]
 }
-const offset = new Vector3(),
+const up = new Vector3(0, 1, 0),
+  turn = new Quaternion(),
+  offset = new Vector3(),
   rotation = new Quaternion()
 // Keep the moving pelvis and legs. The held weapon and upper body stay in
 // the same frame as each other, even while running sideways.
 function movingCarry(actor, clip, phase) {
+  const { swing, pose } = actor.entity
+  turn.setFromAxisAngle(up, swing ? swing.heading - pose.hips : 0)
   offset.copy(actor.pelvis.position)
-  rotation.copy(actor.pelvis.quaternion).invert()
+  rotation.copy(actor.pelvis.quaternion).invert().multiply(turn)
   for (const c of channels(clip)) {
     if (/^(thigh|shin|foot)/.test(c.name)) continue
     const v = c.read.evaluate(phase * clip.duration)
     if (c.name === 'pelvis') {
-      if (c.property === 'position') offset.sub(tmp.fromArray(v))
+      if (c.property === 'position') offset.sub(tmp.fromArray(v).applyQuaternion(turn))
       else rotation.multiply(q.fromArray(v))
     } else actor.nodes[c.name][c.property].fromArray(v)
   }
@@ -129,7 +134,8 @@ function movingCarry(actor, clip, phase) {
       .negate(),
   )
   actor.body.quaternion.premultiply(rotation)
-  actor.grip.position.add(offset)
+  actor.grip.position.applyQuaternion(turn).add(offset)
+  actor.grip.quaternion.premultiply(turn)
   actor.equipmentMotion = clip.name
 }
 const tmp = new Vector3(),
@@ -145,34 +151,34 @@ export function applyMotion(actor, a, t) {
     // rest pose. Neither clip is synthesized from procedural joint angles.
     if (action.weight < 1) {
       const idle = clips.get('Idle')
-      for (const c of channels(idle)) {
-        const v = c.read.evaluate(a.clock % idle.duration)
-        const node = actor.nodes[c.name]
-        if (c.property === 'position') node.position.lerp(tmp.fromArray(v), 1 - action.weight)
-        else node.quaternion.slerp(q.fromArray(v), 1 - action.weight)
-      }
+      blend(actor, idle, (a.clock % idle.duration) / idle.duration, 1 - action.weight)
     }
     return
   }
-  const gait = locomotion(a, clips)
-  const phase = (a.pose.phase + 0.5) % 1
+  const g = a.pose
+  const phase = (g.phase + 0.5) % 1
   if (a.monster) {
     if (a.roar && clips.has('Tackle'))
       return play(actor, clips.get('Tackle'), 0.15 * Math.sin((Math.PI * a.roar) / 0.53))
     if (a.stumble)
       return play(actor, clips.get('Tackle') ?? actor.library.get('biter').clips.get('Grab'), 0.18)
-    if (gait) return play(actor, clips.get(gait), phase)
+    if (g.moving && Math.hypot(g.vx, g.vz) >= 0.04)
+      return play(actor, clips.get(clips.has('Run') && a.runBlend > 0.5 ? 'Run' : 'Walk'), phase)
   } else {
-    if (!a.swing && !a.loading && a.grabbedBy?.action)
-      return play(actor, clips.get('Resist'), bitePhase(a.grabbedBy.action.time))
-    if (!a.swing && !a.loading && a.hit) return play(actor, clips.get('Hit'), 1 - a.hit / 0.55)
-    if (a.weapon) {
-      const [clip, u] = equipment(a, clips, t)
-      if (!gait || a.swing || (a.weapon === 'Chainsaw' && a.saw?.active)) return play(actor, clip, u)
-      play(actor, clips.get(gait), phase)
-      return movingCarry(actor, clip, u)
+    if (g.moving) {
+      actor.motion = playerGait(g, (name, u, w) => blend(actor, clips.get(name), u, w))
+      actor.motionPhase = phase
+      actor.mirrored = false
     }
-    if (gait) return play(actor, clips.get(gait), phase)
+    // Only stationary actions take over the legs. A paused swing or a
+    // looping saw must never stop the independent locomotion clock.
+    const apply = g.moving ? movingCarry : play
+    if (!a.swing && !a.loading && !(a.weapon === 'Chainsaw' && a.saw?.active)) {
+      if (a.grabbedBy?.action) return apply(actor, clips.get('Resist'), bitePhase(a.grabbedBy.action.time))
+      if (a.hit) return apply(actor, clips.get('Hit'), 1 - a.hit / 0.55)
+    }
+    if (a.weapon) return apply(actor, ...equipment(a, clips, t))
+    if (g.moving) return
   }
   const idle = clips.get('Idle')
   play(actor, idle, ((a.monster ? a.clock : t) % idle.duration) / idle.duration)

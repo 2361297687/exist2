@@ -44,7 +44,7 @@ test('all shipped GLB tracks match independent Three.js playback across the enti
       }
       count++
     }
-  assert.equal(count, 57)
+  assert.equal(count, 63)
   actor.dispose()
 })
 for (const [id, names] of [

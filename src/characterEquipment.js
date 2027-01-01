@@ -49,7 +49,8 @@ export function equip(actor, a) {
   }
   // Reaction clips have no weapon socket. Carry the prop at the animated
   // palm rather than retaining a stale socket from the previous clip.
-  if (armed && (actor.motion === 'Hit' || actor.motion === 'Resist')) {
+  const upper = actor.equipmentMotion ?? actor.motion
+  if (armed && (upper === 'Hit' || upper === 'Resist')) {
     actor.pivot.worldToLocal(actor.limbs[0].knuckles.getWorldPosition(grip.position))
     grip.quaternion.identity()
     if (!actor.muzzle) {

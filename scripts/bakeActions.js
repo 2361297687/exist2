@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
-import { boneNames, rigParts } from '../src/humanoid.js'
+import { boneNames, rigParts, joints } from '../src/humanoid.js'
 import { reloadFrame } from '../src/reload.js'
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
@@ -84,6 +84,9 @@ const actions = {
   StepLeft: 1,
   StepRight: 1,
   BackStep: 1.09,
+  RunLeft: 0.69,
+  RunRight: 0.69,
+  RunBack: 0.69,
   RifleAim: 3.55,
   PistolReload: 1.8,
   RifleReload: 2.1,
@@ -96,29 +99,40 @@ const actions = {
 function frame(rig, name, t, duration, source) {
   const socket = rig.socket
   const wave = t * tau
-  const lateral = name === 'StepLeft' ? 1 : name === 'StepRight' ? -1 : 0
-  if (lateral || name === 'BackStep') {
-    source('Walk', lateral ? t : 1 - t)
-    if (!lateral) return
+  const lateral = name.endsWith('Left') ? 1 : name.endsWith('Right') ? -1 : 0
+  if (lateral || name === 'BackStep' || name === 'RunBack') {
+    const run = name.startsWith('Run')
+    // Keep heel strike on the same leg at phase zero in all eight cycles.
+    // On retreats the arms counter the reversed stride, not the forward one.
+    // A shorter sideways counter-swing peaks between the forward and
+    // reverse arm peaks, so neither diagonal cancels the hand motion.
+    source(run ? 'Run' : 'Walk', lateral ? 0.25 + 0.115 * sin(wave) : (t + 0.5) % 1)
     const chest = rig.body.getWorldQuaternion(new Quaternion())
     const head = rig.head.getWorldQuaternion(new Quaternion())
+    const contact = run ? 0.34 : 0.53
     const feet = [-1, 1].map((s) => {
       const phase = (t + (s < 0 ? 0.5 : 0)) % 1
-      const swing = sin(PI * Math.max(0, (phase - 0.55) / 0.45)) ** 2
+      const airborne = MathUtils.clamp((phase - contact) / (1 - contact), 0, 1)
+      const lift = sin(PI * airborne) ** 2
+      // Constant support velocity, smooth return through the air.
+      const stride = MathUtils.smootherstep(airborne, 0, 1) - phase + contact / 2
+      const x = lateral ? s * (run ? 0.212 : 0.197) + lateral * stride * (run ? 0.72 : 0.55) : s * 0.112
+      const z = lateral ? s * 0.09 - lift * (run ? 0.22 : 0.105) : -stride * (run ? 1.25 : 0.98)
       return placeFoot(
         s,
-        s * 0.169 + lateral * 0.097 * cos(phase * tau),
-        s * 0.071,
-        s * 0.105,
-        0.055 * swing,
-        0.081 * swing,
+        x,
+        z,
+        s * 0.12 + lateral * 0.24,
+        (run ? 0.42 : 0.15) * lift,
+        (run ? 0.175 : 0.097) * lift,
       )
     })
+    const shift = sin(wave + (run ? 0.6 : 0))
     balance(
       rig,
-      vec(0.038 * sin(wave), 0.89 - 0.018 * cos(2 * wave), 0),
-      rot(0, 0.07 * lateral, 0.048 * lateral),
-      chest,
+      vec(0.045 * shift, run ? 0.865 - 0.038 * sin(2 * wave) : 0.89 - 0.019 * cos(2 * wave), 0),
+      rot(0, 0.09 * lateral + 0.09 * cos(wave), 0.046 * shift),
+      chest.premultiply(rot(0, 0, -lateral * (run ? 0.14 : 0.065))),
       head,
       feet,
     )
@@ -224,15 +238,13 @@ for (const id of ['survivor', 'partner']) {
   )
   const rig = { ...rigParts(nodes), socket: nodes.weaponSocket }
   const sources = new Map(
-    gltf.animations
-      .slice(0, base.animation)
-      .map((c) => [
-        c.name,
-        {
-          duration: c.duration,
-          tracks: c.tracks.map((track) => [...track.name.split('.'), track.createInterpolant()]),
-        },
-      ]),
+    gltf.animations.slice(0, base.animation).map((c) => [
+      c.name,
+      {
+        duration: c.duration,
+        tracks: c.tracks.map((track) => [...track.name.split('.'), track.createInterpolant()]),
+      },
+    ]),
   )
   function sample(name, phase) {
     const c = sources.get(name)
@@ -263,7 +275,7 @@ for (const id of ['survivor', 'partner']) {
     )
     const channels = boneNames.map((k) => [k, 'quaternion', []])
     channels.push(['pelvis', 'position', []])
-    if (!/Step/.test(name))
+    if (!/Step|^Run/.test(name))
       channels.push(['weaponSocket', 'position', []], ['weaponSocket', 'quaternion', []])
     for (let i = 0; i <= count; i++) {
       frame(rig, name, i / count, duration, sample)
@@ -317,5 +329,25 @@ for (const clip of animations.filter((c) => ['BatSwing', 'AxeSwing', 'SawIdle', 
       return [track.name.split('.')[1], out]
     }),
   )
+}
+// Also export the chest pivot for headless tests of layered melee poses.
+// Translation at the base of the chest follows the legs, not the weapon.
+const chest = vec(...joints.find(([name]) => name === 'chest').slice(2))
+paths.anchors = {}
+for (const clip of animations) {
+  if (!paths[clip.name] && !/^(Walk|Run.*|Step.*|BackStep|Idle)$/.test(clip.name)) continue
+  const sampler = (key) => clip.tracks.find((t) => t.name === 'pelvis.' + key).createInterpolant()
+  const pos = sampler('position'),
+    rot = sampler('quaternion')
+  const steps = clip.name === 'Idle' ? 1 : Math.round(clip.duration * 90)
+  const out = (paths.anchors[clip.name] = [])
+  for (let i = 0; i <= steps; i++) {
+    const t = (clip.duration * i) / steps
+    const pivot = chest
+      .clone()
+      .applyQuaternion(new Quaternion().fromArray(rot.evaluate(t)))
+      .add(vec().fromArray(pos.evaluate(t)))
+    out.push(...pivot.toArray().map((v) => +v.toFixed(5)))
+  }
 }
 await writeFile('src/weaponPaths.json', JSON.stringify(paths) + '\n')

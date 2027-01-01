@@ -88,7 +88,7 @@ export class CharacterController extends CharacterBody {
     }
 
     this.root.position.set(a.x, 0, a.z)
-    this.root.rotation.y = a.swing?.heading ?? a.pose.hips
+    this.root.rotation.y = a.pose.moving ? a.pose.hips : (a.swing?.heading ?? a.pose.hips)
     this.pivot.position.set(0, 0, 0)
     this.pivot.quaternion.identity()
     this.model.position.set(0, 0, 0)

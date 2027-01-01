@@ -1,3 +1,4 @@
+import { playerGait } from './playerGait.js'
 import { Quaternion, Vector3, MathUtils } from 'three'
 import paths from './weaponPaths.json' with { type: 'json' }
 
@@ -33,6 +34,15 @@ export function swingPhase(a) {
 }
 
 const up = new Vector3(0, 1, 0)
+const from = new Vector3(),
+  to = new Vector3(),
+  pivot = new Vector3()
+function anchor(name, phase) {
+  const path = paths.anchors[name]
+  const t = MathUtils.clamp(phase, 0, 1) * (path.length / 3 - 1)
+  const i = Math.floor(t)
+  return from.fromArray(path, i * 3).lerp(to.fromArray(path, Math.ceil(t) * 3), t - i)
+}
 export function socketAt(p, name, phase, heading) {
   const { position, quaternion } = paths[name]
   const at = MathUtils.clamp(phase, 0, 1) * (position.length / 3 - 1)
@@ -43,7 +53,13 @@ export function socketAt(p, name, phase, heading) {
     .slerp(new Quaternion().fromArray(quaternion, 4 * j), at - i)
   const base = new Vector3().fromArray(position, 3 * i).lerp(new Vector3().fromArray(position, 3 * j), at - i)
   const turn = new Quaternion().setFromAxisAngle(up, heading)
-  base.applyQuaternion(turn).add(new Vector3(p.x, 0, p.z))
+  if (p.pose.moving) {
+    // Same chest-relative transform as movingCarry, even between draw calls.
+    pivot.set(0, 0, 0)
+    playerGait(p.pose, (clip, u, w) => pivot.lerp(anchor(clip, u), w))
+    base.sub(anchor(name, phase)).applyQuaternion(turn).add(pivot.applyAxisAngle(up, p.pose.hips))
+  } else base.applyQuaternion(turn)
+  base.add(new Vector3(p.x, 0, p.z))
   q.premultiply(turn)
   return { base, q, heading }
 }
