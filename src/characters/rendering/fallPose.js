@@ -45,7 +45,8 @@ export function drawRagdoll(actor, a, ragdoll) {
   root.rotation.y = a.pose.hips
   pivot.position.set(0, 0, 0)
   pivot.quaternion.copy(root.quaternion).invert()
-  model.position.subVectors(hips, root.position)
+  pivot.scale.setScalar(a.build ?? 1)
+  model.position.subVectors(hips, root.position).divideScalar(a.build ?? 1)
   pelvis.position.set(0, 0, 0)
   frame(pelvis.quaternion, p['hip-1'], p.hip1)
   frame(chest, p['arm-1'], p.arm1)

@@ -9,7 +9,10 @@
   color: #f4e4c4;
   background: #0b0b13;
   font:
-    16px Georgia, 'Noto Serif CJK SC', 'Songti SC', 'SimSun',
+    16px Georgia,
+    'Noto Serif CJK SC',
+    'Songti SC',
+    'SimSun',
     'Times New Roman',
     serif;
 }
@@ -422,14 +425,14 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-#openMovement {
+:is(#openMovement, #openZombies) {
   color: #edc794;
 }
-#openMovement:hover,
-#openMovement:focus-visible {
+:is(#openMovement, #openZombies):hover,
+:is(#openMovement, #openZombies):focus-visible {
   color: #19161b;
 }
-#movement {
+:is(#movement, #zombies) {
   width: min(680px, 100%);
   padding: clamp(14px, 3vw, 26px);
   background: linear-gradient(145deg, #211e20f7, #100f14fa);
@@ -438,28 +441,30 @@ button:focus-visible {
   font-family: system-ui, sans-serif;
   font-size: 15px;
 }
-#movement header,
-#movement footer {
+:is(#movement, #zombies) header,
+:is(#movement, #zombies) footer {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-#movement h2 {
+:is(#movement, #zombies) h2 {
   flex: 1;
   margin: 0;
-  font: 500 24px 'Noto Serif CJK SC', serif;
+  font:
+    500 24px 'Noto Serif CJK SC',
+    serif;
   letter-spacing: 0.1em;
 }
-#movement button {
+:is(#movement, #zombies) button {
   font-size: 14px;
   padding: 0.55em 1em;
 }
-#movementResume {
+:is(#movementResume, #zResume) {
   background: #e5c695;
   color: #211915;
 }
-#movementResume:hover,
-#movementResume:focus-visible {
+:is(#movementResume, #zResume):hover,
+:is(#movementResume, #zResume):focus-visible {
   background: #ffe7bc;
 }
 .movementGroups {
@@ -468,7 +473,7 @@ button:focus-visible {
   gap: 16px;
   margin-top: 18px;
 }
-#movement fieldset {
+:is(#movement, #zombies) fieldset {
   position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
@@ -480,13 +485,13 @@ button:focus-visible {
   background: #0c0c116b;
   font-variant-numeric: tabular-nums;
 }
-#movement legend {
+:is(#movement, #zombies) legend {
   padding: 0 6px;
   margin-left: -6px;
   color: #ffd294;
   font-size: 18px;
 }
-#movement fieldset span {
+:is(#movement, #zombies) fieldset span {
   position: absolute;
   right: 14px;
   top: -1.65em;
@@ -495,11 +500,11 @@ button:focus-visible {
   font-size: 13px;
   color: #dbc8ab;
 }
-#movement output {
+:is(#movement, #zombies) output {
   color: #efca92;
   text-align: right;
 }
-#movement input {
+:is(#movement, #zombies) input[type='range'] {
   grid-column: 1 / -1;
   width: 100%;
   height: 26px;
@@ -508,44 +513,92 @@ button:focus-visible {
   cursor: pointer;
   touch-action: pan-y;
 }
-#movement p,
-#movementStatus {
+:is(#movement, #zombies) p,
+:is(#movementStatus, #zStatus) {
   color: #c5b9a9;
   font-size: 13px;
 }
-#movementStatus {
+:is(#movementStatus, #zStatus) {
   flex: 1;
 }
 @media (max-width: 540px) {
   .movementGroups {
     grid-template-columns: 1fr;
   }
-  #movement footer {
+  :is(#movement, #zombies) footer {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  #movementStatus:not(:empty) {
+  :is(#movementStatus, #zStatus):not(:empty) {
     flex-basis: 100%;
   }
 }
 
 @media (max-height: 520px), (max-width: 540px) {
-  #movement {
+  :is(#movement, #zombies) {
     padding: 12px;
     font-size: 14px;
   }
-  #movement fieldset {
+  :is(#movement, #zombies) fieldset {
     padding: 6px 12px 3px;
   }
   .movementGroups {
     gap: 10px;
     margin-top: 8px;
   }
-  #movement input {
+  :is(#movement, #zombies) input[type='range'] {
     height: 24px;
     margin: 0 0 3px;
   }
-  #movement p {
+  :is(#movement, #zombies) p {
     margin: 6px 0;
+  }
+}
+
+#zombies {
+  width: min(880px, 100%);
+}
+#zombies .movementGroups {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#zType {
+  color: #ffdbab;
+  background: #17151a;
+  border: 1px solid #aa92785c;
+  padding: 0.5em;
+  font: inherit;
+}
+.zOptions,
+#zombies header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.zOptions {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.zOptions label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.zOptions input {
+  accent-color: #e2bb83;
+}
+#zCount {
+  margin-left: auto;
+  color: #e4c498;
+}
+@media (max-width: 730px) {
+  #zombies .movementGroups {
+    grid-template-columns: 1fr;
+  }
+  #zombies footer {
+    flex-wrap: wrap;
+  }
+  #zStatus:not(:empty) {
+    flex-basis: 100%;
   }
 }

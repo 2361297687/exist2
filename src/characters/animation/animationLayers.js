@@ -87,6 +87,7 @@ const tmp = new Vector3(),
 export function applyMotion(actor, a, t) {
   actor.root.position.set(a.x, 0, a.z)
   actor.root.rotation.y = a.pose.moving ? a.pose.hips : (a.swing?.heading ?? a.pose.hips)
+  actor.pivot.scale.setScalar(a.build ?? 1)
   actor.pivot.position.set(0, 0, 0)
   actor.pivot.quaternion.identity()
   const asset = actor.library.get(actor.behavior) ?? actor.library.get(a.monster ? 'biter' : 'survivor')

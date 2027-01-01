@@ -1,19 +1,15 @@
+import { behaviours } from '../zombies/registry.js'
 import { headings } from './strides.js'
 import { weapons } from './weapons.js'
-export const infectedSkins = ['biter', 'runner', 'limper', 'stalker', 'brute', 'weaver']
+export const infectedSkins = behaviours.map((b) => b.id)
 export const skinNames = {
   survivor: '幸存者',
   partner: '蓝衣同伴',
-  biter: '撕咬型',
-  runner: '冲锋型',
-  limper: '跛行型',
-  stalker: '跃扑型',
-  brute: '重击型',
-  weaver: '变向型',
+  ...Object.fromEntries(behaviours.map((b) => [b.id, b.label])),
 }
-export const attackClip = { hook: 'Claw', tackle: 'Tackle', pounce: 'Pounce', hammer: 'Hammer', rake: 'Rake' }
+export const attackClip = Object.fromEntries(behaviours.map((b) => [b.attack, b.clip]))
 export function motionId(a, second = false) {
-  return a.monster ? (a.style.name === 'shambler' ? 'biter' : a.style.name) : second ? 'partner' : 'survivor'
+  return a.monster ? a.style.id : second ? 'partner' : 'survivor'
 }
 
 // The same mount and equipment are used in the game and the animation lab.
@@ -35,4 +31,10 @@ export const weaponClips = new Set(
     .flatMap((w) => [w.clip, w.activeClip, w.reloadClip])
     .filter(Boolean),
 )
-export const playerClips = ['Idle', 'Hit', 'Resist', ...headings.flatMap(([, walk, run]) => [walk, run]), ...weaponClips]
+export const playerClips = [
+  'Idle',
+  'Hit',
+  'Resist',
+  ...headings.flatMap(([, walk, run]) => [walk, run]),
+  ...weaponClips,
+]

@@ -3,6 +3,14 @@ import { impactFrame } from '../physics/impact.js'
 // Only external forces modify the animated pose. A lethal zombie hit instead
 // hands the last captured world-space skeleton to the articulated body.
 export function applyImpact(actor, a) {
+  if (a.monster && a.hp > 0 && a.wounds && !a.crawling && !a.recovery) {
+    for (const { s, arm, fore } of actor.limbs) {
+      const armDamage = a.wounds['arm' + s] || 0
+      arm.rotateX(armDamage * 0.34)
+      fore.rotateX(armDamage * 0.12)
+      actor.body.rotateZ(s * (a.wounds['leg' + s] || 0) * 0.09)
+    }
+  }
   if (a.impact) {
     const p = impactFrame(a.impact).pose
     if (!p) return

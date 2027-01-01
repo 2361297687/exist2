@@ -147,7 +147,11 @@ export function advanceMotion(a, dx, dz, dt, settings = movementDefaults) {
   if (!moving) return
   // Advance by measured ground distance. A step uses the same length
   // during baking and playback, even when chase speed varies mid-stride.
-  const length = a.monster ? infectedCycle(a.style.name, chargeWeight(a.runBlend)) : playerCycle(g)
+  const length = a.crawling
+    ? 0.7
+    : a.monster
+      ? infectedCycle(a.style.name, chargeWeight(a.runBlend)) * (a.build ?? 1)
+      : playerCycle(g)
   const hz = a.monster ? Math.min(1.95, speed / length) : speed / length
   g.phase = (g.phase + dt * hz) % 1
 }

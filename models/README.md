@@ -13,7 +13,21 @@
 | [重击](zombies/brute.glb) | 7,956 | Idle、Walk、Hammer |
 | [变向](zombies/weaver.glb) | 7,660 | Idle、Walk、Rake |
 
-两名玩家各有 29 段动作。额外的 23 段为 WalkLeft、WalkRight、WalkBack、WalkForwardLeft、WalkForwardRight、WalkBackLeft、WalkBackRight、Run、RunLeft、RunRight、RunBack、RunForwardLeft、RunForwardRight、RunBackLeft、RunBackRight、RifleAim、PistolReload、RifleReload、ShellLoad、RoundLoad、AxeSwing、SawIdle、SawCut。六种丧尸合计 21 段。库内共 79 段，含两个玩家各自的同名动作。
+两名玩家各有 29 段动作。额外的 23 段为 WalkLeft、WalkRight、WalkBack、WalkForwardLeft、WalkForwardRight、WalkBackLeft、WalkBackRight、Run、RunLeft、RunRight、RunBack、RunForwardLeft、RunForwardRight、RunBackLeft、RunBackRight、RifleAim、PistolReload、RifleReload、ShellLoad、RoundLoad、AxeSwing、SawIdle、SawCut。六种丧尸合计 123 段。库内共 181 段，含两个玩家各自的同名动作。
+
+每种丧尸在表内原有片段之外新增 17 段。六个文件合计 123 段，含不同模型上的同名动作。新增片段在原骨骼和原动作上按关键姿态、关节曲线和地面接触约束生成。行走变化沿用原步态的双脚着地相位，变化集中在肩臂、胸背、头颈及重心表现。
+
+| 类别 | 动作 |
+| --- | --- |
+| 待机与移动 | IdleSway、IdleHang、IdleTwitch、WalkDrag、WalkReach、WalkSlack |
+| 感知与失衡 | Alert、Search、Turn、Stumble、Miss |
+| 非致命倒地与低姿态 | Fall、Rise、Crawl、GroundStrike |
+| 撕咬型专用 | SideBite 侧头撕咬、DeepBite 俯身撕扯 |
+| 冲锋型专用 | Shoulder 侧肩冲撞、Snatch 前扑抓击 |
+| 跛行型专用 | LowHook 低位横抓、Backhand 反手爪击 |
+| 跃扑型专用 | Dive 俯冲扑击、Ambush 蓄力跃扑 |
+| 重击型专用 | Slam 单侧重砸、Crush 双手下砸 |
+| 变向型专用 | CrossRake 交叉爪击、Sweep 转身横扫 |
 
 ## 游戏中换肤
 
@@ -31,11 +45,11 @@
 | 切线空间法线 | 1024 × 1024 | 皮革、布料、皮肤的局部凹凸 |
 | 粗糙度 | 512 × 512 | 用标准金属度与粗糙度贴图的绿色通道区分眼周、皮肤、皮革和织物的反光，金属度设为零 |
 
-游戏先加载主角与撕咬型，合计约 4.22 MiB。其余按需加载。八个 GLB 合计 16,007,572 字节，约 15.27 MiB。多个同外观实例共享材质、网格和纹理。每套贴图按 RGBA8 与完整 mip 链估算约 28 MiB，不含网格和解码缓存。独立预览和离线包内嵌所有文件。
+游戏先加载主角与撕咬型，合计约 4.50 MiB。其余按需加载。八个 GLB 合计 17,707,384 字节，约 16.89 MiB。多个同外观实例共享材质、网格和纹理。每套贴图按 RGBA8 与完整 mip 链估算约 28 MiB，不含网格和解码缓存。独立预览和离线包内嵌所有文件。
 
 ## 动作和播放
 
-玩家的八向行走和八向奔跑直接写入 GLB，各方向时长按双步长度和满幅输入时的实际速度计算。冲锋型丧尸仍使用自己的奔跑动作。新增片段以每秒至少 60 帧采样。运动轨迹由关键姿态、重心曲线与双段逆向运动学计算。保留 18 根骨骼的名称与父子关系。所有模型都包含一个额外的空节点 `weaponSocket`，供预览时挂接武器。
+玩家的八向行走和八向奔跑直接写入 GLB，各方向时长按双步长度和满幅输入时的实际速度计算。冲锋型丧尸仍使用自己的奔跑动作。补充片段中，玩家按每秒至少 60 帧采样，丧尸按每秒至少 30 帧采样。运动轨迹由关键姿态、重心曲线与双段逆向运动学计算。保留 18 根骨骼的名称与父子关系。所有模型都包含一个额外的空节点 `weaponSocket`，供预览时挂接武器。
 
 | 角色 | 动作 | 一轮时长 | 说明 |
 |---|---|---:|---|
@@ -72,6 +86,6 @@ Grab 单次播放后保持末帧，接续循环 Bite。双人预览的“互动 
 
 GLB 本身是角色资源。修改美术时保留骨骼、原始动作和武器挂点。仅换外观时直接在暂停菜单导入。更新正式动作时应执行以下检查。
 
-1. 在版本控制中保存角色文件。执行 `node scripts/bakeActions.js` 可更新八个内置 GLB 的移动轨道，并为每个玩家重新烘焙 23 段补充动画和碰撞轨迹，含合成动作使用的胸部支点。脚本以文件内 actionSource 记录的源区间为基准，保留源网格、贴图和原有非移动核心动作。请勿对布局已改变的外部 GLB 直接运行。
+1. 在版本控制中保存角色文件。执行 `node scripts/bakeActions.js` 可更新八个内置 GLB 的移动轨道，为每类丧尸重新生成 17 段补充动画，并为每个玩家重新烘焙 23 段补充动画和碰撞轨迹，含合成动作使用的胸部支点。脚本以文件内 actionSource 记录的源区间为基准，保留源网格、贴图和原有非移动核心动作。请勿对布局已改变的外部 GLB 直接运行。
 2. 执行 `npm run check:animations` 只读检查八个 GLB、胸部支点、武器挂点与动作时长，再运行 `npm test`。一致性测试对每段动画采样 61 个相位，与 Three.js AnimationMixer 对照。玩家核心 6 段及正向奔跑与撕咬型 5 段另经正式控制器检查。比较使用角色局部空间并对齐相位，排除世界朝向及外部受力。
 3. 执行 `npm run build:site` 生成游戏和模型测试场。用 `npm run standalone` 另行生成离线游戏。

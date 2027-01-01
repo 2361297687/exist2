@@ -1,3 +1,4 @@
+import { noise } from '../zombies/perception.js'
 import { weapons } from '../configs/weapons.js'
 import { socketAt, toolDuration } from './toolMotion.js'
 import { Vector3 } from 'three'
@@ -24,7 +25,7 @@ export function sawFrame(p) {
 export function advanceSaw(game, p, w, active, dt) {
   const saw = (p.saw ??= { rev: 0, phase: 0, active: false, contact: 0 })
   if (active && !saw.active) {
-    for (const a of game.enemies) if (Math.hypot(a.x - p.x, a.z - p.z) < 11) a.alert = true
+    noise(game, p, 14)
   }
   saw.active = active
   saw.rev += (Number(active) - saw.rev) * (1 - Math.exp(-dt * (active ? 27 : 15)))

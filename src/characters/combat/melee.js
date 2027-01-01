@@ -1,3 +1,4 @@
+import { noise } from '../zombies/perception.js'
 import { weapons } from '../configs/weapons.js'
 import { socketAt, swingPhase } from './toolMotion.js'
 import { Vector3 } from 'three'
@@ -159,7 +160,7 @@ export function advanceMelee(game, p, w, pressed, dt) {
       if (!s.started) {
         s.started = true
         game.events.push({ type: 'shot', weapon: p.weapon, x: p.x, z: p.z, angle: s.heading })
-        for (const a of game.enemies) if (Math.hypot(a.x - p.x, a.z - p.z) < 10) a.alert = true
+        noise(game, p, 6)
       }
       const frame = meleeFrame(p)
       strike(game, p, w, frame, previous)

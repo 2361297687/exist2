@@ -80,7 +80,8 @@ function shotPower(impulse, range, killingBlow, share) {
 export function reaction(a, impulse, range, angle, offset, clearance, slope = 0, share = 1, lethalScale = 1) {
   const lethal = a.hp <= 0
   const killingBlow = lethal && !a.ragdoll
-  const power = shotPower(impulse, range, killingBlow, share) * (killingBlow ? lethalScale : 1)
+  const power =
+    shotPower(impulse, range, killingBlow, share) * (killingBlow ? lethalScale : 1) * (a.tuning?.impulse ?? 1)
   const strength = smooth((power - 0.29) / 1.38)
   // Measure the impact in the victim’s original facing before any movement.
   const side = Math.sin(angle - a.pose.hips),
@@ -90,7 +91,12 @@ export function reaction(a, impulse, range, angle, offset, clearance, slope = 0,
   const momentum = impulseScale * power
   const glide =
     lethal && !a.rig
-      ? slidePath(momentum / (bodyMass * Math.hypot(1, slope)), strength, duration * landingTime)
+      ? slidePath(
+          momentum / (bodyMass * Math.hypot(1, slope)),
+          strength,
+          duration * landingTime,
+          a.tuning?.slide,
+        )
       : null
   const distance = glide ? glide.path.at(-1) : lethal ? 0.07 + 0.72 * power : 0
   const room = lethal ? clearance(a.x, a.z, angle, distance + 0.06) : 0

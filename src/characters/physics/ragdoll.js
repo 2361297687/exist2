@@ -32,19 +32,19 @@ const supportTime = 0.48
 const fallRate = (strength) => 1.48 + 0.37 * strength
 
 // Air resistance during the fall, then sliding friction and drag on the road.
-function brake(speed, supported) {
-  const decel = supported ? 2.2 + 0.36 * speed ** 2 : 0.22 * speed
+function brake(speed, supported, slide = 1) {
+  const decel = supported ? (2.2 + 0.36 * speed ** 2) / slide : 0.22 * speed
   return Math.max(0, speed - decel * step)
 }
 
 // Culled enemies have no joints to detect ground contact. Use the same
 // momentum loss and fixed steps with an estimated time to touch down.
-export function slidePath(speed, strength, contactTime) {
+export function slidePath(speed, strength, contactTime, slide) {
   const dt = step / fallRate(strength)
   const path = [0]
   for (let i = 0; i < maxTicks && speed > 0; i++) {
     path.push(path[i] + speed * step)
-    speed = brake(speed, i * dt >= contactTime || i * step >= supportTime)
+    speed = brake(speed, i * dt >= contactTime || i * step >= supportTime, slide)
   }
   return { dt, path, duration: (path.length - 1) * dt }
 }
@@ -551,7 +551,7 @@ export class Ragdoll {
     // lands or the knees and hands start supporting its weight.
     const speed = drift.length()
     const supported = this.landed || (touching && t >= supportTime && points.sternum.y < 0.5)
-    if (speed) drift.multiplyScalar(brake(speed, supported) / speed)
+    if (speed) drift.multiplyScalar(brake(speed, supported, this.hit.slide) / speed)
     this.sliding = drift.lengthSq() > 0.0004
     meanVelocity(nodes, tmp).y = 0
     // Replace the solver's average, without adding a second impulse.

@@ -1,3 +1,4 @@
+import { noise } from '../zombies/perception.js'
 import { Box3, Ray, Vector3 } from 'three'
 import { multipliers, spreadAngle, targets } from './targeting.js'
 
@@ -108,7 +109,7 @@ export function fire(game, p, w, sight) {
   const yaw = Math.atan2(direction.x, direction.z)
   const pitch = Math.asin(direction.y)
   game.events.push({ type: 'shot', ...origin, angle: yaw, weapon: p.weapon, slope: Math.tan(pitch) })
-  for (const a of game.enemies) if (Math.hypot(a.x - p.x, a.z - p.z) < 10) a.alert = true
+  noise(game, p, 26)
   const spread = spreadAngle(p, w)
   const groups = new Map()
   const glass = []

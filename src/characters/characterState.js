@@ -38,7 +38,17 @@ export function infected(x, z, alert, style, variant, facing, random, hp, index)
   a.roar = 0
   a.rush = 0
   a.runBlend = 0
-  a.alert = alert
+  a.alert = a.initialAlert = alert
+  a.index = index
+  // Independent of the cosmetic variant and the weapon spread RNG.
+  a.build = index === 0 ? 1 : 0.965 + ((index * 17) % 11) * 0.007
+  a.home = { x, z }
+  a.restUntil = a.clock + 3 + (index % 6)
+  a.flank = index % 2 ? 1 : -1
+  a.attackCount = a.pending = a.stateTime = 0
+  a.state = alert ? 'chase' : 'idle'
+  a.idleClip = ['Idle', 'IdleSway', 'IdleHang', 'IdleTwitch'][index % 4]
+  a.walkClip = ['Walk', 'WalkDrag', 'WalkReach', 'WalkSlack'][(index * 3) % 4]
   return a
 }
 export function equipWeapon(p, name) {

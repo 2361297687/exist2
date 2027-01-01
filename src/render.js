@@ -13,11 +13,14 @@ import { sightLine } from './characters/combat/targeting.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
-  const files = import.meta.glob(['../assets/*.webp', '!../assets/people.webp', '!../assets/detail.webp', '!../assets/west.webp'], {
-    eager: true,
-    query: '?url',
-    import: 'default',
-  })
+  const files = import.meta.glob(
+    ['../assets/*.webp', '!../assets/people.webp', '!../assets/detail.webp', '!../assets/west.webp'],
+    {
+      eager: true,
+      query: '?url',
+      import: 'default',
+    },
+  )
   const library = new CharacterAssets(
     import.meta.glob('../models/*/*.glb', { eager: true, query: '?url', import: 'default' }),
   )
@@ -51,6 +54,7 @@ export class View {
     this.rain = rain(scene)
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
+    this.spares = []
     this.library = textures.library
     this.crowd = new Crowd(scene)
     this.focus = new T.Vector3()
@@ -129,13 +133,28 @@ export class View {
     const active = new Set([...game.players, ...game.enemies])
     for (const [a, obj] of actors)
       if (!active.has(a)) {
-        obj.dispose()
+        if (a.monster && obj.skin === obj.behavior && this.spares.length < 24) {
+          obj.request++
+          obj.root.removeFromParent()
+          obj.entity = null
+          obj.initialPose = obj.frozen = null
+          this.spares.push(obj)
+        } else obj.dispose()
         actors.delete(a)
       }
     for (const a of active) {
       if (!actors.has(a)) {
         const skin = game.rangeTest && a.monster ? infectedSkins[a.variant] : undefined
-        actors.set(a, new CharacterRenderer(scene, a, a === game.players[1], this.library, skin))
+        const index =
+          a.monster && (!skin || skin === a.style.id)
+            ? this.spares.findIndex((o) => o.behavior === a.style.id)
+            : -1
+        if (index >= 0) {
+          const [obj] = this.spares.splice(index, 1)
+          obj.recycle(a)
+          scene.add(obj.root)
+          actors.set(a, obj)
+        } else actors.set(a, new CharacterRenderer(scene, a, a === game.players[1], this.library, skin))
       }
       const actor = actors.get(a)
       actor.root.visible =

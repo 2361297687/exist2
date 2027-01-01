@@ -1,3 +1,4 @@
+import { clipLabels } from '../src/characters/zombies/registry.js'
 import * as T from 'three'
 import { CharacterAssets } from '../src/characters/model/characterAssets.js'
 import { clipWeapons, skinNames } from '../src/characters/configs/characterIds.js'
@@ -139,6 +140,7 @@ for (const model of models) {
   model.mixer = new T.AnimationMixer(model.scene)
 }
 const labels = {
+  ...clipLabels,
   WalkForwardLeft: '左前方行走',
   WalkForwardRight: '右前方行走',
   WalkBackLeft: '左后方行走',

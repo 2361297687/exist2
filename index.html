@@ -55,11 +55,38 @@
         </details>
         <div class="buttons">
           <button id="resume">继续游戏</button>
-          <button id="openMovement">移动设置</button><button id="join">加入玩家二</button>
+          <button id="openMovement">移动设置</button><button id="openZombies">丧尸设置</button><button id="join">加入玩家二</button>
           <button id="range">进入靶场</button><button id="chase" hidden>开始追击</button>
           <button id="mute">音效已开</button><button id="restart">重新开始</button>
         </div>
       </div>
+      <section id="zombies" aria-labelledby="zTitle" hidden>
+        <header>
+          <h2 id="zTitle">丧尸设置</h2>
+          <select id="zType" aria-label="丧尸类型"></select>
+          <button id="zReset">恢复本类默认</button>
+        </header>
+        <div class="movementGroups">
+          <fieldset id="zBattle"><legend>战斗</legend></fieldset>
+          <fieldset id="zSense"><legend>感知</legend></fieldset>
+          <fieldset id="zImpact"><legend>受击</legend></fieldset>
+        </div>
+        <div class="zOptions">
+          <label><input type="checkbox" id="zChase" />主动追击</label>
+          <label><input type="checkbox" id="zAttack" />允许攻击</label>
+          <label><input type="checkbox" id="zInfo" />显示状态和血量</label>
+        </div>
+        <div class="zOptions">
+          <button id="zOne">生成 1 只</button><button id="zFive">生成 5 只</button>
+          <button id="zAll">六类各 1 只</button><button id="zClear">清除测试丧尸</button>
+          <span id="zCount"></span>
+        </div>
+        <p id="zHint"></p>
+        <footer>
+          <span id="zStatus" role="status"></span>
+          <button id="zBack">返回菜单</button><button id="zResume">继续游戏</button>
+        </footer>
+      </section>
       <section id="movement" aria-labelledby="movementTitle" hidden>
         <header>
           <h2 id="movementTitle">移动设置</h2>

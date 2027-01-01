@@ -1,3 +1,4 @@
+import { extraClips } from '../zombies/registry.js'
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 import { BufferGeometry, BufferAttribute } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -40,6 +41,7 @@ export function characterAsset(gltf, id) {
   const role = infectedSkins.indexOf(id)
   const required =
     role < 0 ? playerClips : role === 0 ? ['Claw', 'Grab', 'Bite'] : [attackClip[behaviours[role].attack]]
+  if (role >= 0) required.push(...Object.keys(extraClips), ...behaviours[role].variants.map((v) => v.clip))
   if (role === 1) required.push('Run')
   for (const name of role < 0 ? required : ['Idle', 'Walk', ...required]) {
     if (!clips.has(name)) throw Error(id + ' · 缺少动作 ' + name)

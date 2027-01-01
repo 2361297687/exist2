@@ -31,6 +31,16 @@ export class CharacterRenderer {
     const direction = this.muzzle.getWorldDirection(new Vector3())
     return { origin, direction }
   }
+  recycle(a) {
+    this.entity = a
+    this.initialPose = this.frozen = null
+    this.nextPose = 0
+    this.model.visible = true
+    this.shadow.position.set(0, 0.015, 0)
+    this.shadow.rotation.set(-Math.PI / 2, 0, 0)
+    this.shadow.scale.y = 0.86
+    this.head.position.z = 0.044
+  }
   dispose() {
     this.disposed = true
     this.chain?.dispose()
@@ -46,6 +56,8 @@ export class CharacterRenderer {
       distance > 5.5 &&
       a.hp > 0 &&
       !a.action &&
+      !a.recovery &&
+      !a.miss &&
       !a.interrupted &&
       !a.impact &&
       !a.stumble &&
@@ -54,14 +66,17 @@ export class CharacterRenderer {
     )
     this.model.geometry = this.geometry(distant)
     this.distant = distant
-    // A moving root needs a fresh stride every draw, including distant batches.
-    const throttle = distant && !a.pose.moving && !a.pose.walkWeight
+    if (a.ragdoll?.settled && this.frozen === a.ragdoll) return
+    if (a.ragdoll?.settled) this.frozen = a.ragdoll
+    const moving = a.pose.moving || a.pose.walkWeight
+    const throttle = distant && (!moving || distance > 18)
     if (throttle && t < this.nextPose) {
       this.root.position.set(a.x, 0, a.z)
       this.root.updateMatrixWorld(true)
       return
     }
-    this.nextPose = throttle ? t + 1 / (distance > 12 ? 12 : 24) : 0
+    const frequency = moving ? (distance > 32 ? 15 : 30) : distance > 32 ? 6 : distance > 12 ? 12 : 24
+    this.nextPose = throttle ? t + 1 / frequency : 0
     this.update(a, t)
   }
   update(a, t) {

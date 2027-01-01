@@ -1,3 +1,5 @@
+import { loadZombies, zombieMenu } from './zombieMenu.js'
+import { stateLabels } from './characters/zombies/testing.js'
 import { loadMovement, movementMenu } from './movementMenu.js'
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
@@ -20,7 +22,18 @@ let touchRun = false
 let move = [0, 0],
   look = [0, 0]
 
-const closeMovement = movementMenu(() => game, () => showOverlay(false))
+const closeZombies = zombieMenu(
+  () => game,
+  () => showOverlay(false),
+  () => {
+    view.draw(game, 0)
+    showOverlay(true)
+  },
+)
+const closeMovement = movementMenu(
+  () => game,
+  () => showOverlay(false),
+)
 
 function resetInputs() {
   touchRun = false
@@ -34,8 +47,10 @@ function showOverlay(value) {
   paused = value
   resetInputs()
   closeMovement()
+  closeZombies()
   $('overlay').hidden = !value
   const end = game.end
+  $('openZombies').hidden = !!end
   $('openMovement').hidden = !!end
   $('wardrobe').hidden = !!end
   if (value && !end) populateCharacters()
@@ -63,6 +78,7 @@ function restart(rangeTest = game.rangeTest) {
     rangeTest,
     rangeWeapon: game.players[0].weapon,
     movement: game.movement,
+    zombies: game.zombieSettings,
     library: view.library,
     cover: view.cover,
   })
@@ -316,7 +332,9 @@ function prompt(el, p) {
 }
 function distances(p) {
   const labels = $('distances')
-  const targets = game.rangeTest ? game.enemies.filter((a) => a.hp > 0 && a.rig) : []
+  const targets = game.enemies.filter(
+    (a) => a.hp > 0 && a.rig && (game.rangeTest || (game.zombieInfo && distance(a, p) < 16)),
+  )
   while (labels.childElementCount > targets.length) labels.lastChild.remove()
   targets.forEach((a, i) => {
     const label = labels.children[i] || labels.appendChild(document.createElement('span'))
@@ -324,7 +342,12 @@ function distances(p) {
     label.className = 'label'
     label.style.left = pos.x + 'px'
     label.style.top = pos.y + 'px'
-    label.textContent = distance(a, p).toFixed(1) + ' 米 · ' + Math.ceil(a.hp) + ' 点生命'
+    label.textContent =
+      (game.zombieInfo ? a.style.label + ' · ' + stateLabels[a.state] + ' · ' : '') +
+      distance(a, p).toFixed(1) +
+      ' 米 · ' +
+      Math.ceil(a.hp) +
+      ' 点生命'
   })
 }
 function hud() {
@@ -339,7 +362,7 @@ function hud() {
     : distance(p, stop) < 5
       ? '登上 310 路有轨电车'
       : '前往皇后西街与士巴丹拿大道交口的车站'
-  if (game.rangeTest || $('distances').childElementCount) distances(p)
+  if (game.rangeTest || game.zombieInfo || $('distances').childElementCount) distances(p)
   if (game.rangeTest)
     $('task').textContent =
       game.holdTargets && game.enemies.some((a) => a.hp > 0) ? 'G 开始追击   ·   T 重置靶场' : 'T 重置靶场'
@@ -408,6 +431,7 @@ try {
   game = new Game(Math.random, {
     rangeTest: rangeWeapon !== null,
     movement: loadMovement(),
+    zombies: loadZombies(),
     rangeWeapon,
     library: view.library,
     cover: view.cover,

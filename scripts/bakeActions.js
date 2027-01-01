@@ -1,5 +1,6 @@
+import { zombieActions, zombieFrame } from './zombieActions.js'
 // Refit locomotion on the existing GLB timelines and regenerate supplemental
-// player actions. Keep mesh, textures and non-locomotion clips intact.
+// actions. Keep mesh, textures and non-locomotion source clips intact.
 import {
   infectedCycle,
   headings,
@@ -464,42 +465,43 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
       blocks[0].set(new Uint8Array(values.buffer), view.byteOffset)
     }
   }
-  if (!type)
-    for (const [name, duration] of Object.entries(actions)) {
-      const count = Math.ceil(duration * 60)
-      const input = add(
-        Array.from({ length: count + 1 }, (_, i) => (i * duration) / count),
-        1,
-      )
-      const channels = boneNames.map((k) => [k, 'quaternion', []])
-      channels.push(['pelvis', 'position', []])
-      if (!Object.hasOwn(gaitTimes, name))
-        channels.push(['weaponSocket', 'position', []], ['weaponSocket', 'quaternion', []])
-      for (let i = 0; i <= count; i++) {
-        frame(rig, name, i / count, duration, sample)
-        for (const [key, prop, out] of channels) {
-          const value = nodes[key][prop]
-          if (prop === 'quaternion' && i && value.dot(new Quaternion().fromArray(out, out.length - 4)) < 0)
-            out.push(...value.toArray().map((v) => -v))
-          else out.push(...value.toArray())
-        }
+  const extra = type && zombieActions(type, sources)
+  for (const [name, duration] of Object.entries(type ? extra.durations : actions)) {
+    const count = Math.ceil(duration * (type ? 30 : 60))
+    const input = add(
+      Array.from({ length: count + 1 }, (_, i) => (i * duration) / count),
+      1,
+    )
+    const channels = boneNames.map((k) => [k, 'quaternion', []])
+    channels.push(['pelvis', 'position', []])
+    if (!type && !Object.hasOwn(gaitTimes, name))
+      channels.push(['weaponSocket', 'position', []], ['weaponSocket', 'quaternion', []])
+    for (let i = 0; i <= count; i++) {
+      if (type) zombieFrame(rig, name, i / count, extra.style, sample)
+      else frame(rig, name, i / count, duration, sample)
+      for (const [key, prop, out] of channels) {
+        const value = nodes[key][prop]
+        if (prop === 'quaternion' && i && value.dot(new Quaternion().fromArray(out, out.length - 4)) < 0)
+          out.push(...value.toArray().map((v) => -v))
+        else out.push(...value.toArray())
       }
-      const samplers = channels.map(([, prop, values]) => ({
-        input,
-        output: add(values, prop === 'position' ? 3 : 4),
-      }))
-      doc.animations.push({
-        name,
-        samplers,
-        channels: channels.map(([key, prop], sampler) => ({
-          sampler,
-          target: {
-            node: doc.nodes.findIndex((n) => n.name === key),
-            path: prop === 'position' ? 'translation' : 'rotation',
-          },
-        })),
-      })
     }
+    const samplers = channels.map(([, prop, values]) => ({
+      input,
+      output: add(values, prop === 'position' ? 3 : 4),
+    }))
+    doc.animations.push({
+      name,
+      samplers,
+      channels: channels.map(([key, prop], sampler) => ({
+        sampler,
+        target: {
+          node: doc.nodes.findIndex((n) => n.name === key),
+          path: prop === 'position' ? 'translation' : 'rotation',
+        },
+      })),
+    })
+  }
   doc.buffers[0].byteLength = bytes
   const result = Buffer.concat([
     data.subarray(0, 12),

@@ -1,3 +1,5 @@
+import { settings } from './characters/zombies/settings.js'
+import { CrowdGrid, simulate } from './characters/zombies/crowd.js'
 import { movementSettings } from './characters/configs/movement.js'
 import { CharacterController } from './characters/characterController.js'
 import { PoseSampler } from './characters/animation/poseSampler.js'
@@ -192,6 +194,8 @@ export class Game {
     this.cover = options.cover
     this.random = random
     this.enemyHealth = options.enemyHealth ?? 500
+    this.zombieSettings = settings(options.zombies, options.enemyHealth)
+    this.grid = new CrowdGrid()
     this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
     this.holdTargets = rangeTest
@@ -235,7 +239,7 @@ export class Game {
       const { x, z } = center(i)
       this.blocked[i] = x < 0.5 || x > 71.5 || z < -24 || z > 31 || this.solid(x, z, 0.31)
     }
-    this.players.forEach((p) => (p.path = null))
+    this.fields = new Map()
   }
 
   solid(x, z, r = 0.29) {
@@ -262,7 +266,8 @@ export class Game {
     if (down) return { ...down, name: '救起同伴', target: down, y: 1 }
     if (!this.rangeTest && distance(p, door) < 2.05)
       return { ...door, name: this.open ? '关门' : '开门', y: 2.65 }
-    if (this.started && distance(p, stop) < 2.5) return { ...stop, name: '登上 310 路电车', board: true, y: 2 }
+    if (this.started && distance(p, stop) < 2.5)
+      return { ...stop, name: '登上 310 路电车', board: true, y: 2 }
     return racks
       .filter((r) => distance(r, p) < 2.12 && !this.players.some((a) => a.weapon === r.name))
       .sort((a, b) => distance(p, a) - distance(p, b))[0]
@@ -291,7 +296,8 @@ export class Game {
           for (const [style, { name }] of behaviours.entries()) {
             const { approach, positions } = streetEncounters[name]
             for (const [i, [x, z]] of positions.entries()) {
-              this.spawn(x, z, false, style, (style + i) % 6, angleTo({ x, z }, approach))
+              const a = this.spawn(x, z, false, style, (style + i) % 6, angleTo({ x, z }, approach))
+              if (a) a.encounter = approach
             }
           }
           return
@@ -337,6 +343,8 @@ export class Game {
   spawn(x, z, alert = false, style = this.spawnCount % behaviours.length, variant, facing) {
     if (this.solid(x, z, 0.32)) return
     const a = infected(x, z, alert, style, variant, facing, this.random, this.enemyHealth, this.spawnCount++)
+    a.tuning = this.zombieSettings[a.style.id]
+    a.hp = a.tuning.health
     this.character(a).syncPose()
     this.enemies.push(a)
     return a
@@ -367,19 +375,24 @@ export class Game {
     let target = p
     const clear = ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks, 0.28) >= 1
     if (!clear) {
-      if (!p.path || p.pathAt <= this.elapsed) {
-        p.path = field(p, this.blocked)
-        p.pathAt = this.elapsed + 0.28
+      // A gunshot can send a whole group to the same remembered cell.
+      // Share the flood fill until geometry changes and bound its storage.
+      const id = cell(p.x, p.z)
+      let path = this.fields.get(id)
+      if (!path) {
+        if (this.fields.size >= 16) this.fields.delete(this.fields.keys().next().value)
+        path = field(p, this.blocked)
+        this.fields.set(id, path)
       }
       let idx = cell(a.x, a.z)
-      if (!p.path[idx]) {
-        idx = [idx + 1, idx - 1, idx - stride, idx + stride].find((i) => p.path[i])
+      if (!path[idx]) {
+        idx = [idx + 1, idx - 1, idx - stride, idx + stride].find((i) => path[i])
       }
       if (!idx) return
-      const first = p.path[idx]
+      const first = path[idx]
       target = center(first)
-      for (let i = first, k = 0; k < 5 && p.path[i] !== i; k++) {
-        i = p.path[i]
+      for (let i = first, k = 0; k < 5 && path[i] !== i; k++) {
+        i = path[i]
         const n = center(i)
         if (ray(a.x, a.z, n.x - a.x, n.z - a.z, 1, this.blocks, 0.29) < 1) break
         target = n
@@ -410,17 +423,17 @@ export class Game {
     if (this.end || dt <= 0) return
     this.elapsed += dt
     this.players.forEach((p, i) => this.player(p, inputs[i] || {}, dt))
-    if (!this.started || this.end) return
-    if (!this.rangeTest) this.time = Math.max(0, this.time - dt)
+    if (this.end || (!this.started && !this.enemies.some((a) => a.test))) return
+    if (this.started && !this.rangeTest) this.time = Math.max(0, this.time - dt)
     if (!this.time) {
       this.end = 'missed'
       return
     }
     const alive = this.players.filter((p) => p.hp > 0)
-    for (const a of this.enemies) if (alive.length) this.pursue(a, alive, dt)
+    simulate(this, alive, dt)
     if (this.players.every((p) => p.hp <= 0)) this.end = 'fallen'
     this.enemies = this.enemies.filter((a) => a.dead < 30)
-    if (!this.fullGame) return
+    if (!this.started || !this.fullGame) return
     this.nextWave -= dt
     if (this.nextWave <= 0 && alive.length) {
       this.nextWave = Math.max(3.5, 7 - this.elapsed * 0.009)

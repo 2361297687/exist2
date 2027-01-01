@@ -1,3 +1,5 @@
+import { remember, transition } from '../zombies/perception.js'
+import { classify } from '../zombies/injury.js'
 import { distance, angleTo, ray } from '../../spatial.js'
 import { weapons } from '../configs/weapons.js'
 import { interrupt, wound } from './infected.js'
@@ -49,10 +51,13 @@ export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = 
     })
     return
   }
+  hit.level = classify(a, hit)
+  if (hit.level === 'flinch') hit.duration = 0.14
+  hit.slide = a.tuning.slide
   transfer(a, hit)
   a.impact = hit
-  a.hit = 0.205
-  a.alert = true
+  a.hit = hit.level === 'flinch' ? 0.1 : 0.205
+  remember(a, p)
   a.fall = angle
   if (hit.lethal) {
     hit.walls = game.blocks.filter(
@@ -61,8 +66,10 @@ export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = 
     if (a.rig) body.knockDown(hit)
   }
   interrupt(a)
-  if (a.hp <= 0) p.kills++
-  else a.cool = Math.max(a.cool, 0.31)
+  transition(a, hit.lethal ? 'dead' : a.recovery ? 'fall' : hit.level)
+  if (a.hp <= 0) {
+    if (!a.test) p.kills++
+  } else a.cool = Math.max(a.cool, hit.level === 'flinch' ? 0.14 : 0.31)
   game.events.push({
     type: 'blood',
     slope,
