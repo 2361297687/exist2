@@ -1,7 +1,7 @@
-// Only player controls are tunable. GLB baking always uses the authored defaults.
+// Defaults for a new profile and the pause menu reset action.
 export const movementDefaults = Object.freeze({
-  walk: Object.freeze({ speed: 1.8, step: 0.78, acceleration: 19, brake: 26 }),
-  run: Object.freeze({ speed: 5.5, step: 1.55, acceleration: 19, brake: 26 }),
+  walk: Object.freeze({ speed: 2, step: 0.74, acceleration: 19, brake: 19 }),
+  run: Object.freeze({ speed: 4.3, step: 1.43, acceleration: 19, brake: 19 }),
 })
 
 // Disjoint speed ranges keep the walk/run blend well defined.

@@ -1,7 +1,12 @@
 import { movementDefaults } from './movement.js'
 
-// Metres travelled per two footfalls. Shared by the GLB baker and the
-// distance clock so the support foot cancels root translation.
+// Keep clip reference values independent of menu presets. The same settings
+// must produce the same pose before and after a change to the defaults.
+export const authoredGait = {
+  walk: { speed: 1.8, step: 0.78 },
+  run: { speed: 5.5, step: 1.55 },
+}
+
 export function directionFactor(front, side) {
   return 1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side)
 }
@@ -9,14 +14,14 @@ export function playerPace(front, side, run, settings = movementDefaults) {
   return (run ? settings.run : settings.walk).speed * directionFactor(front, side)
 }
 export const walkLengths = {
-  forward: movementDefaults.walk.step * 2,
+  forward: authoredGait.walk.step * 2,
   back: 1.29,
   side: 1.26,
   diagonal: 1.5,
   retreat: 1.31,
 }
 export const runLengths = {
-  forward: movementDefaults.run.step * 2,
+  forward: authoredGait.run.step * 2,
   back: 2.67,
   side: 2.72,
   diagonal: 3,

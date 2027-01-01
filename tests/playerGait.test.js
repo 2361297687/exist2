@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { actorFor, library } from './rig.js'
 import { Game } from '../src/game.js'
-import { walkLengths, runLengths, headings, playerPace } from '../src/characters/configs/strides.js'
+import {
+  walkLengths,
+  runLengths,
+  headings,
+  playerPace,
+  authoredGait,
+} from '../src/characters/configs/strides.js'
 import { advanceMotion, startPose } from '../src/characters/movement/motion.js'
 import { meleeFrame } from '../src/characters/combat/melee.js'
 import { sawFrame } from '../src/characters/combat/chainsaw.js'
@@ -35,7 +41,7 @@ test('stride matches actual travel at all frame rates when changing between walk
         assert.ok(delta > 0 && delta * hz <= 1.851)
         if (i >= hz) cycles += delta
       }
-      assert.ok(Math.abs(cycles * (run ? runLengths : walkLengths).forward - (run ? 5.5 : 1.8)) < 0.001)
+      assert.ok(Math.abs(cycles * 2 * (run ? 1.43 : 0.74) - (run ? 4.3 : 2)) < 0.001)
     }
     actor.dispose()
   }
@@ -108,7 +114,7 @@ test('turning while moving and attacking keeps legs on the unarmed cycle and hit
   }
 })
 
-test('support feet stay near their ground contact points for players and all six infected', () => {
+test('support feet stay near their ground contact points for authored player clips and all six infected', () => {
   const hz = 120
   for (const [style, charge, side] of [
     [null, false, false],
@@ -129,7 +135,11 @@ test('support feet stay near their ground contact points for players and all six
     a.pose = startPose(a)
     if (a.monster) a.runBlend = Number(!!charge)
     const actor = actorFor(a)
-    const speed = a.monster ? (charge ? 3.94 : a.pace) : (charge ? 5.5 : 1.8) * (side ? 0.939 : 1)
+    const speed = a.monster
+      ? charge
+        ? 3.94
+        : a.pace
+      : playerPace(side ? 0 : 1, side ? 1 : 0, charge, authoredGait)
     const dx = side ? speed / hz : 0,
       dz = side ? 0 : speed / hz
     const previous = []
@@ -138,7 +148,7 @@ test('support feet stay near their ground contact points for players and all six
     for (let i = 0; i < 3 * hz; i++) {
       a.x += dx
       a.z += dz
-      advanceMotion(a, dx, dz, 1 / hz)
+      advanceMotion(a, dx, dz, 1 / hz, authoredGait)
       if (i < hz / 2) continue
       actor.advance(i / hz, a.monster ? 16 : 0)
       for (const [k, { foot }] of actor.limbs.entries()) {
@@ -255,7 +265,7 @@ test('both player GLBs have eight timed walks and eight timed runs', () => {
     for (const [i, [direction, walk, run]] of headings.entries()) {
       const yaw = (i * Math.PI) / 4
       for (const name of [walk, run]) {
-        const pace = playerPace(Math.cos(yaw), Math.sin(yaw), name === run)
+        const pace = playerPace(Math.cos(yaw), Math.sin(yaw), name === run, authoredGait)
         const length = (name === run ? runLengths : walkLengths)[direction]
         assert.ok(Math.abs(clips.get(name).duration * pace - length) < 1e-5, name)
       }

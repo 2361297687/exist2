@@ -193,10 +193,10 @@ test('movement, recent turns, grabbing and automatic fire widen the two-axis dis
   const { p, w, game, shoot } = setup('SMG')
   p.pose.idle = 1
   const still = spreadAngle(p, w)
-  p.pose.vx = 1.8
+  p.pose.vx = 2
   const walk = spreadAngle(p, w)
   assert.ok(Math.abs(walk / still - 2) < 1e-6)
-  p.pose.vx = 5.5
+  p.pose.vx = 4.3
   const sprint = spreadAngle(p, w)
   assert.ok(still < walk && walk < sprint)
   p.pose.vx = 0

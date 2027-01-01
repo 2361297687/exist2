@@ -6,6 +6,7 @@ import {
   walkLengths,
   runLengths,
   playerPace,
+  authoredGait,
 } from '../src/characters/configs/strides.js'
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -251,8 +252,8 @@ function gait(rig, name, t, type) {
 const gaitTimes = {}
 for (const [i, [direction, walk, run]] of headings.entries()) {
   const angle = (i * PI) / 4
-  gaitTimes[walk] = walkLengths[direction] / playerPace(cos(angle), sin(angle), false)
-  gaitTimes[run] = runLengths[direction] / playerPace(cos(angle), sin(angle), true)
+  gaitTimes[walk] = walkLengths[direction] / playerPace(cos(angle), sin(angle), false, authoredGait)
+  gaitTimes[run] = runLengths[direction] / playerPace(cos(angle), sin(angle), true, authoredGait)
 }
 const actions = {
   ...Object.fromEntries(Object.entries(gaitTimes).filter(([name]) => name !== 'Walk')),

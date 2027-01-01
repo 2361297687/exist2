@@ -191,7 +191,7 @@ test('forward locomotion switches from walking to running, retaining live weapon
     for (const b of c.model.skeleton.bones) assert.ok(b.quaternion.toArray().every(Number.isFinite))
   }
   assert.equal(c.motion, 'Run')
-  assert.ok(Math.abs(Math.hypot(p.drive.x, p.drive.z) - 5.5) < 1e-6)
+  assert.ok(Math.abs(Math.hypot(p.drive.x, p.drive.z) - 4.3) < 1e-6)
   p.weapon = 'Rifle'
   c.advance(1.22, 0)
   assert.ok(c.barrel().direction.toArray().every(Number.isFinite))

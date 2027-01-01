@@ -14,7 +14,7 @@ test('saved movement values are bounded, isolated per game and fall back individ
     walk: { speed: 1.91, step: 0, acceleration: Infinity, brake: 14 },
     run: { speed: '7', brake: -2 },
   })
-  assert.deepEqual(values.walk, { speed: 1.9, step: 0.78, acceleration: 19, brake: 14 })
+  assert.deepEqual(values.walk, { speed: 1.9, step: 0.74, acceleration: 19, brake: 14 })
   assert.deepEqual(values.run, movementDefaults.run)
   const game = new Game(Math.random, { movement: values })
   const next = new Game(Math.random, { movement: game.movement, rangeTest: true })
@@ -63,6 +63,8 @@ test('custom speeds preserve the grab limit and walls stop the stride', () => {
 
 test('custom step length adjusts both feet while keeping the cadence locked to displacement', () => {
   for (const [mode, speed, step] of [
+    ['walk', 2, 0.74],
+    ['run', 4.3, 1.43],
     ['walk', 1.4, 0.65],
     ['walk', 2.8, 0.85],
     ['run', 3, 1.7],

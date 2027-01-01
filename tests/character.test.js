@@ -12,7 +12,7 @@ function move(a, vx, vz) {
   advanceMotion(a, vx * dt, vz * dt, dt)
 }
 test('directional movement uses full GLB cycles and stationary turns stop the stride', () => {
-  const speed = 1.8
+  const speed = 2
   for (const [dx, dz, expected] of [
     [0, 1, 'Walk'],
     [1, 0, 'WalkLeft'],

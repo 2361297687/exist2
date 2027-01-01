@@ -1,5 +1,12 @@
 import { movementDefaults } from '../configs/movement.js'
-import { infectedCycle, chargeWeight, playerCycle, playerPace, directionFactor } from '../configs/strides.js'
+import {
+  authoredGait,
+  infectedCycle,
+  chargeWeight,
+  playerCycle,
+  playerPace,
+  directionFactor,
+} from '../configs/strides.js'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
@@ -134,11 +141,7 @@ export function advanceMotion(a, dx, dz, dt, settings = movementDefaults) {
     const { walk, run } = settings
     const forwardSpeed = speed / directionFactor(g.front, g.side)
     g.runWeight = a.grabbedBy ? 0 : clamp((forwardSpeed - walk.speed) / (run.speed - walk.speed), 0, 1)
-    g.stepScale = mix(
-      walk.step / movementDefaults.walk.step,
-      run.step / movementDefaults.run.step,
-      g.runWeight,
-    )
+    g.stepScale = mix(walk.step / authoredGait.walk.step, run.step / authoredGait.run.step, g.runWeight)
   }
 
   if (!moving) return
