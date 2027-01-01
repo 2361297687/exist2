@@ -12,37 +12,37 @@ function move(a, vx, vz) {
   advanceMotion(a, vx * dt, vz * dt, dt)
 }
 test('directional movement uses full GLB cycles and stationary turns stop the stride', () => {
-  for (const speed of [1.8, 4.1])
-    for (const [dx, dz, expected] of [
-      [0, 1, speed > 4 ? 'Run' : 'Walk'],
-      [1, 0, speed > 4 ? 'RunLeft' : 'StepLeft'],
-      [-1, 0, speed > 4 ? 'RunRight' : 'StepRight'],
-      [0, -1, speed > 4 ? 'RunBack' : 'BackStep'],
-    ]) {
-      const a = new Game().players[0]
-      a.angle = 0
-      a.pose = startPose(a)
-      const actor = actorFor(a)
-      for (let i = 0; i < 180; i++) {
-        move(a, speed * dx, speed * dz)
-        actor.update(a, i * dt)
-        const [left, right] = actor.limbs.map((l) =>
-          actor.root.worldToLocal(l.foot.getWorldPosition(new T.Vector3())),
-        )
-        assert.ok(right.x - left.x > 0.065)
-        assert.ok(left.y > 0.045 && right.y > 0.045)
-      }
-      assert.equal(actor.motion, expected)
-      const phase = a.pose.phase
-      for (const heading of [3.13, -3.13, 0, 1.5, -1.5]) {
-        a.angle = heading
-        move(a, 0, 0)
-        actor.update(a, 0)
-        assert.equal(actor.motion, 'Idle')
-        assert.equal(a.pose.phase, phase)
-        assert.ok(Math.abs(wrap(actor.root.rotation.y - heading)) < 1e-5)
-      }
+  const speed = 2.2
+  for (const [dx, dz, expected] of [
+    [0, 1, 'Walk'],
+    [1, 0, 'StepLeft'],
+    [-1, 0, 'StepRight'],
+    [0, -1, 'BackStep'],
+  ]) {
+    const a = new Game().players[0]
+    a.angle = 0
+    a.pose = startPose(a)
+    const actor = actorFor(a)
+    for (let i = 0; i < 180; i++) {
+      move(a, speed * dx, speed * dz)
+      actor.update(a, i * dt)
+      const [left, right] = actor.limbs.map((l) =>
+        actor.root.worldToLocal(l.foot.getWorldPosition(new T.Vector3())),
+      )
+      assert.ok(right.x - left.x > 0.065)
+      assert.ok(left.y > 0.045 && right.y > 0.045)
     }
+    assert.equal(actor.motion, expected)
+    const phase = a.pose.phase
+    for (const heading of [3.13, -3.13, 0, 1.5, -1.5]) {
+      a.angle = heading
+      move(a, 0, 0)
+      actor.update(a, 0)
+      assert.equal(actor.motion, 'Idle')
+      assert.equal(a.pose.phase, phase)
+      assert.ok(Math.abs(wrap(actor.root.rotation.y - heading)) < 1e-5)
+    }
+  }
 })
 test('walking against a closed door stops the stride without altering aim', () => {
   const g = new Game()

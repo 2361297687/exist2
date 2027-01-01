@@ -43,9 +43,9 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
       if (i) assert.equal(b.parent.name, rig.model.skeleton.bones[i].parent.name)
     }
     skins.push({ scene: gltf.scene, mesh })
-    clips.push(...gltf.animations.slice(0, variant < 0 ? 7 : 5))
+    clips.push(...gltf.animations.slice(0, variant < 0 ? 6 : 5))
   }
-  assert.equal(clips.length, 12)
+  assert.equal(clips.length, 11)
   for (const { scene, mesh } of skins) {
     const mixer = new AnimationMixer(scene)
     let grip
@@ -102,7 +102,6 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
         }
       }
       const rise = Math.max(...heights) - Math.min(...heights)
-      if (clip.name === 'Run') assert.ok(rise > 0.065)
       if (clip.name === 'Walk') assert.ok(rise > 0.031)
       action.stop()
     }

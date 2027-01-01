@@ -251,7 +251,6 @@ function inputs(p, i) {
     angle,
     fire,
     pressed: two ? keys.has('Period') : pressed.has('fire') || Math.hypot(...look) > 0.4,
-    run: keys.has(two ? 'ShiftRight' : 'ShiftLeft') || (!two && Math.hypot(...move) > 0.97),
     use: pressed.has(two ? 'Slash' : 'KeyE'),
     reload: pressed.has(two ? 'Comma' : 'KeyR'),
   }

@@ -44,11 +44,11 @@ test('all shipped GLB tracks match independent Three.js playback across the enti
       }
       count++
     }
-  assert.equal(count, 79)
+  assert.equal(count, 63)
   actor.dispose()
 })
 for (const [id, names] of [
-  ['survivor', ['Idle', 'Walk', 'Run', 'PistolAim', 'BatSwing', 'Hit', 'Resist']],
+  ['survivor', ['Idle', 'Walk', 'PistolAim', 'BatSwing', 'Hit', 'Resist']],
   ['biter', ['Idle', 'Walk', 'Claw', 'Grab', 'Bite']],
 ]) {
   for (const name of names)
@@ -65,13 +65,12 @@ for (const [id, names] of [
         const u = (i + 0.5) / 48,
           t = u * clip.duration
         a.clock = t
-        if (name === 'Walk' || name === 'Run')
+        if (name === 'Walk')
           Object.assign(a.pose, {
             moving: true,
             phase: (u + 0.5) % 1,
             vz: 4,
             front: 1,
-            sprint: +(name === 'Run'),
           })
         if (name === 'PistolAim') a.weapon = 'Pistol'
         if (name === 'BatSwing')
@@ -87,7 +86,7 @@ for (const [id, names] of [
         actor.advance(t, 0)
         assert.equal(actor.motion, name)
         assert.ok(!actor.mirrored)
-        if (['Walk', 'Run', 'Idle', 'PistolAim', 'Hit', 'Grab'].includes(name))
+        if (['Walk', 'Idle', 'PistolAim', 'Hit', 'Grab'].includes(name))
           assert.ok(Math.abs(actor.motionPhase - u) < 1e-6)
         check(actor, actor.motionPhase)
       }

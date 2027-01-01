@@ -1,6 +1,6 @@
 // Refit locomotion on the existing GLB timelines and regenerate supplemental
 // player actions. Keep mesh, textures and non-locomotion clips intact.
-import { cycleLength, headings } from '../src/characters/configs/strides.js'
+import { infectedCycle, headings, walkLengths, walkingPace } from '../src/characters/configs/strides.js'
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
@@ -90,10 +90,10 @@ function balance(rig, pos, hip, chest, head, feet, jaw = 0) {
 
 // Periodic Hermite recovery matches the velocity at both ends of stance.
 // The shoe has zero world speed until push-off; no pause at the loop seam.
-function travel(phase, contact, length, recovery = 1.85) {
+function travel(phase, contact, length) {
   if (phase <= contact) return length * (contact / 2 - phase)
   const u = (phase - contact) / (1 - contact)
-  return length * (contact / 2 - phase + u * u * (3 - 2 * u) + recovery * u * u * (1 - u) ** 2 * (1 - 2 * u))
+  return length * (contact / 2 - phase + u * u * (3 - 2 * u) + 1.85 * u * u * (1 - u) ** 2 * (1 - 2 * u))
 }
 const zombieGait = {
   // stance fraction, foot clearance, shift onto supporting leg, pelvis height
@@ -107,22 +107,21 @@ const zombieGait = {
 // The feet move in two parallel lanes fixed to the direction of travel.
 // A diagonal is a rotated walk or backpedal, not a wider stance.
 function playerStride(rig, name, t) {
-  const run = name.startsWith('Run')
   const side = name.endsWith('Left') ? 1 : name.endsWith('Right') ? -1 : 0
   const back = name.includes('Back')
-  const direction = headings.find(([, walk, sprint]) => name === walk || name === sprint)[0]
-  const length = cycleLength(direction, +run)
+  const direction = headings.find(([, walk]) => name === walk)[0]
+  const length = walkLengths[direction]
   const shuffle = direction === 'side'
   const yaw = shuffle ? 0 : (side * (back ? -1 : 1) * PI) / 4
   const wave = t * tau
-  const contact = shuffle ? (run ? 0.074 : 0.191) : run ? (back ? 0.205 : 0.208) : back ? 0.54 : 0.578
-  const lean = sin(wave + (run || shuffle ? 0.68 : 0.06))
-  const load = cos(2 * wave - (run ? 1.35 : -0.03))
+  const contact = shuffle ? 0.18 : back ? 0.535 : 0.554
+  const lean = sin(wave + (shuffle ? 0.68 : 0.06))
+  const load = cos(2 * wave + 0.03)
   const rhythm = shuffle ? sin(wave - 0.16) : (back ? -1 : 1) * cos(wave - 0.15)
   const feet = [-1, 1].map((s) => {
     const phase = (t + (s < 0 ? 0.5 : 0)) % 1
     const u = MathUtils.clamp((phase - contact) / (1 - contact), 0, 1)
-    const stride = travel(phase, contact, length, run && !back ? 3.6 : 1.85)
+    const stride = travel(phase, contact, length)
     if (shuffle) {
       // Lead foot opens, trailing foot follows. Round the change of direction
       // at each end of travel and allow just enough room for the other boot.
@@ -132,36 +131,32 @@ function playerStride(rig, name, t) {
         Math.sign(stride) *
         (Math.min(edge, reach) + 0.021 * (1 - Math.exp(-Math.max(0, reach - edge) / 0.021)))
       const tuck = pulse(u, 0.02, 0.5, 0.98)
-      const lift = sin(PI * u) ** (run ? 1.07 : 1.83)
+      const lift = sin(PI * u) ** 1.83
       const x = s * (0.188 - 0.019 * tuck) + side * sweep * (1 - 0.89 * tuck)
       return placeFoot(
         s,
         x,
-        -s * side * 0.058 - lift ** 1.5 * (run ? 0.14 : 0.077),
+        -s * side * 0.058 - lift ** 1.5 * 0.085,
         s * 0.026,
-        (run ? 0.355 : 0.26) * lift ** 1.45,
-        (run ? 0.17 : 0.072) * lift,
+        0.28 * lift ** 1.45,
+        0.079 * lift,
       )
     }
 
     // Heel contact, flat support, heel rise, toe-off and swing. The recovery
     // heel peaks early; by late swing the knee is extending for the next step.
-    const heel = ease(phase, run ? 0.825 : 0.85, 0.992) + 1 - ease(phase, 0, run ? 0.075 : 0.108)
+    const heel = ease(phase, 0.85, 0.992) + 1 - ease(phase, 0, 0.108)
     let pitch, lift, along
     if (back) {
-      pitch = 0.265 * heel + (run ? 0.47 : 0.27) * pulse(u, 0, 0.66, 1)
-      lift = (run ? 0.15 : 0.078) * sin(PI * u) ** 1.5
+      pitch = 0.265 * heel + 0.29 * pulse(u, 0, 0.66, 1)
+      lift = 0.085 * sin(PI * u) ** 1.5
       along = -stride - 0.029
-    } else if (run) {
-      pitch = 1.045 * pulse(phase, 0.102, 0.36, 0.82) - 0.103 * heel
-      lift = 0.275 * sin(PI * u) ** 1.37 * (1.0 + 0.25 * cos(PI * u))
-      along = stride - 0.091 - 0.062 * pulse(u, 0, 0.4, 0.8)
     } else {
       pitch = 0.88 * pulse(phase, 0.345, 0.626, 0.839) - 0.24 * heel
-      lift = 0.047 * sin(PI * u) ** 1.32
+      lift = 0.052 * sin(PI * u) ** 1.32
       along = stride - 0.101
     }
-    const across = s * (back ? 0.092 : run ? 0.071 : 0.078)
+    const across = s * (back ? 0.092 : 0.078)
     return placeFoot(
       s,
       across * cos(yaw) + along * sin(yaw),
@@ -171,35 +166,29 @@ function playerStride(rig, name, t) {
       lift,
     )
   })
-  const sway = (run ? 0.014 : 0.025) * lean
-  const height = shuffle ? 0.887 : run ? 0.907 : 0.931
-  const pos = vec(sway * cos(yaw), height - load * (run ? 0.042 : 0.018), -sway * sin(yaw))
-  const hip = rot(0.016, yaw - (run ? 0.116 : 0.085) * rhythm, 0.028 * lean)
+  const sway = 0.025 * lean
+  const height = shuffle ? 0.887 : 0.931
+  const pos = vec(sway * cos(yaw), height - load * 0.018, -sway * sin(yaw))
+  const hip = rot(0.016, yaw - 0.092 * rhythm, 0.028 * lean)
   const chest = rot(
-    (back ? 0.055 : run ? 0.178 : 0.057) + 0.009 * load,
-    yaw * 0.34 + (run ? 0.135 : 0.098) * rhythm,
-    -0.017 * lean - side * (run ? 0.065 : 0.029),
+    (back ? 0.055 : 0.062) + 0.009 * load,
+    yaw * 0.34 + 0.106 * rhythm,
+    -0.017 * lean - side * 0.029,
   )
   const head = rot(0.019 + 0.005 * load, 0.019 * rhythm, -0.009 * lean)
   balance(rig, pos, hip, chest, head, feet)
   for (const l of rig.limbs) {
     const s = l.s
     const swing = s * rhythm * (shuffle ? 0.64 : 1)
-    l.arm.quaternion.copy(
-      rot((run ? 0.47 : 0.137) + (run ? 0.67 : 0.352) * swing, s * 0.052, s * (0.103 - 0.038 * swing)),
-    )
-    l.fore.rotation.set(
-      -(run ? 1.39 : 0.389) + (run ? 0.177 : 0.131) * swing - 0.064 * s * sin(wave - 0.26),
-      0,
-      0,
-    )
+    l.arm.quaternion.copy(rot(0.137 + 0.383 * swing, s * 0.052, s * (0.103 - 0.038 * swing)))
+    l.fore.rotation.set(-0.408 + 0.139 * swing - 0.064 * s * sin(wave - 0.26), 0, 0)
   }
 }
 
 function gait(rig, name, t, type) {
   if (!type) return playerStride(rig, name, t)
   const run = name === 'Run'
-  const length = cycleLength(type, +run)
+  const length = infectedCycle(type, +run)
   const [stance, clearance, sway, height] = run ? [0.208, 0.238, 0.025, 0.872] : zombieGait[type]
   const wave = t * tau
   const limp = type === 'limper'
@@ -236,13 +225,15 @@ function gait(rig, name, t, type) {
   )
 }
 
+// Match the model viewer to a full-input stride in the game.
+const walkTimes = Object.fromEntries(
+  headings.map(([direction, clip], i) => {
+    const angle = (i * PI) / 4
+    return [clip, walkLengths[direction] / walkingPace(cos(angle), sin(angle))]
+  }),
+)
 const actions = {
-  ...Object.fromEntries(
-    headings.slice(1).flatMap(([, walk, run]) => [
-      [walk, walk === 'BackStep' ? 1.09 : 1],
-      [run, 0.69],
-    ]),
-  ),
+  ...Object.fromEntries(headings.slice(1).map(([, clip]) => [clip, walkTimes[clip]])),
   RifleAim: 3.55,
   PistolReload: 1.8,
   RifleReload: 2.1,
@@ -255,8 +246,8 @@ const actions = {
 function frame(rig, name, t, duration, source) {
   const socket = rig.socket
   const wave = t * tau
-  if (/Step|^Run/.test(name)) {
-    source(name.startsWith('Run') ? 'Run' : 'Walk', t)
+  if (Object.hasOwn(walkTimes, name)) {
+    source('Walk', t)
     return gait(rig, name, t)
   }
   const axe = name === 'AxeSwing',
@@ -393,9 +384,27 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
   }
   // Existing clips use separate, tightly packed float accessors. Replace only
   // the chosen channels in place so successive bakes never accumulate data.
-  for (const clip of doc.animations.filter((a) => a.name === 'Walk' || a.name === 'Run')) {
+  for (const clip of doc.animations.filter((a) => a.name === 'Walk' || (type && a.name === 'Run'))) {
     const tracks = []
     for (const { sampler, target } of clip.channels) {
+      if (!type) {
+        const input = doc.accessors[clip.samplers[sampler].input]
+        const view = doc.bufferViews[input.bufferView]
+        if (
+          input.type !== 'SCALAR' ||
+          input.componentType !== 5126 ||
+          input.byteOffset ||
+          view.byteStride ||
+          view.byteLength !== input.count * 4
+        )
+          throw Error('Unexpected walk timeline ' + file)
+        const times = Float32Array.from(
+          { length: input.count },
+          (_, i) => (walkTimes[clip.name] * i) / (input.count - 1),
+        )
+        input.max = [times.at(-1)]
+        blocks[0].set(new Uint8Array(times.buffer), view.byteOffset)
+      }
       const key = doc.nodes[target.node].name
       const prop = target.path === 'translation' ? 'position' : 'quaternion'
       if (type && clip.name === 'Run' && prop === 'position') continue
@@ -439,7 +448,7 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
       )
       const channels = boneNames.map((k) => [k, 'quaternion', []])
       channels.push(['pelvis', 'position', []])
-      if (!/Step|^Run/.test(name))
+      if (!Object.hasOwn(walkTimes, name))
         channels.push(['weaponSocket', 'position', []], ['weaponSocket', 'quaternion', []])
       for (let i = 0; i <= count; i++) {
         frame(rig, name, i / count, duration, sample)
@@ -509,7 +518,7 @@ async function collisionPaths(id) {
   const chest = vec(...joints.find(([name]) => name === 'chest').slice(2))
   paths.anchors = {}
   for (const clip of animations) {
-    if (!paths[clip.name] && !/^(Walk|Run.*|Step.*|BackStep|Idle)$/.test(clip.name)) continue
+    if (!paths[clip.name] && !/^(Walk|Step.*|BackStep|Idle)$/.test(clip.name)) continue
     const sampler = (key) => clip.tracks.find((t) => t.name === 'pelvis.' + key).createInterpolant()
     const pos = sampler('position'),
       rot = sampler('quaternion')

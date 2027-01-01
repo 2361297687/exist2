@@ -21,28 +21,26 @@ function fixture(weapon = 'Bat') {
 }
 
 test('a forward start, sudden reversal and release have distinct acceleration and braking phases', () => {
-  for (const run of [false, true]) {
-    const { tick, p } = fixture()
-    const speed = run ? 4.1 : 1.8
-    tick(1, { dz: 1, run })
-    assert.ok(p.drive.z > 0 && p.drive.z < speed * 0.2)
-    assert.ok(Math.abs(p.drive.z / dt - (run ? 43 : 15)) < 1e-6)
-    tick(16, { dz: 1, run })
-    assert.equal(p.drive.z, speed)
-    tick(1, { dz: -1, run })
-    assert.ok(p.drive.z > 0 && Math.abs((speed - p.drive.z) / dt - (run ? 55 : 21)) < 1e-6)
-    tick(30, { dz: -1, run })
-    assert.equal(p.drive.z, -speed)
-    const z = p.z
-    tick(14)
-    assert.equal(p.drive.z, 0)
-    assert.ok(p.z < z && p.z > z - 0.29)
-    const phase = p.pose.phase
-    tick(30, { angle: 2.8 })
-    assert.equal(p.pose.phase, phase)
-    assert.equal(p.pose.hips, p.pose.aim)
-    assert.equal(p.pose.moving, false)
-  }
+  const { tick, p } = fixture()
+  const speed = 2.2
+  tick(1, { dz: 1 })
+  assert.ok(p.drive.z > 0 && p.drive.z < speed * 0.2)
+  assert.ok(Math.abs(p.drive.z / dt - 15) < 1e-6)
+  tick(18, { dz: 1 })
+  assert.equal(p.drive.z, speed)
+  tick(1, { dz: -1 })
+  assert.ok(p.drive.z > 0 && Math.abs((speed - p.drive.z) / dt - 21) < 1e-6)
+  tick(32, { dz: -1 })
+  assert.equal(p.drive.z, -speed)
+  const z = p.z
+  tick(14)
+  assert.equal(p.drive.z, 0)
+  assert.ok(p.z < z && p.z > z - 0.29)
+  const phase = p.pose.phase
+  tick(30, { angle: 2.8 })
+  assert.equal(p.pose.phase, phase)
+  assert.equal(p.pose.hips, p.pose.aim)
+  assert.equal(p.pose.moving, false)
 })
 
 test('the rendered handle follows the same authored samples as the collision sweep', () => {
@@ -249,13 +247,13 @@ test('buffering a bat return while moving keeps the same recovery as a single sw
   const single = fixture(),
     combo = fixture()
   for (let i = 0; i < 88; i++) {
-    const input = { angle: 0.6, dx: 1, run: true, pressed: i === 0 }
+    const input = { angle: 0.6, dx: 1, pressed: i === 0 }
     single.tick(1, input)
     combo.tick(1, { ...input, pressed: i === 0 || i === 12 || i === 45 || i === 74 })
     assert.deepEqual(meleeFrame(combo.p), meleeFrame(single.p))
     assert.equal(combo.p.x, single.p.x)
   }
-  assert.ok(combo.p.pose.sprint > 0.8)
+  assert.equal(combo.p.pose.stride, 1)
   assert.equal(combo.p.swing.queued, true)
   assert.ok(!single.p.swing.queued)
   combo.tick(2)
@@ -357,10 +355,10 @@ test('an axe keeps its finishing side even after a long pause', () => {
   assert.ok(meleeFrame(p).tip.x < p.x)
 })
 
-test('sprinting keeps the same horizontal swing and switching to a gun cancels it', () => {
+test('walking keeps the same horizontal swing and switching to a gun cancels it', () => {
   const { game, p, tick } = fixture()
-  tick(32, { dz: 1, run: true })
-  tick(1, { dz: 1, run: true, pressed: true })
+  tick(32, { dz: 1 })
+  tick(1, { dz: 1, pressed: true })
   assert.equal(p.swing.kind, 'sweep')
   Object.assign(p, { x: 8.76, z: 2.56 })
   game.use(p)
@@ -416,7 +414,7 @@ test('the saw is reachable from spawn on the worktop beyond the SMG, not in the 
   const game = new Game()
   const p = game.players[0]
   assert.equal(game.interaction(p).name, 'SMG')
-  for (let i = 0; i < 147; i++) game.tick(dt, [{ dx: 1 }])
+  for (let i = 0; i < 122; i++) game.tick(dt, [{ dx: 1 }])
   const table = game.interaction(p)
   assert.equal(table.name, 'Chainsaw')
   assert.ok(game.solid(table.x, table.z))

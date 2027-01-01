@@ -30,8 +30,8 @@ function start(g) {
 test('unarmed players can open the exit, walk through and start the street encounter only once', () => {
   const g = session()
   const p = g.players[0]
-  tick(g, 0.94, { dz: 1 })
-  tick(g, 2.3, { dx: 1 })
+  tick(g, 0.82, { dz: 1 })
+  tick(g, 1.9, { dx: 1 })
   assert.equal(g.interaction(p).name, 'Open door')
   assert.equal(g.started, false)
   assert.equal(g.time, 900)
@@ -172,7 +172,7 @@ test('traverse the complete route with live pursuers, then board the streetcar',
         .filter((a) => a.hp > 0 && distance(p, a) < 6)
         .sort((a, b) => distance(p, a) - distance(p, b))[0]
       const angle = enemy ? Math.atan2(enemy.x - p.x, enemy.z - p.z) : undefined
-      g.tick(1 / 90, [{ dx: (x - p.x) / d, dz: (z - p.z) / d, run: true, angle, fire: !!enemy }])
+      g.tick(1 / 90, [{ dx: (x - p.x) / d, dz: (z - p.z) / d, angle, fire: !!enemy }])
     }
     assert.ok(distance(p, { x, z }) < 0.1, JSON.stringify({ x, z, at: [p.x, p.z], hp: p.hp, end: g.end }))
   }

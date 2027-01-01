@@ -58,7 +58,7 @@ test('simulation muzzle agrees with the held mesh for every firearm before and d
     if (w.melee) continue
     controller.equip(name)
     for (let i = 0; i < 60; i++) {
-      game.tick(1 / 120, [{ angle: i * 0.07, dx: i > 5 ? 1 : 0, run: i > 24, sight: { slope: 0.12 } }])
+      game.tick(1 / 120, [{ angle: i * 0.07, dx: i > 5 ? 1 : 0, sight: { slope: 0.12 } }])
       const muzzle = controller.barrel()
       actor.advance(game.elapsed, 0)
       const visual = actor.barrel()

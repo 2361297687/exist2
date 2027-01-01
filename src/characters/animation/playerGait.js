@@ -7,7 +7,6 @@ export function playerGait(g, sample) {
   const angle = sector(g)
   const first = Math.floor(angle)
   const fraction = angle - first
-  const run = g.sprint
   let total = 0
   let dominant = 0
   let name
@@ -22,10 +21,9 @@ export function playerGait(g, sample) {
   }
   add('Idle', 1 - stride, 0)
   for (let k = 0; k < 2; k++) {
-    const [, walk, sprint] = headings[(first + k) % 8]
+    const [, walk] = headings[(first + k) % 8]
     const w = stride * (k ? fraction : 1 - fraction)
-    add(walk, w * (1 - run))
-    add(sprint, w * run)
+    add(walk, w)
   }
   return name
 }

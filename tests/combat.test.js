@@ -402,22 +402,22 @@ test('one grip survives bite damage, invincibility and repeated use until the vi
   }
 })
 
-test('moving away at the original struggle speeds releases the hold before or after a bite and permits a fresh catch', () => {
-  for (const input of [{ dx: 1 }, { dz: 1, run: true }]) {
+test('moving away at the fixed struggle speed releases the hold before or after a bite and permits a fresh catch', () => {
+  for (const input of [{ dx: 1 }, { dz: 1 }]) {
     const { game, a, p } = duel(0, 0.78)
     game.started = true
-    const elapsed = input.run ? 1.1 : 0.35
+    const elapsed = input.dz ? 1.1 : 0.35
     for (let f = 0; f < elapsed / dt; f++) game.tick(dt)
     assert.equal(p.grabbedBy, a)
     assert.equal(game.interaction(p), undefined)
     const { x, z, hp } = p
     game.tick(dt, [input])
-    assert.ok(Math.abs(Math.hypot(p.x - x, p.z - z) - dt * (input.run ? 1.635 : 1.146)) < 1e-8)
+    assert.ok(Math.abs(Math.hypot(p.x - x, p.z - z) - dt * 1.146) < 1e-8)
     for (let i = 0; i < 50 && p.grabbedBy; i++) game.tick(dt, [input])
     assert.equal(p.grabbedBy, null)
     const before = p.x
     game.tick(dt, [{ dx: 1 }])
-    assert.ok(Math.abs(p.x - before - dt * 1.8) < 1e-8)
+    assert.ok(Math.abs(p.x - before - dt * 2.2) < 1e-8)
     Object.assign(p, { x, z })
     for (let i = 0; i < 72; i++) game.tick(dt)
     assert.equal(p.hp, hp)

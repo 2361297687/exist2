@@ -178,7 +178,7 @@ test('instance palette matches individual bone poses, walking bypasses idle thro
   assert.ok(actors.every((c) => c.model.visible))
   for (const c of actors) c.dispose()
 })
-test('forward locomotion samples walk/run clips, retaining live weapon alignment and directional movement', async () => {
+test('forward locomotion uses the same walk even with legacy run input, retaining live weapon alignment and directional movement', async () => {
   const game = new Game(),
     p = game.players[0],
     c = make(p)
@@ -190,7 +190,8 @@ test('forward locomotion samples walk/run clips, retaining live weapon alignment
     if (i === 45) assert.equal(c.motion, 'Walk')
     for (const b of c.model.skeleton.bones) assert.ok(b.quaternion.toArray().every(Number.isFinite))
   }
-  assert.equal(c.motion, 'Run')
+  assert.equal(c.motion, 'Walk')
+  assert.ok(Math.abs(Math.hypot(p.drive.x, p.drive.z) - 2.2) < 1e-6)
   p.weapon = 'Rifle'
   c.advance(1.22, 0)
   assert.ok(c.barrel().direction.toArray().every(Number.isFinite))

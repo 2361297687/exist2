@@ -55,7 +55,7 @@ const up = new Vector3(0, 1, 0),
   offset = new Vector3(),
   rotation = new Quaternion()
 // Keep the moving pelvis and legs. The held weapon and upper body stay in
-// the same frame as each other, even while running sideways.
+// the same frame as each other, even while stepping sideways.
 function movingCarry(actor, clip, phase, { swing, pose }) {
   turn.setFromAxisAngle(up, swing ? swing.heading - pose.hips : 0)
   offset.copy(actor.pelvis.position)
