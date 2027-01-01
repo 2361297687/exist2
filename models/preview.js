@@ -1,11 +1,11 @@
 import * as T from 'three'
-import { CharacterAssets } from '../src/characterAssets.js'
-import { clipWeapons, skinNames } from '../src/characterIds.js'
-import { rigParts } from '../src/humanoid.js'
-import { capture, bodyContacts, multipliers } from '../src/targeting.js'
+import { CharacterAssets } from '../src/characters/model/characterAssets.js'
+import { clipWeapons, skinNames } from '../src/characters/configs/characterIds.js'
+import { rigParts } from '../src/characters/model/humanoid.js'
+import { capture, bodyContacts, multipliers } from '../src/characters/combat/targeting.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { tools } from '../src/melee.js'
-import { firearm } from '../src/gear.js'
+import { tools } from '../src/characters/combat/melee.js'
+import { firearm } from '../src/characters/rendering/gear.js'
 const canvas = document.querySelector('canvas')
 const skin = document.querySelector('#skin'),
   motion = document.querySelector('#motion')

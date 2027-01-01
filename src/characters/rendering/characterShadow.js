@@ -1,5 +1,5 @@
-import { canvasMap, PI, cloud, decal } from './art.js'
-import { lamps } from './surfaces.js'
+import { canvasMap, PI, cloud, decal } from '../../art.js'
+import { lamps } from '../../surfaces.js'
 export function addShadow(actor) {
   actor.shadow = decal(actor.root, cloud, 0x030208, 0, 0.015, 0, 1.31, 0.86, 0.83)
   actor.cast = decal(actor.root, silhouette, 0x07050c, 0, 0.013, 0, 1, 1, 0.7)

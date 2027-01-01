@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
-import { damageScale } from '../src/ballistics.js'
+import { damageScale } from '../src/characters/combat/ballistics.js'
 import { Cover } from '../src/cover.js'
-import { bodyContacts, capture, spreadAngle } from '../src/targeting.js'
+import { bodyContacts, capture, spreadAngle } from '../src/characters/combat/targeting.js'
 import { rigFor } from './rig.js'
-import { startAttack } from '../src/infected.js'
+import { startAttack } from '../src/characters/combat/infected.js'
 
 function setup(name = 'Pistol') {
   const game = new Game(() => 0.5, { enemyHealth: 100 })
@@ -60,7 +60,7 @@ test('the model bore supplies origin and orientation even when the player faces 
   const { game, p, a, shoot } = setup()
   p.angle = Math.PI / 2
   const origin = new Vector3(19.05, 1.22, 3.52)
-  game.barrel = () => ({ origin, direction: new Vector3(0, 0, 1) })
+  game.character(p).barrel = () => ({ origin, direction: new Vector3(0, 0, 1) })
   const trail = shoot()
   assert.equal(a.hp, 34)
   for (const e of [trail, game.events.find((e) => e.type === 'shot')]) {
@@ -175,7 +175,7 @@ test('leg and arm wounds impair sprint and grappling without changing the other 
   a.rush = 4
   function fireAt(key) {
     const point = rig[key]
-    game.barrel = () => ({ origin: new Vector3(point.x, point.y, 4), direction: new Vector3(0, 0, 1) })
+    game.character(p).barrel = () => ({ origin: new Vector3(point.x, point.y, 4), direction: new Vector3(0, 0, 1) })
     shoot()
   }
   fireAt('shin1')

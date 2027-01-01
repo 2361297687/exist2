@@ -2,8 +2,8 @@ import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 import { BufferGeometry, BufferAttribute } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { validateHuman, boneNames } from './humanoid.js'
-import { attackClip, infectedSkins, clipWeapons, playerClips } from './characterIds.js'
-import { behaviours } from './infected.js'
+import { attackClip, infectedSkins, weaponClips, playerClips } from '../configs/characterIds.js'
+import { behaviours } from '../combat/infected.js'
 
 // Only the index buffer changes. Keep UVs, normals and skinning attributes shared.
 function lodGeometry(geometry) {
@@ -33,7 +33,7 @@ export function characterAsset(gltf, id) {
   for (const clip of clips.values()) {
     const paths = new Set(clip.tracks.map((track) => track.name))
     const expected = ['pelvis.position', ...boneNames.map((key) => key + '.quaternion')]
-    if (clipWeapons[clip.name]) expected.push('weaponSocket.position', 'weaponSocket.quaternion')
+    if (weaponClips.has(clip.name)) expected.push('weaponSocket.position', 'weaponSocket.quaternion')
     for (const key of expected) if (!paths.has(key)) throw Error(id + ' · ' + clip.name + ' 缺少 ' + key)
     if (paths.size !== clip.tracks.length) throw Error(id + ' · 动作轨道重复 ' + clip.name)
   }
@@ -45,7 +45,14 @@ export function characterAsset(gltf, id) {
     if (!clips.has(name)) throw Error(id + ' · 缺少动作 ' + name)
   }
   if (!gltf.scene.getObjectByName('weaponSocket')) throw Error(id + ' · 缺少武器挂点')
-  return { id, gltf, clips, geometry: lodGeometry(mesh.geometry), material: mesh.material }
+  return {
+    id,
+    gltf,
+    clips,
+    skeleton: mesh.skeleton,
+    geometry: lodGeometry(mesh.geometry),
+    material: mesh.material,
+  }
 }
 
 export class CharacterAssets {

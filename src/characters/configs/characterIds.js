@@ -1,3 +1,4 @@
+import { weapons } from './weapons.js'
 export const infectedSkins = ['biter', 'runner', 'limper', 'stalker', 'brute', 'weaver']
 export const skinNames = {
   survivor: '幸存者',
@@ -27,6 +28,12 @@ export const clipWeapons = {
   SawIdle: 'Chainsaw',
   SawCut: 'Chainsaw',
 }
+// All configured weapon channels, including any future weapon-specific clips.
+export const weaponClips = new Set(
+  Object.values(weapons)
+    .flatMap((w) => [w.clip, w.activeClip, w.reloadClip])
+    .filter(Boolean),
+)
 export const playerClips = [
   'Idle',
   'Walk',
@@ -39,5 +46,5 @@ export const playerClips = [
   'RunLeft',
   'RunRight',
   'RunBack',
-  ...Object.keys(clipWeapons),
+  ...weaponClips,
 ]

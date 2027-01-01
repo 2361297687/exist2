@@ -1,56 +1,11 @@
 import { Vector3, Quaternion, MathUtils } from 'three'
-import { firearm } from './gear.js'
-import { tools } from './melee.js'
-import { moveChain } from './sawModel.js'
-import { reloadFrame } from './reload.js'
-import { wrap } from './motion.js'
-
-export function equip(actor, a) {
+import { wrap } from '../movement/motion.js'
+export function aimWeapon(actor, a) {
   const { grip } = actor
-  const saw = a.weapon === 'Chainsaw',
-    melee = !!tools[a.weapon],
-    armed = !!a.weapon
-  if (a.weapon !== actor.weapon) {
-    actor.chain?.dispose()
-    grip.clear()
-    const item = armed ? firearm(grip, a.weapon) : null
-    if (melee && !saw) item.scale.y = tools[a.weapon].scale
-    actor.chain = saw ? item.getObjectByName('chain') : null
-    actor.feed = item?.getObjectByName('feed')
-    actor.muzzle = item?.getObjectByName('muzzle')
-    actor.weapon = a.weapon
-  }
-  if (actor.chain) moveChain(actor.chain, a.saw?.phase ?? 0)
-
-  if (actor.feed) {
-    const cycle = reloadFrame(a)
-    const f = actor.feed
-    f.position.set(0, 0, 0)
-    f.rotation.z = 0
-    f.visible = a.weapon !== 'Shotgun' || !!cycle?.shell
-    if (cycle) {
-      if (a.weapon === 'Revolver') {
-        f.rotation.z = cycle.rotation
-        f.position.x = 0.11 * cycle.cylinder
-      } else {
-        const shell = a.weapon === 'Shotgun'
-        const socket = shell
-          ? new Vector3(0, -0.031, 0.119)
-          : new Vector3(0, -0.132, a.weapon === 'Pistol' ? -0.02 : 0.139)
-        const pouch = new Vector3(0.245, 0.96, 0.13)
-          .sub(grip.position)
-          .applyQuaternion(grip.quaternion.clone().invert())
-        f.position.copy(socket)
-        f.position.y -= cycle.slide
-        f.position.lerp(pouch, cycle.belt)
-        if (!shell) f.position.sub(socket)
-      }
-    }
-  }
   // Reaction clips have no weapon socket. Carry the prop at the animated
   // palm rather than retaining a stale socket from the previous clip.
   const upper = actor.equipmentMotion ?? actor.motion
-  if (armed && (upper === 'Hit' || upper === 'Resist')) {
+  if (a.weapon && (upper === 'Hit' || upper === 'Resist')) {
     actor.pivot.worldToLocal(actor.limbs[0].knuckles.getWorldPosition(grip.position))
     grip.quaternion.identity()
     if (!actor.muzzle) {

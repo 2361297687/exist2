@@ -1,20 +1,21 @@
-import { playerGait } from './playerGait.js'
+import { weapons } from '../configs/weapons.js'
+import { playerGait } from '../animation/playerGait.js'
 import { Quaternion, Vector3, MathUtils } from 'three'
 import paths from './weaponPaths.json' with { type: 'json' }
+
+export const toolDuration = (name) => paths[name].duration
 
 export function swingPhase(a) {
   const s = a.swing
   if (!s) {
     if (!a.reverse) return 0
-    if (a.weapon === 'Fire axe') return 0.54
+    if (!weapons[a.weapon].returnToGuard) return 0.54
     return 0.54 + 0.46 * MathUtils.clamp(1 - a.chain / 0.38, 0, 1)
   }
   if (s.lift) return 1 - (0.46 * s.lift) / 0.38
   const u = MathUtils.clamp(s.time / s.duration, 0, 1)
   const reverse = s.kind === 'backhand'
-  const bat = a.weapon === 'Bat'
-  const start = bat ? 0.255 : 0.285,
-    end = bat ? 0.483 : 0.67
+  const [start, end] = weapons[a.weapon].swingWindow
   // Load, accelerate through contact, then settle on the other side.
   const x = MathUtils.clamp((u - start) / (end - start), 0, 1)
   const phase = reverse

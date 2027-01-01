@@ -6,7 +6,15 @@
 
 <a id="toc"></a>
 
-### 本轮更新 · GLB 角色模块与动作一致性
+### 本轮更新 · 独立角色模拟
+
+* **角色入口**　`game.character(entity)` 返回该角色在本局的控制器。玩家输入、丧尸追击、换武器、受伤、补枪、复活与倒地由角色模块处理。世界负责碰撞边界、路线选择、出生位置和胜负。
+* **姿势与判定**　游戏加载 GLB 后创建独立的骨骼采样器。丧尸出生时生成命中区域，每次行为模拟后更新骨骼快照。开枪时按击发时刻重新采样持枪动作和后坐偏移，取得枪口原点与朝向。镜头移开、模型换肤、远景降频和销毁显示对象均不清除快照。远景显示可能比判定滞后一帧或多个模拟步。
+* **物理**　子弹冲量、碰撞和落地只由模拟层推进。渲染器读取物理结果来恢复肢体姿势和投影。攻击和死亡使用同一角色的状态，换皮肤保留生命值、装备、抓取及受力。
+* **资源**　运行时克隆通过标准校验的 GLB 骨骼层级，以逆绑定矩阵恢复初始姿势。内置皮肤仍需兼容 18 关节标准。武器配置指定动作名、装填方式、枪口局部位置和近战时机。构建前校验玩家和同伴的近战轨迹是否一致，防止渲染动作与命中数据分别更新。
+* **验证**　`npm run check:animations` 只读校验生成资源，`npm test` 检查动作、射击和物理行为，`npm run bench:characters` 在无画面的环境中测量 30 和 100 个待机目标的模拟耗时。该基准不含寻路、战斗、渲染和 GPU 开销。
+
+### GLB 角色模块与动作一致性
 
 主角、蓝衣同伴和六种丧尸共 8 份 GLB，包含 63 段预制动画。角色控制器直接采样骨骼和武器挂点。原有 12 段核心动作保留，已移除旧的程序网格、站姿、步态和肢体求解器。按 **Esc → 角色换肤** 选择角色或导入本地 GLB。见[第 5 章](#s05)及[动作清单](models/README.md)。
 
@@ -15,7 +23,7 @@
 * **模型**　降低头面、衣裤、背包和肢体的截面密度，减少发束。主角和同伴近景由 18,702 面降至 8,832 面，六种感染者近景由 13,326～16,510 面降至 6,332～7,956 面。保留轮廓、服饰纹理和原有六种外观。面数只反映几何量，不能直接换算成帧率。
 * **动作**　保留空手走跑、急转急停、持枪瞄准与装弹、斜向挥棍和反扫、消防斧横挥、电锯持续切割。丧尸保留六种追击和攻击动作。收紧膝肘、手腕和颈部活动，减弱多余的扭腰与受击甩臂，落地时保留整体惯性。
 * **判定**　[第 7.3 节](#zones) 统一为头、躯干、左臂、右臂、左腿、右腿六区。左右独立受伤，手脚并入对应侧，胸腹命中仍会通过实际力臂产生不同倒向。武器基础属性、距离衰减、穿透预算、抓咬和连射叠加规则沿用原版。
-* **验证**　通过 124 项自动测试。新增角色面数预算、所有装备的关节活动范围、六类攻击到倒地的首帧衔接、角色转身后命中侧别和四方向玩家受击验证。复测方法见第 14 章。
+* **验证**　当前共通过 141 项自动测试。覆盖角色面数预算、所有装备的关节活动范围、六类攻击到倒地的首帧衔接、角色转身后命中侧别和四方向玩家受击验证。复测方法见第 14 章。
 
 **阅读路径**　初次游玩先看第 1～3 章。找枪和找敌人看第 4、6、9 章。排查瞄准与打击感看第 7、10、11、14 章。制作关卡或替换模型看第 4、5、6、12 章与附录。
 
@@ -226,7 +234,7 @@
 | 每侧大腿 → 小腿 → 脚 | 髋左右各 0.094，膝与踝沿下方各约 0.43 | 播放预制步态、承重和抬脚轨道 |
 | 每侧上臂 → 前臂 → 手 → 指关节 | 肩左右各 0.207、上移 0.388，肘、腕、指关节依次向下 0.302、0.324、0.064 | 双手握持、支撑手换弹、挥棍、抓握、爪击 |
 
-每套骨骼含 18 个关节。weaponSocket 是独立武器挂点。关节名称、父级、局部位置、顺序和绑定逆矩阵以 src/humanoid.js 为准。
+每套骨骼含 18 个关节。weaponSocket 是独立武器挂点。关节名称、父级、局部位置、顺序和绑定逆矩阵以 src/characters/model/humanoid.js 为准。
 
 **关节活动**　每个内置动作需要 18 条关节旋转轨道和骨盆位移轨道。持械片段还需要武器挂点位置和旋转。角色外观可独立更换，动画库仍由行为类型指定。
 
@@ -442,6 +450,8 @@
 
 **玻璃**　同一次射击的弹丸共享射击前状态，等整枪结束后才登记新破口。距同一玻璃已有记录点不足 0.10 m 的新点不重复登记。后续穿过距记录点不足 0.15 m 的位置免扣玻璃能量。视觉弹痕寿命和破口记录独立。
 
+**无画面测试**　注入已预载 survivor、biter 的 `library` 即可独立运行角色采样。只测试规则时允许省略资源库，此时若未手动注入骨骼快照，会使用简化躯干和估算枪口。正式游戏总是注入资源库。
+
 **场景未加载时**　完整地图从场景合批前登记的三角面建立空间索引，另查活动门。无渲染场景的测试用高 3.6 m 的混凝土盒替代移动矩形。复查穿门时应加载真实场景。
 
 <a id="s08"></a>
@@ -464,7 +474,7 @@
 | 最早衔接下一击 | 100% | 72.7% |
 | 手持模型长轴缩放 | 1.30 | 1.32 |
 
-* 棒球棍在右肩上方起手，预制动作先转髋再带动肩臂和棍头，挥向左下方。消防斧经过正前方时刃口保持水平。武器挂点的位置和旋转分别按原始关键帧采样，缓存为 src/weaponPaths.json，供无渲染模拟与碰撞子步使用。
+* 棒球棍在右肩上方起手，预制动作先转髋再带动肩臂和棍头，挥向左下方。消防斧经过正前方时刃口保持水平。武器挂点的位置和旋转分别按原始关键帧采样，缓存为 src/characters/combat/weaponPaths.json，供无渲染模拟与碰撞子步使用。
 * 连续点击只保存下一次反方向横挥，从前击收势接出，不能叠加即时伤害。停止点击后棒球棍保持约 0.14 秒，再用约 0.38 秒抬回右侧。抬回不产生额外一击。斧头按上次挥完的侧向交替。
 * 挥击前和解锁后才能逐步修正方向。正向棍击按最多 1/720 秒的步长采样，其余按最多 1/480 秒。碰撞停顿暂停动作进度，故手感上的起止时刻可能晚于表内时间。
 
@@ -892,21 +902,25 @@ Web Audio 在用户输入后启动或恢复。使用两秒单声道噪声缓冲�
 | --- | --- |
 | `index.html`、`src/style.css` | 游戏画布、HUD、菜单、触控按钮和响应式布局 |
 | `src/main.js` | URL、事件、暂停、输入、目标指引和主循环 |
-| `src/game.js` | weapons、racks、walls、streetEncounters、Game 状态、交互、生成、行动和胜负 |
-| `src/motion.js` | 移动加速度、转向、步伐相位 |
-| `src/actors.js` | 角色控制器，协调资源、姿势、持械、六区命中和倒地状态 |
-| `scripts/bakeActions.js`、`src/weaponPaths.json` | 烘焙玩家补充动画和近战挂点采样 |
-| `src/characterAssets.js`、`src/humanoid.js`、`src/characterIds.js` | GLB 加载、校验、缓存、骨骼与外观表 |
-| `src/actors.js`、`src/characterBody.js`、`src/characterAnimation.js`、`src/crowd.js` | 角色控制器、命中、物理、动画混合、远景实例化 |
-| `src/gear.js`、`src/sawModel.js` | 枪、棍、斧、电锯和活动部件的几何 |
-| `src/reload.js` | beginReload、advanceReload、reloadFrame 与装填时钟 |
-| `src/targeting.js` | 骨骼捕获、视线、射线胶囊、散布、后坐和近战接触 |
-| `src/ballistics.js`、`src/cover.js` | 枪口、射线排序、穿透、分组结算、网格空间树 |
-| `src/melee.js`、`src/toolMotion.js`、`src/chainsaw.js` | 挥击、连击、双手握棍、电锯持续接触 |
-| `src/infected.js` | behaviours、attacks、追击、伤势、动作时钟和抓咬 |
-| `src/characterEquipment.js`、`src/characterImpact.js`、`src/characterSkin.js`、`src/characterShadow.js` | 装备、受击、换肤和投影 |
-| `src/impact.js` | reaction、transfer、impactFrame、displace 与距离衰减 |
-| `src/ragdoll.js` | 质量、受力、关节、墙地碰撞、补枪、姿势回写 |
+| `src/game.js` | 地图、交互、寻路、出生、时间和胜负 |
+| `src/characters/movement/motion.js` | 移动加速度、转向、步伐相位 |
+| `src/characters/characterController.js`、`characterState.js` | 角色接口、创建状态、换武器和复活 |
+| `src/characters/configs/weapons.js` | 武器属性、动作、装填、挂点和近战时机 |
+| `src/characters/animation/animationState.js`、`animationLayers.js`、`playerGait.js` | 动作状态、全身与上半身分层、八向混合 |
+| `src/characters/animation/poseSampler.js`、`aim.js` | 模拟骨骼、六区快照、枪口姿势 |
+| `src/characters/combat/playerActions.js`、`pursuit.js`、`damage.js` | 玩家输入、丧尸移动与攻击、受击和倒地推进 |
+| `scripts/bakeActions.js`、`src/characters/combat/weaponPaths.json` | 烘焙玩家补充动画和近战挂点采样 |
+| `src/characters/model/characterAssets.js`、`src/characters/model/humanoid.js`、`src/characters/configs/characterIds.js` | GLB 加载、校验、缓存、骨骼与外观表 |
+| `src/characters/rendering/characterRenderer.js`、`src/characters/combat/characterBody.js`、`src/characters/animation/animationLayers.js`、`src/characters/rendering/crowd.js` | 模型绘制、身体判定、动画混合、远景实例化 |
+| `src/characters/rendering/gear.js`、`src/characters/rendering/sawModel.js` | 枪、棍、斧、电锯和活动部件的几何 |
+| `src/characters/combat/reload.js` | beginReload、advanceReload、reloadFrame 与装填时钟 |
+| `src/characters/combat/targeting.js` | 骨骼捕获、视线、射线胶囊、散布、后坐和近战接触 |
+| `src/characters/combat/ballistics.js`、`src/cover.js` | 枪口、射线排序、穿透、分组结算、网格空间树 |
+| `src/characters/combat/melee.js`、`src/characters/combat/toolMotion.js`、`src/characters/combat/chainsaw.js` | 挥击、连击、双手握棍、电锯持续接触 |
+| `src/characters/combat/infected.js` | behaviours、attacks、追击、伤势、动作时钟和抓咬 |
+| `src/characters/rendering/characterEquipment.js`、`src/characters/animation/characterImpact.js`、`src/characters/model/characterSkin.js`、`src/characters/rendering/characterShadow.js` | 装备、受击、换肤和投影 |
+| `src/characters/physics/impact.js` | reaction、transfer、impactFrame、displace 与距离衰减 |
+| `src/characters/physics/ragdoll.js` | 质量、受力、关节、墙地碰撞、补枪、姿势回写 |
 | `src/render.js`、`src/house.js` | 资源加载、相机、场景调度、安全屋投影、显示与门动画 |
 | `src/street.js`、`src/streetDetails.js`、`src/vehicles.js` | 街区、建筑、杂物、交通、站点和补给 |
 | `src/art.js`、`src/surfaces.js` | 基础几何、程序材质、合批和光照 |

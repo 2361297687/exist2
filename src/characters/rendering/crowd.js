@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { boneNames } from './humanoid.js'
+import { boneNames } from '../model/humanoid.js'
 
 // Each row is one actor's palette in mesh-local space. The regular Three
 // skinning chunks still apply weights to positions, normals and tangents.

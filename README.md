@@ -74,6 +74,14 @@ npm run dev
 
 安全屋与部分店面使用从所提供录像中提取、对齐的 WebP 纹理。借助墙角定位估算镜头，投影纹理覆盖室内地板、武器台、墙和可开关的门。第六段中的门廊、窗格与广告画经过透视校正后用于街角模型。金属、车漆、玻璃、砖石和路面使用程序生成的纹理与材质。包含新增的电锯在内，十种武器在桌面和手中使用同一套模型。反射由镜像场景和积水着色器合成，行人阴影用投影贴片近似。游戏运行时不读取录像。枪声、开门声和雨声由 Web Audio 合成。录像原文件、浏览器边框和视频播放器未打包。
 
+## 角色模拟与验证
+
+正式游戏把 GLB 资源库传给 `Game`。每局复用一个独立的姿势采样器，按模拟时间更新命中区域和枪口。显示模型的动画分级、换肤和批量绘制独立运行。无画面示例见 `scripts/benchmarkCharacters.js`。
+
+- `npm run bake` 更新玩家模型的补充片段和近战碰撞采样。修改前请保存源文件。
+- `npm run check:animations` 检查两份玩家 GLB 和近战轨迹。网页和离线版构建均自动执行此检查。
+- `npm run bench:characters` 测量待机目标的模拟开销，结果不能换算成游戏同屏数量。
+
 ## 人物和步态
 
 主角、同伴和六种丧尸使用独立 GLB，每个文件内嵌蒙皮、18 根骨骼、预制动作与 PBR 贴图。角色控制器将预制步态、攻击和实时瞄准、持械、受伤及倒地结合。远处同外观丧尸共享简化网格，使用独立的骨骼矩阵进行实例化绘制。
@@ -180,16 +188,17 @@ npm run dev
 
 ## 代码位置
 
-- `src/game.js` 管理武器、碰撞、网格寻路、倒计时和通关条件。
-- `src/ballistics.js` 处理弹道、穿透、分部位伤害和多点受力，`src/cover.js` 按场景网格检测三维遮挡。
+- `src/game.js` 管理世界碰撞、网格寻路、倒计时和通关条件。
+- `src/characters/characterController.js` 是角色模拟入口。通过 `game.character(entity)` 访问。武器属性和动画映射见 `src/characters/configs/weapons.js`。
+- `src/characters/combat/ballistics.js` 处理弹道、穿透、分部位伤害和多点受力，`src/cover.js` 按场景网格检测三维遮挡。
 - `src/main.js` 处理键鼠、触控、界面和模拟步长。
 - `src/render.js`、`src/house.js`、`src/street.js` 和 `src/rain.js` 负责镜头、场景和路面着色。
 - `src/streetDetails.js` 和 `src/vehicles.js` 构建建筑细节、街边物件、电车和汽车。
-- `src/reload.js` 驱动装填时间、支撑手、枪械活动部件和机械声。
-- `src/motion.js` 和 `src/actors.js` 计算步态、瞄准及骨骼姿势。
-- `src/infected.js` 负责追击、攻击时钟、抓取和伤害规则。
-- `src/targeting.js` 负责骨骼命中、射线和准星后坐力，`src/impact.js` 计算冲击力度，`src/ragdoll.js` 模拟关节运动与落地碰撞。
-- `src/characterAssets.js`、`src/humanoid.js` 负责资源缓存与骨骼校验，`src/characterAnimation.js`、`src/characterBody.js` 和 `src/crowd.js` 负责动作混合、角色物理和实例化。
+- `src/characters/combat/reload.js` 驱动装填时间、支撑手、枪械活动部件和机械声。
+- `src/characters/movement/motion.js` 和 `src/characters/rendering/characterRenderer.js` 计算步态、瞄准及骨骼姿势。
+- `src/characters/combat/infected.js` 负责追击、攻击时钟、抓取和伤害规则。
+- `src/characters/combat/targeting.js` 负责骨骼命中、射线和准星后坐力，`src/characters/physics/impact.js` 计算冲击力度，`src/characters/physics/ragdoll.js` 模拟关节运动与落地碰撞。
+- `src/characters/model/characterAssets.js`、`src/characters/model/humanoid.js` 负责资源缓存与骨骼校验，`src/characters/animation/animationLayers.js`、`src/characters/combat/characterBody.js` 和 `src/characters/rendering/crowd.js` 负责动作混合、角色物理和实例化。
 - `scripts/bakeActions.js` 将新增动作写入玩家 GLB 并同步近战碰撞轨迹。见[角色库](models/README.md)。
-- `src/gear.js` 和 `src/effects.js` 负责武器、粒子和声音。
+- `src/characters/rendering/gear.js` 和 `src/effects.js` 负责武器、粒子和声音。
 - `src/art.js` 和 `src/surfaces.js` 负责几何体构造、分区合批、程序纹理和光照。

@@ -1,7 +1,7 @@
-import { group, box, cyl, rod, loft, ring, batch, PI } from './art.js'
-import { finish } from './surfaces.js'
+import { group, box, cyl, rod, loft, ring, batch, PI } from '../../art.js'
+import { finish } from '../../surfaces.js'
 import { sawModel } from './sawModel.js'
-import { weapons } from './game.js'
+import { weapons } from '../configs/weapons.js'
 
 const steel = finish('steel', 0x424650),
   iron = finish('steel', 0x232532),
@@ -44,8 +44,9 @@ function handTool(g, bat) {
   for (let i = 0; i < 12; i++) cyl(g, rubber, 0, -0.088 + i * 0.021, 0, 0.027, 0.019)
 }
 
-function sidearm(g, revolver, feed) {
-  const length = revolver ? 0.296 : 0.202
+function sidearm(g, name, feed) {
+  const revolver = weapons[name].feed === 'cylinder'
+  const length = weapons[name].tip[2]
   box(g, revolver ? wood : rubber, 0, -0.051, -0.007, 0.052, 0.154, 0.071, 0.013).rotation.x = 0.24
   box(g, iron, 0, 0.029, 0.042, 0.067, 0.065, 0.177, 0.011)
   ring(g, iron, 0, -0.012, 0.066, 0.039, 0.007, 14).rotation.y = PI / 2
@@ -72,7 +73,7 @@ function sidearm(g, revolver, feed) {
     for (let i = 0; i < 6; i++) box(g, iron, 0, 0.056, i * 0.009 - 0.053, 0.064, 0.046, 0.005)
   }
   box(g, iron, 0, 0.092, length - 0.018, 0.01, 0.029, 0.019)
-  group(g, 0, 0.052, length).name = 'muzzle'
+  group(g, ...weapons[name].tip).name = 'muzzle'
   ring(g, edge, 0, 0.052, length, 0.018, 0.005, 12)
 }
 function longGun(g, name, feed) {
@@ -80,7 +81,7 @@ function longGun(g, name, feed) {
     smg = name === 'SMG',
     scope = name === 'Carbine',
     heavy = name === 'LMG'
-  const length = smg ? 0.367 : shotgun ? 0.735 : 0.64
+  const length = weapons[name].tip[2]
   const stock = shotgun || scope ? wood : rubber
   box(g, rubber, 0, -0.067, -0.009, 0.053, 0.176, 0.068, 0.012).rotation.x = 0.25
   ring(g, steel, 0, -0.021, 0.069, 0.038, 0.007, 12).rotation.y = PI / 2
@@ -89,7 +90,7 @@ function longGun(g, name, feed) {
   box(g, edge, -0.037, 0.06, 0.099, 0.006, 0.025, 0.083)
   rod(g, steel, [0, 0.064, 0.201], [0, 0.064, length], shotgun ? 0.024 : 0.018)
   rod(g, iron, [0, 0.064, length - 0.082], [0, 0.064, length], 0.027)
-  group(g, 0, 0.064, length).name = 'muzzle'
+  group(g, ...weapons[name].tip).name = 'muzzle'
   ring(g, edge, 0, 0.064, length, 0.022, 0.004, 12)
   box(g, iron, 0, 0.103, length - 0.056, 0.013, 0.057, 0.021)
   // Oriented along the barrel, the butt narrows towards the receiver.
@@ -143,7 +144,7 @@ export function firearm(parent, name) {
     feed.removeFromParent()
     if (name === 'Chainsaw') sawModel(g)
     else if (weapons[name].melee) handTool(g, name === 'Bat')
-    else if (name === 'Revolver' || name === 'Pistol') sidearm(g, name === 'Revolver', feed)
+    else if (weapons[name].grip === 'pistol') sidearm(g, name, feed)
     else longGun(g, name, feed)
     if (name !== 'Chainsaw') batch(g)
     if (feed.children.length) {

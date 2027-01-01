@@ -1,8 +1,8 @@
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
-import { skinNames } from './characterIds.js'
+import { skinNames } from './characters/configs/characterIds.js'
 import { Sound } from './effects.js'
-import { reticle, spreadAngle } from './targeting.js'
+import { reticle, spreadAngle } from './characters/combat/targeting.js'
 
 const $ = (id) => document.getElementById(id)
 const audio = new Sound()
@@ -10,7 +10,7 @@ const keys = new Set(),
   pressed = new Set()
 const pointer = { x: innerWidth * 0.61, y: innerHeight * 0.46, active: false, down: false }
 const rangeWeapon = new URLSearchParams(location.search).get('range')
-let game = new Game(Math.random, { rangeTest: rangeWeapon !== null, rangeWeapon }),
+let game,
   view,
   paused = false,
   muted = false,
@@ -51,7 +51,12 @@ function showOverlay(value) {
   document.body.style.cursor = value ? 'auto' : 'none'
 }
 function restart(rangeTest = game.rangeTest) {
-  game = new Game(Math.random, { rangeTest, rangeWeapon: game.players[0].weapon })
+  game = new Game(Math.random, {
+    rangeTest,
+    rangeWeapon: game.players[0].weapon,
+    library: view.library,
+    cover: view.cover,
+  })
   view.reset()
   pointer.active = false
   showOverlay(false)
@@ -383,6 +388,12 @@ function loop(now) {
 
 try {
   view = new View($('game'), await loadAssets())
+  game = new Game(Math.random, {
+    rangeTest: rangeWeapon !== null,
+    rangeWeapon,
+    library: view.library,
+    cover: view.cover,
+  })
   view.draw(game, 0)
   $('loading').hidden = true
   $('hud').hidden = false

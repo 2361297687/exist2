@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { actorFor } from './rig.js'
 import { Game } from '../src/game.js'
-import { startPose } from '../src/motion.js'
-import { meleeFrame } from '../src/melee.js'
-import { sawFrame } from '../src/chainsaw.js'
+import { startPose } from '../src/characters/movement/motion.js'
+import { meleeFrame } from '../src/characters/combat/melee.js'
+import { sawFrame } from '../src/characters/combat/chainsaw.js'
 
 function fixture(weapon = null) {
   const game = new Game()

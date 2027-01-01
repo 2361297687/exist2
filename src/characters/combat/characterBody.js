@@ -1,14 +1,11 @@
 import { bodyContacts } from './targeting.js'
-import { Ragdoll } from './ragdoll.js'
+import { Ragdoll } from '../physics/ragdoll.js'
 
 // Headless simulation and renderable characters use the same hit/physics path.
 // State lives on the entity so loading a new mesh cannot reset an impulse.
 export class CharacterBody {
   constructor(entity) {
     this.entity = entity
-  }
-  static for(game, entity) {
-    return game.controllers?.get(entity) ?? new CharacterBody(entity)
   }
   contacts(ray, limit) {
     return bodyContacts(this.entity, ray, limit)

@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Quaternion, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
-import { attacks } from '../src/infected.js'
+import { attacks } from '../src/characters/combat/infected.js'
 
-import { actorFor } from './rig.js'
+import { actorFor, library } from './rig.js'
 const dt = 1 / 120
 const neutral = new Quaternion()
 function assertHinges(actor) {
@@ -42,7 +42,7 @@ test('standing, walking, running and swinging with all equipment keep elbows and
 })
 test('all six attacks carry wrist and ankle orientation into the first frame of a fatal hit', () => {
   for (let style = 0; style < 6; style++) {
-    const g = new Game(() => 0.5)
+    const g = new Game(() => 0.5, { library })
     const a = g.spawn(19, 12, true, style, style, 0)
     const actor = actorFor(a)
     const kind = a.style.attack
@@ -53,6 +53,7 @@ test('all six attacks carry wrist and ankle orientation into the first frame of 
       actor.update(a, t)
       assertHinges(actor)
     }
+    g.character(a).syncPose()
     const before = actor.limbs.map((l) => [l.hand.quaternion.clone(), l.foot.quaternion.clone()])
     const p = g.players[0]
     p.weapon = 'Rifle'

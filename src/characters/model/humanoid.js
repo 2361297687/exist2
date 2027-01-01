@@ -30,20 +30,30 @@ export function rigParts(bones) {
   return { pelvis, body, head, jaw, limbs }
 }
 
-export function bindHuman(parent, material, geometry) {
-  const model = new T.SkinnedMesh(geometry(false), material)
+// Clone the validated GLB hierarchy. Restore bind transforms from inverse
+// matrices, even when a preview mixer has already animated the source.
+export function bindBones(parent, source) {
   const bones = {}
-  for (const [name, up, x, y, z] of joints) {
-    const b = (bones[name] = new T.Bone())
-    b.name = name
-    b.position.set(x, y, z)
-    ;(up ? bones[up] : model).add(b)
+  for (const bone of source.bones) {
+    const clone = (bones[bone.name] = bone.clone(false))
+    const up = bone.parent?.isBone ? bones[bone.parent.name] : parent
+    up.add(clone)
   }
+  const skeleton = new T.Skeleton(
+    boneNames.map((k) => bones[k]),
+    source.boneInverses.map((m) => m.clone()),
+  )
+  skeleton.pose()
+  return { ...rigParts(bones), bones, skeleton }
+}
+export function bindHuman(parent, { material, geometry, skeleton }) {
+  const model = new T.SkinnedMesh(geometry(false), material)
+  const rig = bindBones(model, skeleton)
   model.updateMatrixWorld(true)
-  model.bind(new T.Skeleton(boneNames.map((n) => bones[n])))
+  model.bind(rig.skeleton, new T.Matrix4())
   model.boundingSphere = new T.Sphere(new T.Vector3(0, 0.85, 0), 1.65)
   parent.add(model)
-  return { ...rigParts(bones), bones, model, geometry }
+  return { ...rig, model, geometry }
 }
 
 export function validateHuman(gltf, id = 'GLB') {

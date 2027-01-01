@@ -4,9 +4,9 @@ import { Vector3 } from 'three'
 import { actorFor } from './rig.js'
 
 import { Game, weapons } from '../src/game.js'
-import { meleeFrame, tools } from '../src/melee.js'
-import { sawFrame } from '../src/chainsaw.js'
-import { startPose } from '../src/motion.js'
+import { meleeFrame, tools } from '../src/characters/combat/melee.js'
+import { sawFrame } from '../src/characters/combat/chainsaw.js'
+import { startPose } from '../src/characters/movement/motion.js'
 
 const dt = 1 / 120
 function fixture(weapon = 'Bat') {
@@ -26,11 +26,11 @@ test('a forward start, sudden reversal and release have distinct acceleration an
     const speed = run ? 5.45 : 3.82
     tick(1, { dz: 1, run })
     assert.ok(p.drive.z > 0 && p.drive.z < speed * 0.2)
-    assert.ok(p.pose.push > 0.8)
+    assert.ok(Math.abs(p.drive.z / dt - 43) < 1e-6)
     tick(16, { dz: 1, run })
     assert.equal(p.drive.z, speed)
     tick(1, { dz: -1, run })
-    assert.ok(p.drive.z > 0 && p.drive.z < speed && p.pose.brake > 0.8)
+    assert.ok(p.drive.z > 0 && Math.abs((speed - p.drive.z) / dt - 55) < 1e-6)
     tick(30, { dz: -1, run })
     assert.equal(p.drive.z, -speed)
     const z = p.z

@@ -1,4 +1,4 @@
-import { impactFrame } from './impact.js'
+import { impactFrame } from '../physics/impact.js'
 
 // Only external forces modify the animated pose. A lethal zombie hit instead
 // hands the last captured world-space skeleton to the articulated body.

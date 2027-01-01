@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { group, box, glow, mesh, PI, flat, rod, cyl, batch, decal, cloud } from './art.js'
-import { firearm } from './gear.js'
+import { firearm } from './characters/rendering/gear.js'
 import { finish } from './surfaces.js'
 import { door, sawBench } from './game.js'
 

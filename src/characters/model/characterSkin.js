@@ -3,7 +3,7 @@ import { bindHuman } from './humanoid.js'
 export function mountSkin(actor, id) {
   const { library, behavior, pivot, entity } = actor
   const skin = library.get(id) ?? library.get(entity.monster ? 'biter' : 'survivor')
-  Object.assign(actor, bindHuman(pivot, skin.material, skin.geometry))
+  Object.assign(actor, bindHuman(pivot, skin))
   actor.skin = skin.id
   if (skin.id !== id) actor.setSkin(id).catch(console.error)
   if (id !== behavior)

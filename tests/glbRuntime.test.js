@@ -3,19 +3,19 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Group, Matrix4, PerspectiveCamera, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { CharacterAssets } from '../src/characterAssets.js'
-import { infectedSkins, skinNames, attackClip } from '../src/characterIds.js'
-import { validateHuman } from '../src/humanoid.js'
+import { CharacterAssets } from '../src/characters/model/characterAssets.js'
+import { infectedSkins, skinNames, attackClip } from '../src/characters/configs/characterIds.js'
+import { validateHuman } from '../src/characters/model/humanoid.js'
 import { Game } from '../src/game.js'
-import { attacks } from '../src/infected.js'
-import { Crowd } from '../src/crowd.js'
+import { attacks } from '../src/characters/combat/infected.js'
+import { Crowd } from '../src/characters/rendering/crowd.js'
 
 // Load the shipping GLBs. Node only needs stubs for the image and decal surfaces.
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (b) => ({ size: b.size })
 const ctx = new Proxy({}, { get: () => () => ctx })
 globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
-const { CharacterController } = await import('../src/actors.js')
+const { CharacterRenderer } = await import('../src/characters/rendering/characterRenderer.js')
 delete globalThis.document
 const files = Object.keys(skinNames).map(
   (id) => 'models/' + (infectedSkins.includes(id) ? 'zombies' : 'player') + '/' + id + '.glb',
@@ -30,7 +30,7 @@ const library = new CharacterAssets(Object.fromEntries(files.map((path) => [path
   parseAsync: loader.parseAsync.bind(loader),
 })
 await Promise.all(Object.keys(skinNames).flatMap((id) => [library.load(id), library.load(id)]))
-const make = (a, scene = new Group()) => new CharacterController(scene, a, false, library)
+const make = (a, scene = new Group()) => new CharacterRenderer(scene, a, false, library)
 test('all GLBs pass the rig contract, deduplicate in-flight loads and share LOD attributes', async () => {
   assert.equal(reads, 8)
   for (const asset of library.loaded.values()) {
@@ -76,11 +76,11 @@ test('live skin changes preserve player reload, gun attachment, pose and state, 
 })
 test('all six attack timelines survive retargeting, held grabs and fatal knockback', async () => {
   for (const [i, id] of infectedSkins.entries()) {
-    const game = new Game(() => 0.5)
+    const game = new Game(() => 0.5, { library })
     const a = game.spawn(19, 12, true, i, i, 0),
       p = game.players[0],
       c = make(a)
-    game.controllers = new Map([[a, c]])
+
     const kind = a.style.attack
     const act = (a.action = {
       kind,
@@ -96,6 +96,7 @@ test('all six attack timelines survive retargeting, held grabs and fatal knockba
     assert.equal(c.motion, kind === 'bite' ? 'Grab' : attackClip[kind])
     act.time = attacks[kind].wind
     if (kind === 'bite') p.grabbedBy = a
+    game.character(a).syncPose()
     c.advance(0.5, 8)
     const rig = a.rig
     await c.setSkin('partner')
@@ -107,7 +108,12 @@ test('all six attack timelines survive retargeting, held grabs and fatal knockba
     assert.equal(c.motion, kind === 'bite' ? 'Bite' : attackClip[kind])
     assert.ok(Object.values(rig).every((v) => v.toArray().every(Number.isFinite)))
     const ray = new Ray(rig.skull.clone().add(new Vector3(0, 1, 0)), new Vector3(0, -1, 0))
-    assert.ok(c.contacts(ray, 3).some((h) => h.region === 'head'))
+    assert.ok(
+      game
+        .character(a)
+        .contacts(ray, 3)
+        .some((h) => h.region === 'head'),
+    )
     p.weapon = 'Rifle'
     game.damage(a, 600, p, Math.PI / 2, 0, 4, { part: 'chest', point: rig.sternum, range: 4 })
     c.advance(0.53, 8)
@@ -125,7 +131,7 @@ test('all six attack timelines survive retargeting, held grabs and fatal knockba
   }
 })
 test('instance palette matches individual bone poses, skipped frames translate hits and impacts unbatch', () => {
-  const g = new Game(),
+  const g = new Game(Math.random, { library }),
     scene = new Group(),
     crowd = new Crowd(scene)
   const actors = [19, 20].map((x) => make(g.spawn(x, 12, true, 0, 0, 0), scene))

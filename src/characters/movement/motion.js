@@ -17,8 +17,6 @@ export function startPose(a) {
     side: 0,
     turnRate: 0,
     sprint: 0,
-    brake: 0,
-    push: 0,
     idle: 0,
     moving: false,
     stopping: false,
@@ -55,9 +53,6 @@ export function playerStep(p, dx, dz, running, dt) {
     drive.x += x * amount
     drive.z += z * amount
   }
-  const thrust = (Math.hypot(drive.x, drive.z) - speed) / dt
-  g.brake = Math.max(g.brake * Math.exp(-dt * 22), clamp(-thrust / brakingRate, 0, 1))
-  g.push = Math.max(g.push * Math.exp(-dt * 17), clamp(thrust / 43, 0, 1))
   return drive
 }
 

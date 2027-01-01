@@ -1,15 +1,15 @@
-import { Crowd } from './crowd.js'
-import { CharacterAssets } from './characterAssets.js'
-import { infectedSkins } from './characterIds.js'
+import { Crowd } from './characters/rendering/crowd.js'
+import { CharacterAssets } from './characters/model/characterAssets.js'
+import { infectedSkins } from './characters/configs/characterIds.js'
 import * as T from 'three'
-import { CharacterController } from './actors.js'
+import { CharacterRenderer } from './characters/rendering/characterRenderer.js'
 import { house, setLens, frameCamera } from './house.js'
 import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
 import { distance, shotRange } from './game.js'
 import { Cover } from './cover.js'
-import { sightLine } from './targeting.js'
+import { sightLine } from './characters/combat/targeting.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
@@ -117,16 +117,6 @@ export class View {
     const p = game.players[0],
       q = game.players[1] || p
     const outside = game.started
-    if (game.cover !== this.cover) {
-      game.cover = this.cover
-      game.controllers = actors
-      game.barrel = (p) => {
-        const actor = actors.get(p)
-        if (!actor) return
-        actor.update(p, game.elapsed)
-        return actor.barrel()
-      }
-    }
     // Lower the drawing buffer only when a device consistently misses 30 FPS.
     if (outside && dt > 0.034 && this.quality > 0.61) {
       this.slowFrames++
@@ -145,12 +135,11 @@ export class View {
     for (const a of active) {
       if (!actors.has(a)) {
         const skin = game.rangeTest && a.monster ? infectedSkins[a.variant] : undefined
-        actors.set(a, new CharacterController(scene, a, a === game.players[1], this.library, skin))
+        actors.set(a, new CharacterRenderer(scene, a, a === game.players[1], this.library, skin))
       }
       const actor = actors.get(a)
       actor.root.visible =
         !a.monster || !!a.ragdoll?.falling || game.players.some((k) => distance(a, k) < shotRange + 4)
-      if (!actor.root.visible && a.hp > 0) a.rig = null
       if (actor.root.visible) {
         actor.advance(game.elapsed, a.monster ? Math.min(...game.players.map((k) => distance(k, a))) : 0)
       }

@@ -1,115 +1,11 @@
-import { beginReload, advanceReload } from './reload.js'
-import { CharacterBody } from './characterBody.js'
-import { advanceSaw } from './chainsaw.js'
-import { advanceMelee, startSwing } from './melee.js'
-import { fire } from './ballistics.js'
-import { kick } from './targeting.js'
-import { behaviours, chase, startAttack, advanceAttack, interrupt, wound } from './infected.js'
-import { reaction, transfer, displace, landingTime } from './impact.js'
-import { startPose, advanceMotion, playerStep } from './motion.js'
+import { CharacterController } from './characters/characterController.js'
+import { PoseSampler } from './characters/animation/poseSampler.js'
+import { person, infected } from './characters/characterState.js'
+import { behaviours } from './characters/combat/infected.js'
+import { weapons } from './characters/configs/weapons.js'
+import { distance, angleTo, ray } from './spatial.js'
+export { weapons, distance }
 // World coordinates are metres. The camera looks toward +X and -Z.
-export const weapons = {
-  SMG: {
-    effective: 10,
-    range: 25,
-    remaining: 0.35,
-    penetration: 0.38,
-    muzzle: 0.79,
-    impulse: 0.49,
-    capacity: 32,
-    delay: 0.085,
-    spread: 0.061,
-    damage: 37,
-    reload: 2.04,
-    auto: true,
-  },
-  Shotgun: {
-    effective: 6,
-    range: 24,
-    remaining: 0.25,
-    penetration: 0.28,
-    muzzle: 1.26,
-    impulse: 1.18,
-    capacity: 6,
-    delay: 0.59,
-    spread: 0.17,
-    damage: 39,
-    reload: 3.08,
-    pellets: 9,
-  },
-  Revolver: {
-    effective: 18,
-    range: 35,
-    remaining: 0.55,
-    penetration: 0.86,
-    muzzle: 0.926,
-    impulse: 0.93,
-    capacity: 6,
-    delay: 0.31,
-    spread: 0.009,
-    damage: 140,
-    reload: 1.32,
-  },
-  Chainsaw: { impulse: 0.44, capacity: Infinity, delay: 0.115, damage: 42, melee: 1.78 },
-  Bat: { impulse: 0.73, capacity: Infinity, delay: 0.74, spread: 0.86, damage: 115, melee: 2.15 },
-  Pistol: {
-    lethalScale: 1.4,
-    effective: 12,
-    range: 28,
-    remaining: 0.45,
-    penetration: 0.43,
-    muzzle: 0.79,
-    impulse: 0.52,
-    capacity: 15,
-    delay: 0.19,
-    spread: 0.018,
-    damage: 66,
-    reload: 1.48,
-  },
-  Rifle: {
-    lethalScale: 1.32,
-    effective: 25,
-    range: 45,
-    remaining: 0.65,
-    penetration: 1,
-    muzzle: 0.926,
-    impulse: 0.76,
-    capacity: 30,
-    delay: 0.115,
-    spread: 0.03,
-    damage: 62,
-    reload: 2.38,
-    auto: true,
-  },
-  'Fire axe': { impulse: 0.91, capacity: Infinity, delay: 0.65, spread: 1.04, damage: 210, melee: 2.4 },
-  Carbine: {
-    effective: 30,
-    range: 50,
-    remaining: 0.7,
-    penetration: 1.15,
-    muzzle: 0.926,
-    impulse: 1.04,
-    capacity: 10,
-    delay: 0.32,
-    spread: 0.004,
-    damage: 174,
-    reload: 1.78,
-  },
-  LMG: {
-    effective: 22,
-    range: 45,
-    remaining: 0.6,
-    penetration: 1.08,
-    muzzle: 0.926,
-    impulse: 0.85,
-    capacity: 60,
-    delay: 0.081,
-    spread: 0.064,
-    damage: 51,
-    reload: 3.84,
-    auto: true,
-  },
-}
 export const shotRange = Math.max(...Object.values(weapons).map((w) => w.range || 0))
 export const door = { x: 13.65, z: 4.25 }
 // One group per stretch of the route. Face the approach and leave the
@@ -247,51 +143,8 @@ export const walls = [
 ]
 const TAU = 2 * Math.PI
 
-export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
-const angleTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
-
-function person(x, z) {
-  const a = {
-    x,
-    z,
-    hp: 100,
-    angle: 1.83,
-    hit: 0,
-    kick: 0,
-    climb: 0,
-    drift: 0,
-    aimPitch: 0,
-    cool: 0,
-    weapon: null,
-    ammo: 0,
-    loading: 0,
-    refill: null,
-    kills: 0,
-    dead: 0,
-    invincible: 0,
-    grabbedBy: null,
-  }
-  a.pose = startPose(a)
-  return a
-}
-
 function overlap(x, z, r, [x0, z0, x1, z1]) {
   return x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r
-}
-
-// Slab intersection for walls, used for both bullets and monster visibility.
-function ray(x, z, dx, dz, limit, blocks, r = 0) {
-  const ix = 1 / (dx || 1e-10),
-    iz = 1 / (dz || 1e-10)
-  for (const [x0, z0, x1, z1] of blocks) {
-    const a = (x0 - x - r) * ix,
-      b = (x1 - x + r) * ix,
-      c = (z0 - z - r) * iz,
-      d = (z1 - z + r) * iz
-    const near = Math.max(0, Math.min(a, b), Math.min(c, d))
-    if (near <= Math.min(Math.max(a, b), Math.max(c, d))) limit = Math.min(limit, near)
-  }
-  return limit
 }
 
 // Waypoints for a breadth-first search are shared by all pursuers of a player.
@@ -332,13 +185,18 @@ function field(player, blocked) {
 export class Game {
   constructor(random = Math.random, options = {}) {
     const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
+    this.controllers = new WeakMap()
+    this.poses = options.library ? new PoseSampler(options.library) : null
+    this.cover = options.cover
     this.random = random
     this.enemyHealth = options.enemyHealth ?? 500
     this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
     this.holdTargets = rangeTest
     this.brokenGlass = new WeakMap()
-    this.players = [person(8.76, 2.56)]
+    const weapon = Object.hasOwn(weapons, rangeWeapon) ? rangeWeapon : 'Revolver'
+    this.players = [rangeTest ? person(door.x + 1, door.z, Math.PI / 4, weapon) : person(8.76, 2.56)]
+    this.character(this.players[0])
     this.enemies = []
     this.events = []
     this.time = 900
@@ -350,15 +208,6 @@ export class Game {
     this.setDoor(rangeTest)
     if (rangeTest) {
       const p = this.players[0]
-      const weapon = Object.hasOwn(weapons, rangeWeapon) ? rangeWeapon : 'Revolver'
-      Object.assign(p, {
-        x: door.x + 1,
-        z: door.z,
-        angle: Math.PI / 4,
-        weapon,
-        ammo: weapons[weapon].capacity,
-      })
-      p.pose = startPose(p)
       // Separate the four lines of fire and leave room to slide past
       // each target without hitting furniture or the far wall.
       const lanes = [
@@ -398,12 +247,9 @@ export class Game {
       const x = p.x + Math.sin(k) * 1.2,
         z = p.z + Math.cos(k) * 1.2
       if (this.solid(x, z) || (!this.open && x > 14 !== p.x > 14)) continue
-      const ally = person(x, z)
-      if (this.started) {
-        ally.weapon = 'Pistol'
-        ally.ammo = 15
-      }
+      const ally = person(x, z, undefined, this.started ? 'Pistol' : null)
       this.players.push(ally)
+      this.character(ally)
       break
     }
   }
@@ -424,22 +270,11 @@ export class Game {
     const item = this.interaction(p)
     if (!item) return
     if (item.target) {
-      item.target.hp = 55
-      item.target.invincible = 2
-      item.target.dead = 0
+      this.character(item.target).revive()
     } else if (item.name === 'Board 310') {
       this.end = 'escaped'
     } else if (weapons[item.name]) {
-      p.swing = p.saw = null
-      p.reverse = false
-      p.chain = 0
-      p.weapon = item.name
-      p.climb = p.drift = 0
-      p.ammo = weapons[p.weapon].capacity
-      p.loading = 0
-      p.refill = null
-      p.cool = 0.17
-      this.events.push({ type: 'equip' })
+      this.character(p).equip(item.name)
     } else {
       if (
         this.open &&
@@ -499,20 +334,8 @@ export class Game {
 
   spawn(x, z, alert = false, style = this.spawnCount % behaviours.length, variant, facing) {
     if (this.solid(x, z, 0.32)) return
-    const a = person(x, z)
-    a.monster = true
-    a.hp = this.enemyHealth
-    a.angle = facing ?? this.random() * TAU
-    a.pose = startPose(a)
-    a.variant = variant ?? Math.floor(this.random() * 6)
-    a.style = behaviours[style]
-    a.pace = a.style.speed * (0.91 + this.random() * 0.18)
-    a.hand = a.variant % 2 ? -1 : 1
-    a.clock = this.spawnCount++ * 1.37
-    a.roar = 0
-    a.rush = 0
-    a.runBlend = 0
-    a.alert = alert
+    const a = infected(x, z, alert, style, variant, facing, this.random, this.enemyHealth, this.spawnCount++)
+    this.character(a).syncPose()
     this.enemies.push(a)
     return a
   }
@@ -531,206 +354,14 @@ export class Game {
     }
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
-    if (a.hp > 0) {
-      advanceMotion(a, a.x - x, a.z - z, dt)
-      // Several simulation steps can run before the renderer recaptures the pose.
-      if (a.rig && (x !== a.x || z !== a.z)) {
-        for (const key in a.rig) {
-          a.rig[key].x += a.x - x
-          a.rig[key].z += a.z - z
-        }
-      }
-    }
+    this.character(a).moved(a.x - x, a.z - z, dt)
   }
 
   obstructed(origin, target) {
     return ray(origin.x, origin.z, target.x - origin.x, target.z - origin.z, 1, this.blocks, 0.044) < 1
   }
 
-  shoot(p, w, sight) {
-    if (p.loading || (!w.melee && p.ammo <= 0)) return
-    if (p.weapon === 'Chainsaw') return advanceSaw(this, p, w, true, 0)
-    if (w.melee) return startSwing(p, w)
-    p.cool = w.delay
-    p.ammo--
-    fire(this, p, w, sight)
-    p.kick = Math.min(1.18, 0.43 + w.impulse * 0.69)
-    kick(p, w)
-  }
-
-  damage(a, amount, p, angle = angleTo(p, a), offset = 0, depth = distance(p, a), contact = null, share = 1) {
-    const followup = a.hp <= 0
-    const weapon = weapons[p.weapon]
-    if (followup && (!a.ragdoll?.falling || weapon?.melee)) return
-    if (!followup) a.hp -= amount
-    // Ballistic contacts already measure 3D travel from the actual muzzle.
-    const slope = contact?.slope ?? 0
-    const range =
-      contact?.range ??
-      (weapon?.muzzle == null
-        ? null
-        : Math.max(0, depth - weapon.muzzle * Math.cos(angle - p.angle)) * Math.hypot(1, slope))
-    const hit = reaction(
-      a,
-      weapon?.impulse ?? 0.74,
-      range,
-      angle,
-      offset,
-      (x, z, dir, limit) => ray(x, z, Math.sin(dir), Math.cos(dir), limit, this.blocks, 0.29),
-      slope,
-      share,
-      weapon?.lethalScale,
-    )
-    hit.part = contact?.part ?? 'chest'
-    hit.limb = contact?.side ?? 0
-    hit.point = contact?.point ?? { x: a.x, y: 1.19, z: a.z }
-    hit.slope = slope
-    hit.region = contact?.region
-    hit.hits = contact?.hits
-    if (hit.hits && !hit.lethal) wound(a, hit)
-    if (followup) {
-      CharacterBody.for(this, a).strike(hit)
-      this.events.push({
-        type: 'blood',
-        slope,
-        point: hit.point,
-        x: hit.point.x,
-        z: hit.point.z,
-        angle,
-        kill: false,
-        followup: true,
-      })
-      return
-    }
-    transfer(a, hit)
-    a.impact = hit
-    a.hit = 0.205
-    a.alert = true
-    a.fall = angle
-    if (hit.lethal) {
-      hit.walls = this.blocks.filter(
-        ([x0, z0, x1, z1]) => x0 < a.x + 9 && x1 > a.x - 9 && z0 < a.z + 9 && z1 > a.z - 9,
-      )
-      if (a.rig) CharacterBody.for(this, a).knockDown(hit)
-    }
-    interrupt(a)
-    if (a.hp <= 0) p.kills++
-    else a.cool = Math.max(a.cool, 0.31)
-    this.events.push({
-      type: 'blood',
-      slope,
-      point: hit.point,
-      x: a.x,
-      z: a.z,
-      angle: a.fall,
-      kill: a.hp <= 0,
-      travel: a.impact.travel,
-      skid: hit.lethal && !!a.ragdoll,
-      deflect: a.impact.deflect,
-    })
-  }
-
-  player(p, input, dt) {
-    if (p.tackleHit) {
-      p.tackleHit.time += dt
-      if (p.hit <= dt || p.hp <= 0) p.tackleHit = null
-    }
-    if (p.hp <= 0) {
-      p.swing = p.saw = p.drive = null
-      p.dead += dt
-      return
-    }
-    p.clock = this.elapsed
-    if (input.use) this.use(p)
-    p.cool = Math.max(0, p.cool - dt)
-    p.hit = Math.max(0, p.hit - dt)
-    p.invincible = Math.max(0, p.invincible - dt)
-    p.kick = Math.max(0, p.kick - dt * 6)
-    const recovery = Math.exp(-dt * 5.7)
-    p.climb *= recovery
-    p.drift *= recovery
-    const dx = input.dx || 0,
-      dz = input.dz || 0
-    const oldAngle = p.angle
-    if (input.angle != null) p.angle = input.angle
-    else if (dx || dz) p.angle = Math.atan2(dx, dz)
-    const turn = Math.abs(Math.atan2(Math.sin(p.angle - oldAngle), Math.cos(p.angle - oldAngle)))
-    p.turnBlur = Math.max((p.turnBlur || 0) * Math.exp(-dt * 10), Math.min(1, turn / (dt * 8)))
-    p.aimPoint = input.sight?.focus?.point
-    p.aimPitch += (Math.atan(input.sight?.slope ?? 0) - p.aimPitch) * (1 - Math.exp(-dt * 23))
-    const drive = playerStep(p, dx, dz, input.run, dt)
-    const x = p.x,
-      z = p.z
-    this.move(p, drive.x * dt, drive.z * dt, dt)
-    if (p.x === x) drive.x = 0
-    if (p.z === z) drive.z = 0
-    const w = weapons[p.weapon]
-    if (!w) return
-    if (p.weapon === 'Chainsaw') return advanceSaw(this, p, w, !!(input.pressed || input.fire), dt)
-    if (w.melee) return advanceMelee(this, p, w, input.pressed, dt)
-    if (p.loading > 0) {
-      advanceReload(p, w, dt, this.events)
-    } else if ((input.reload || (!p.ammo && !p.cool)) && p.ammo < w.capacity) {
-      beginReload(p, w, this.events)
-    } else if (!p.cool && p.ammo > 0 && (input.pressed || (input.fire && w.auto)))
-      this.shoot(p, w, input.sight)
-  }
-
-  attack(a, dt) {
-    advanceAttack(
-      a,
-      dt,
-      this,
-      (from, to) => ray(from.x, from.z, to.x - from.x, to.z - from.z, 1, this.blocks, 0.08) >= 1,
-    )
-  }
-
-  pursue(a, alive, dt) {
-    if (a.hp <= 0) {
-      a.dead += dt
-      if (a.ragdoll) {
-        const rag = a.ragdoll
-        if (CharacterBody.for(this, a).advanceFall()) {
-          this.events.push({
-            type: 'skid',
-            x: a.x,
-            z: a.z,
-            angle: a.impact.angle,
-            waist: rag.targets.waist,
-          })
-          if (alive.some((p) => distance(a, p) < 10))
-            this.events.push({ type: 'land', strength: a.impact.strength })
-        }
-        return
-      }
-      const ground = a.impact?.duration * landingTime
-      if (a.dead - dt < ground && a.dead >= ground && alive.some((p) => distance(a, p) < 10))
-        this.events.push({ type: 'land', strength: a.impact.strength })
-      displace(a, dt, (x, z) => this.move(a, x, z, dt))
-      return
-    }
-    a.clock += dt
-    a.stumble = Math.max(0, (a.stumble || 0) - dt)
-    if (a.action) return this.attack(a, dt)
-    const p = alive.reduce((u, v) => (distance(a, u) < distance(a, v) ? u : v))
-    const d = distance(a, p)
-    if (a.impact && a.impact.time < a.impact.duration) {
-      if (a.interrupted) {
-        a.interrupted.weight = Math.max(0, a.interrupted.weight - dt / a.impact.duration)
-        if (!a.interrupted.weight) a.interrupted = null
-      }
-      a.hit = Math.max(0, a.hit - dt)
-      displace(a, dt, (x, z) => this.move(a, x, z, dt))
-      return
-    }
-    a.impact = null
-    a.interrupted = null
-    if (this.holdTargets || d > 32) return
-    a.cool = Math.max(0, a.cool - dt)
-    a.hit = Math.max(0, a.hit - dt)
-    a.kick = Math.max(0, a.kick - dt * 3)
-    if (!a.alert && (d > 8 || ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks) < 1)) return
-    a.alert = true
+  navigation(a, p) {
     let target = p
     const clear = ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks, 0.28) >= 1
     if (!clear) {
@@ -752,20 +383,25 @@ export class Game {
         target = n
       }
     }
-    a.angle = angleTo(a, target)
-    startAttack(a, p, d, clear)
-    if (a.action) return this.attack(a, dt)
-    let { dx, dz } = chase(a, d, clear, dt, this.events)
-    for (const b of this.enemies) {
-      if (a === b || b.hp <= 0) continue
-      const gap = distance(a, b)
-      if (gap < 0.76) {
-        const push = ((0.76 - gap) * 4) / (gap || 1)
-        dx += (a.x - b.x) * push
-        dz += (a.z - b.z) * push
-      }
-    }
-    this.move(a, dt * dx, dt * dz, dt)
+    return { target, clear }
+  }
+
+  character(a) {
+    if (!this.controllers.has(a)) this.controllers.set(a, new CharacterController(this, a))
+    return this.controllers.get(a)
+  }
+
+  player(p, input, dt) {
+    this.character(p).updatePlayer(input, dt)
+  }
+  shoot(p, w, sight) {
+    this.character(p).shoot(w, sight)
+  }
+  damage(a, ...args) {
+    this.character(a).takeDamage(...args)
+  }
+  pursue(a, alive, dt) {
+    this.character(a).updateInfected(alive, dt)
   }
 
   tick(dt, inputs = []) {

@@ -24,7 +24,7 @@ const names = [
   ]),
 ]
 export function capture(actor, rig) {
-  // An actor re-entering the draw range has had its previous rig cleared.
+  // Snapshots live on the simulation entity across view and skin changes.
   rig ??= Object.fromEntries(names.map((key) => [key, new Vector3()]))
   actor.root.updateMatrixWorld(true)
   const { pelvis, body, head, limbs } = actor
@@ -211,7 +211,7 @@ export function toolContact(a, frame, radius) {
       }
     }
     if (!rig) {
-      // Before the first draw there are no joint matrices yet.
+      // Geometry-only rules tests can omit the animation library.
       low.set(a.x, 0.86, a.z)
       high.set(a.x, 1.47, a.z)
       return touch('chest', 0, low, high, 0.23)

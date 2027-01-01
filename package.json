@@ -4,6 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "bake": "node scripts/bakeActions.js",
+    "bench:characters": "node scripts/benchmarkCharacters.js",
+    "check:animations": "node scripts/bakeActions.js --check",
+    "prebuild": "npm run check:animations",
+    "prestandalone": "npm run check:animations",
     "dev": "vite",
     "build": "vite build --base=./",
     "preview": "vite preview",

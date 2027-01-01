@@ -1,6 +1,7 @@
+import { weapons } from '../configs/weapons.js'
 import { socketAt, swingPhase } from './toolMotion.js'
 import { Vector3 } from 'three'
-import { wrap } from './motion.js'
+import { wrap } from '../movement/motion.js'
 import { toolContact } from './targeting.js'
 
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
@@ -12,17 +13,11 @@ function smooth(t, lo = 0, hi = 1) {
 
 // +Y runs up the shaft and +Z points out through the axe blade. These
 // dimensions are shared with the meshes, including the sharpened edge.
-export const tools = {
-  Bat: { scale: 1.3, radius: 0.064, stop: 0.05 },
-  'Fire axe': { scale: 1.32, radius: 0.054, stop: 0.051 },
-}
-
-// Fractions of a stroke. The hit window is inside the locked heading
-// window. A buffered second click can only take effect after release.
-const timing = {
-  Bat: { lock: 0.18, start: 0.245, end: 0.486, unlock: 0.66, release: 1 },
-  'Fire axe': { lock: 0.28, start: 0.285, end: 0.684, unlock: 0.684, release: 0.727 },
-}
+export const tools = Object.fromEntries(
+  Object.entries(weapons)
+    .filter(([, w]) => w.tool)
+    .map(([name, w]) => [name, w.tool]),
+)
 
 // Keep the finishing side available briefly, then lift the bat back
 // to the right shoulder. The axe retains its alternating grip.
@@ -35,22 +30,21 @@ const batCross = 0.26
 // The hit test follows the GLB handle in substeps, even at low frame rates.
 export function meleeFrame(p) {
   const heading = p.swing?.heading ?? p.pose.hips
-  const { q, base } = socketAt(p, p.weapon === 'Bat' ? 'BatSwing' : 'AxeSwing', swingPhase(p), heading)
+  const { q, base } = socketAt(p, weapons[p.weapon].clip, swingPhase(p), heading)
   const axis = new Vector3(0, 1, 0).applyQuaternion(q)
   const tool = tools[p.weapon]
   const tip = base.clone().addScaledVector(axis, 0.91 * tool.scale)
-  const edge =
-    p.weapon === 'Bat'
-      ? null
-      : new Vector3(0, (p.reverse ? 0.811 : 0.84) * tool.scale, p.reverse ? -0.18 : 0.181)
-          .applyQuaternion(q)
-          .add(base)
+  const edge = weapons[p.weapon].returnToGuard
+    ? null
+    : new Vector3(0, (p.reverse ? 0.811 : 0.84) * tool.scale, p.reverse ? -0.18 : 0.181)
+        .applyQuaternion(q)
+        .add(base)
   return { base, tip, edge, q, heading }
 }
 
 export function startSwing(p, w, heading = p.pose.moving ? p.pose.aim : p.angle) {
   // Finish the return segment before loading another forehand.
-  const lifting = p.weapon === 'Bat' && p.reverse && p.chain > 0 && p.chain <= batCross
+  const lifting = weapons[p.weapon].returnToGuard && p.reverse && p.chain > 0 && p.chain <= batCross
   if (lifting) p.reverse = false
   const kind = p.reverse ? 'backhand' : 'sweep'
   p.swing = { kind, time: 0, duration: w.delay, heading, hits: new Set(), pause: 0 }
@@ -110,7 +104,7 @@ function strike(game, p, w, frame, previous) {
 }
 
 export function advanceMelee(game, p, w, pressed, dt) {
-  const bat = p.weapon === 'Bat'
+  const bat = weapons[p.weapon].returnToGuard
   p.chain = Math.max(0, (p.chain ?? 0) - dt)
   if (bat && !p.swing && !p.chain) p.reverse = false
   let s = p.swing
@@ -126,7 +120,7 @@ export function advanceMelee(game, p, w, pressed, dt) {
   }
   s = p.swing
   if (!s || s.lift) return
-  const { lock, start, end, unlock, release } = timing[p.weapon]
+  const { lock, start, end, unlock, release } = w.timing
   // Keep the tip samples about 6 cm apart at peak speed, even if
   // the renderer shows only a few frames of the fast downswing.
   let previous

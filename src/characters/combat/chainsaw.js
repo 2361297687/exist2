@@ -1,4 +1,5 @@
-import { socketAt } from './toolMotion.js'
+import { weapons } from '../configs/weapons.js'
+import { socketAt, toolDuration } from './toolMotion.js'
 import { Vector3 } from 'three'
 import { toolContact } from './targeting.js'
 
@@ -12,13 +13,9 @@ export const handles = [
 
 export function sawFrame(p) {
   const active = p.saw?.active
-  const duration = active ? 0.56 : 2
-  const { base, q, heading } = socketAt(
-    p,
-    active ? 'SawCut' : 'SawIdle',
-    ((p.clock ?? 0) % duration) / duration,
-    p.pose.hips,
-  )
+  const clip = active ? weapons[p.weapon].activeClip : weapons[p.weapon].clip
+  const duration = toolDuration(clip)
+  const { base, q, heading } = socketAt(p, clip, ((p.clock ?? 0) % duration) / duration, p.pose.hips)
   const tip = new Vector3(0, bar.y, bar.end).applyQuaternion(q).add(base)
   const root = new Vector3(0, bar.y, bar.start).applyQuaternion(q).add(base)
   return { heading, base, q, root, tip, handles }

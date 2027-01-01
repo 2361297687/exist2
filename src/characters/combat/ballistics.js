@@ -1,5 +1,4 @@
 import { Box3, Ray, Vector3 } from 'three'
-import { CharacterBody } from './characterBody.js'
 import { multipliers, spreadAngle, targets } from './targeting.js'
 
 export function damageScale(w, distance) {
@@ -43,7 +42,7 @@ function contacts(game, ray, limit) {
   for (const a of game.enemies) {
     const rig = targets(a)
     if (rig) {
-      if (ray.distanceSqToPoint(rig.waist) <= 3) hits.push(...CharacterBody.for(game, a).contacts(ray, limit))
+      if (ray.distanceSqToPoint(rig.waist) <= 3) hits.push(...game.character(a).contacts(ray, limit))
     } else if (a.hp > 0) {
       const d = Math.hypot(direction.x, direction.z)
       const dx = a.x - origin.x,
@@ -61,7 +60,7 @@ function contacts(game, ray, limit) {
 // Clamp the muzzle to the first contact if a long barrel would poke
 // through a wall or a grappling enemy. No backwards rays at point blank.
 function barrel(game, p, w, sight) {
-  const model = game.barrel?.(p)
+  const model = game.character(p).barrel()
   const yaw = p.angle + (sight ? 0 : p.drift * 0.68)
   const slope = sight?.slope ?? (sight ? 0 : p.climb * 0.92)
   const direction = model?.direction ?? new Vector3(Math.sin(yaw), slope, Math.cos(yaw)).normalize()

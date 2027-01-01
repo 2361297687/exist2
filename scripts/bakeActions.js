@@ -3,8 +3,15 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
-import { boneNames, rigParts, joints } from '../src/humanoid.js'
-import { reloadFrame } from '../src/reload.js'
+import { boneNames, rigParts, joints } from '../src/characters/model/humanoid.js'
+import { weapons } from '../src/characters/configs/weapons.js'
+import { reloadFrame } from '../src/characters/combat/reload.js'
+const checking = process.argv.includes('--check')
+async function output(path, bytes) {
+  if (!checking) return writeFile(path, bytes)
+  if (!(await readFile(path)).equals(Buffer.from(bytes)))
+    throw new Error(path + ' is stale. Run npm run bake and commit the generated files.')
+}
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
 const tau = 2 * Math.PI
@@ -309,45 +316,59 @@ for (const id of ['survivor', 'partner']) {
     chunk('BIN\0', Buffer.concat(blocks)),
   ])
   result.writeUInt32LE(result.length, 8)
-  await writeFile(file, result)
+  await output(file, result)
 }
-// Headless simulation has no renderer or GLTFLoader. Export the very same
-// socket samples for collision substeps, including the first tick after spawn.
-const file = await readFile('models/player/survivor.glb')
-const { animations } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '')
-const paths = {}
-for (const clip of animations.filter((c) => ['BatSwing', 'AxeSwing', 'SawIdle', 'SawCut'].includes(c.name))) {
-  const props = clip.tracks.filter((track) => track.name.startsWith('weaponSocket.'))
-  // GLTFExporter drops redundant keys separately for each property.
-  const steps = Math.max(...props.map((track) => track.times.length)) - 1
-  paths[clip.name] = Object.fromEntries(
-    props.map((track) => {
-      const sampler = track.createInterpolant(),
-        out = []
-      for (let i = 0; i <= steps; i++)
-        out.push(...Array.from(sampler.evaluate((clip.duration * i) / steps), (v) => +v.toFixed(7)))
-      return [track.name.split('.')[1], out]
-    }),
-  )
-}
-// Also export the chest pivot for headless tests of layered melee poses.
-// Translation at the base of the chest follows the legs, not the weapon.
-const chest = vec(...joints.find(([name]) => name === 'chest').slice(2))
-paths.anchors = {}
-for (const clip of animations) {
-  if (!paths[clip.name] && !/^(Walk|Run.*|Step.*|BackStep|Idle)$/.test(clip.name)) continue
-  const sampler = (key) => clip.tracks.find((t) => t.name === 'pelvis.' + key).createInterpolant()
-  const pos = sampler('position'),
-    rot = sampler('quaternion')
-  const steps = clip.name === 'Idle' ? 1 : Math.round(clip.duration * 90)
-  const out = (paths.anchors[clip.name] = [])
-  for (let i = 0; i <= steps; i++) {
-    const t = (clip.duration * i) / steps
-    const pivot = chest
-      .clone()
-      .applyQuaternion(new Quaternion().fromArray(rot.evaluate(t)))
-      .add(vec().fromArray(pos.evaluate(t)))
-    out.push(...pivot.toArray().map((v) => +v.toFixed(5)))
+// The two playable skins share the same collision paths. Check both
+// before accepting the generated data, even when editing a source clip.
+const tools = new Set(
+  Object.values(weapons)
+    .filter((w) => w.melee)
+    .flatMap((w) => [w.clip, w.activeClip])
+    .filter(Boolean),
+)
+async function collisionPaths(id) {
+  const file = await readFile('models/player/' + id + '.glb')
+  const { animations } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '')
+  const paths = {}
+  for (const name of tools) {
+    const clip = animations.find((c) => c.name === name)
+    if (!clip) throw Error(id + ' missing melee clip ' + name)
+    const props = clip.tracks.filter((track) => track.name.startsWith('weaponSocket.'))
+    // GLTFExporter drops redundant keys separately for each property.
+    const steps = Math.max(...props.map((track) => track.times.length)) - 1
+    paths[clip.name] = Object.fromEntries(
+      props.map((track) => {
+        const sampler = track.createInterpolant(),
+          out = []
+        for (let i = 0; i <= steps; i++)
+          out.push(...Array.from(sampler.evaluate((clip.duration * i) / steps), (v) => +v.toFixed(7)))
+        return [track.name.split('.')[1], out]
+      }),
+    )
+    paths[clip.name].duration = clip.duration
   }
+  // Also export the chest pivot for headless tests of layered melee poses.
+  // Translation at the base of the chest follows the legs, not the weapon.
+  const chest = vec(...joints.find(([name]) => name === 'chest').slice(2))
+  paths.anchors = {}
+  for (const clip of animations) {
+    if (!paths[clip.name] && !/^(Walk|Run.*|Step.*|BackStep|Idle)$/.test(clip.name)) continue
+    const sampler = (key) => clip.tracks.find((t) => t.name === 'pelvis.' + key).createInterpolant()
+    const pos = sampler('position'),
+      rot = sampler('quaternion')
+    const steps = clip.name === 'Idle' ? 1 : Math.round(clip.duration * 90)
+    const out = (paths.anchors[clip.name] = [])
+    for (let i = 0; i <= steps; i++) {
+      const t = (clip.duration * i) / steps
+      const pivot = chest
+        .clone()
+        .applyQuaternion(new Quaternion().fromArray(rot.evaluate(t)))
+        .add(vec().fromArray(pos.evaluate(t)))
+      out.push(...pivot.toArray().map((v) => +v.toFixed(5)))
+    }
+  }
+  return JSON.stringify(paths) + '\n'
 }
-await writeFile('src/weaponPaths.json', JSON.stringify(paths) + '\n')
+const reference = await collisionPaths('survivor')
+if (reference !== (await collisionPaths('partner'))) throw Error('Player melee tracks diverge')
+await output('src/characters/combat/weaponPaths.json', reference)
