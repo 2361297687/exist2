@@ -1,3 +1,4 @@
+import { chargeWeight } from '../configs/strides.js'
 import { swingPhase } from '../combat/toolMotion.js'
 import { attacks } from '../combat/infected.js'
 import { attackClip } from '../configs/characterIds.js'
@@ -74,7 +75,19 @@ export function animationState(a, t, clips, fallback) {
   if (a.roar && clips.has('Tackle'))
     return state(clips.get('Tackle'), 0.15 * Math.sin((Math.PI * a.roar) / 0.53))
   if (a.stumble) return state(clips.get('Tackle') ?? fallback.get('Grab'), 0.18)
-  if (g.moving && Math.hypot(g.vx, g.vz) >= 0.04)
-    return state(clips.get(clips.has('Run') && a.runBlend > 0.5 ? 'Run' : 'Walk'), (g.phase + 0.5) % 1)
+  if (g.moving || g.walkWeight) {
+    const phase = (g.phase + 0.5) % 1
+    const sprint = clips.has('Run') ? chargeWeight(a.runBlend) : 0
+    const current = state(clips.get(sprint > 0.5 ? 'Run' : 'Walk'), phase)
+    if (sprint > 0.001 && sprint < 0.999) {
+      current.mix = state(clips.get(sprint > 0.5 ? 'Walk' : 'Run'), phase)
+      current.mix.weight = Math.min(sprint, 1 - sprint)
+    }
+    if (g.walkWeight < 1) {
+      current.release = loop(clips.get('Idle'), a.clock)
+      current.release.weight = 1 - g.walkWeight
+    }
+    return current
+  }
   return loop(clips.get('Idle'), a.clock)
 }

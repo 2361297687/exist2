@@ -1,9 +1,12 @@
+import { headings, sector } from '../configs/strides.js'
 // The pose and the swept weapon test must use the same stride and weights.
 // A normalized running total lets us accumulate rotations with slerp.
 export function playerGait(g, sample) {
   const phase = (g.phase + 0.5) % 1
   const stride = g.stride ?? 1
-  const side = g.side ** 2 / (g.front ** 2 + g.side ** 2 || 1)
+  const angle = sector(g)
+  const first = Math.floor(angle)
+  const fraction = angle - first
   const run = g.sprint
   let total = 0
   let dominant = 0
@@ -18,9 +21,11 @@ export function playerGait(g, sample) {
     }
   }
   add('Idle', 1 - stride, 0)
-  add(g.front < 0 ? 'BackStep' : 'Walk', stride * (1 - run) * (1 - side))
-  add(g.side > 0 ? 'StepLeft' : 'StepRight', stride * (1 - run) * side)
-  add(g.front < 0 ? 'RunBack' : 'Run', stride * run * (1 - side))
-  add(g.side > 0 ? 'RunLeft' : 'RunRight', stride * run * side)
+  for (let k = 0; k < 2; k++) {
+    const [, walk, sprint] = headings[(first + k) % 8]
+    const w = stride * (k ? fraction : 1 - fraction)
+    add(walk, w * (1 - run))
+    add(sprint, w * run)
+  }
   return name
 }

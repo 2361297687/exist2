@@ -1,12 +1,12 @@
 // Behaviour and costume are independent. Each group of six spawns has a mix
 // of different rhythms, ranges and silhouette changes.
 export const behaviours = [
-  { name: 'shambler', speed: 0.92, cadence: 0.72, lift: 0.57, attack: 'bite' },
-  { name: 'runner', speed: 1.66, cadence: 1.07, lift: 1.04, attack: 'tackle' },
-  { name: 'limper', speed: 1.08, cadence: 0.86, lift: 0.69, attack: 'hook' },
-  { name: 'stalker', speed: 1.53, cadence: 1.14, lift: 0.85, attack: 'pounce' },
-  { name: 'brute', speed: 1.02, cadence: 0.77, lift: 0.83, attack: 'hammer' },
-  { name: 'weaver', speed: 1.79, cadence: 1.05, lift: 0.97, attack: 'rake' },
+  { name: 'shambler', speed: 0.92, attack: 'bite' },
+  { name: 'runner', speed: 1.66, attack: 'tackle' },
+  { name: 'limper', speed: 1.08, attack: 'hook' },
+  { name: 'stalker', speed: 1.53, attack: 'pounce' },
+  { name: 'brute', speed: 1.02, attack: 'hammer' },
+  { name: 'weaver', speed: 1.79, attack: 'rake' },
 ]
 
 // A lunge is measured in metres. Windup, contact and recovery share a clock

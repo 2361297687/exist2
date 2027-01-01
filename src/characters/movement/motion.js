@@ -1,3 +1,4 @@
+import { cycleLength, chargeWeight, playerCycle } from '../configs/strides.js'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
@@ -70,7 +71,10 @@ export function advanceMotion(a, dx, dz, dt) {
   const x = g.vx / Math.max(v, 0.3),
     z = g.vz / Math.max(v, 0.3)
   g.moving = moving
-  if (!a.monster) {
+  if (a.monster) {
+    // Ease the change between standing and chasing without resetting the stride.
+    g.walkWeight = clamp((g.walkWeight ?? 0) + (moving ? 9 : -9) * dt, 0, 1)
+  } else {
     g.sprint = mix(g.sprint, clamp((speed - 3.85) / 0.76, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
     g.stride = curve(clamp(speed / 2.8, 0, 1))
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
@@ -92,7 +96,7 @@ export function advanceMotion(a, dx, dz, dt) {
   // Use the braking distance to square the hips to the aim direction
   // before the stationary stance takes over.
   const stopping = !a.monster && g.stopping
-  const swivel = a.monster ? 0.36 + 0.49 * front : 0.29 + 0.34 * front
+  const swivel = a.monster ? 0.36 + 0.49 * front : 0.53 * Math.max(0, front)
   const desired = look + (moving && !stopping ? side * swivel : 0)
   const turn = wrap(desired - g.hips)
   const deep = curve(clamp((Math.abs(turn) - 0.46) / 0.61, 0, 1))
@@ -120,13 +124,9 @@ export function advanceMotion(a, dx, dz, dt) {
   }
 
   if (!moving) return
-  // One phase cycle contains two steps. Keep a common clock across
-  // all directions and ease between walk and run without a tempo jump.
-  const hz = a.monster
-    ? Math.min(
-        2.72,
-        a.style.cadence * (0.58 + 0.286 * speed + 0.21 * Math.sqrt(speed) + 0.315 * Math.abs(side)),
-      )
-    : Math.min(1, speed / 3.34) * (1.18 + 0.42 * g.sprint)
+  // Advance by measured ground distance. A step uses the same length
+  // during baking and playback, even when chase speed varies mid-stride.
+  const length = a.monster ? cycleLength(a.style.name, chargeWeight(a.runBlend)) : playerCycle(g)
+  const hz = Math.min(a.monster ? 1.95 : 1.85, speed / length)
   g.phase = (g.phase + dt * hz) % 1
 }

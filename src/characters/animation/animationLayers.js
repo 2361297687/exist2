@@ -100,5 +100,6 @@ export function applyMotion(actor, a, t) {
     return
   }
   play(actor, state.clip, state.phase, state.mirror)
+  if (state.mix) blend(actor, state.mix.clip, state.mix.phase, state.mix.weight)
   if (state.release) blend(actor, state.release.clip, state.release.phase, state.release.weight)
 }

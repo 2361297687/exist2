@@ -54,12 +54,14 @@ export class CharacterRenderer {
     )
     this.model.geometry = this.geometry(distant)
     this.distant = distant
-    if (distant && t < this.nextPose) {
+    // A moving root needs a fresh stride every draw, including distant batches.
+    const throttle = distant && !a.pose.moving && !a.pose.walkWeight
+    if (throttle && t < this.nextPose) {
       this.root.position.set(a.x, 0, a.z)
       this.root.updateMatrixWorld(true)
       return
     }
-    this.nextPose = distant ? t + 1 / (distance > 12 ? 12 : 24) : 0
+    this.nextPose = throttle ? t + 1 / (distance > 12 ? 12 : 24) : 0
     this.update(a, t)
   }
   update(a, t) {

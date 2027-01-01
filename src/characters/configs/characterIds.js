@@ -1,3 +1,4 @@
+import { headings } from './strides.js'
 import { weapons } from './weapons.js'
 export const infectedSkins = ['biter', 'runner', 'limper', 'stalker', 'brute', 'weaver']
 export const skinNames = {
@@ -36,15 +37,8 @@ export const weaponClips = new Set(
 )
 export const playerClips = [
   'Idle',
-  'Walk',
-  'Run',
   'Hit',
   'Resist',
-  'StepLeft',
-  'StepRight',
-  'BackStep',
-  'RunLeft',
-  'RunRight',
-  'RunBack',
+  ...headings.flatMap(([, walk, run]) => [walk, run]),
   ...weaponClips,
 ]

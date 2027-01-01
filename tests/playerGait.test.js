@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { actorFor } from './rig.js'
 import { Game } from '../src/game.js'
-import { startPose } from '../src/characters/movement/motion.js'
+import { cycleLength } from '../src/characters/configs/strides.js'
+import { advanceMotion, startPose } from '../src/characters/movement/motion.js'
 import { meleeFrame } from '../src/characters/combat/melee.js'
 import { sawFrame } from '../src/characters/combat/chainsaw.js'
 
@@ -31,10 +32,10 @@ test('walking is slower than running at all frame rates and switching pace keeps
         const old = p.pose.phase
         frame({ dz: 1, angle: 0, run }, hz)
         const delta = (1 + p.pose.phase - old) % 1
-        assert.ok(delta > 0 && delta * hz < 1.61)
+        assert.ok(delta > 0 && delta * hz <= 1.851)
         if (i >= hz) cycles += delta
       }
-      assert.ok(Math.abs(cycles - (run ? 1.6 : 1.18)) < 0.01)
+      assert.ok(Math.abs(cycles * cycleLength('forward', +run) - (run ? 5.45 : 3.82)) < 0.001)
     }
     actor.dispose()
   }
@@ -100,5 +101,60 @@ test('turning while moving and attacking keeps legs on the unarmed cycle and hit
     assert.ok(active > 350)
     actor.dispose()
     ref.dispose()
+  }
+})
+
+test('support feet stay near their ground contact points for players and all six infected', () => {
+  const hz = 120
+  for (const [style, run, side] of [
+    [null, false, false],
+    [null, true, false],
+    [null, false, true],
+    [null, true, true],
+    [0],
+    [1],
+    [1, true],
+    [2],
+    [3],
+    [4],
+    [5],
+  ]) {
+    const game = new Game(() => 0.5)
+    const a = style === null ? game.players[0] : game.spawn(19, 12, true, style, 0, 0)
+    a.angle = 0
+    a.pose = startPose(a)
+    a.runBlend = Number(!!run)
+    const actor = actorFor(a)
+    const speed = a.monster ? (run ? 3.94 : a.pace) : (run ? 5.45 : 3.82) * (side ? 0.939 : 1)
+    const dx = side ? speed / hz : 0,
+      dz = side ? 0 : speed / hz
+    const previous = []
+    let slip = 0,
+      contacts = 0
+    for (let i = 0; i < 3 * hz; i++) {
+      a.x += dx
+      a.z += dz
+      advanceMotion(a, dx, dz, 1 / hz)
+      if (i < hz / 2) continue
+      actor.advance(i / hz, a.monster ? 16 : 0)
+      for (const [k, { foot }] of actor.limbs.entries()) {
+        // Measure the same point on the sole across frames, even as the foot rolls.
+        const sole = [-0.076, 0.198].map((z) => foot.localToWorld(new Vector3(0, -0.088, z)))
+        const point = sole[0].y < sole[1].y ? 0 : 1
+        const last = previous[k]?.[point],
+          now = sole[point]
+        if (last && last.y < 0.017 && now.y < 0.017) {
+          slip += Math.hypot(now.x - last.x, now.z - last.z)
+          contacts++
+        }
+        previous[k] = sole
+      }
+    }
+    const average = (slip * hz) / contacts
+    assert.ok(
+      contacts > 40 && average < (side ? 1.25 : 0.65),
+      [style, actor.motion, contacts, average].join(),
+    )
+    actor.dispose()
   }
 })

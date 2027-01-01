@@ -130,7 +130,7 @@ test('all six attack timelines survive retargeting, held grabs and fatal knockba
     c.dispose()
   }
 })
-test('instance palette matches individual bone poses, skipped frames translate hits and impacts unbatch', () => {
+test('instance palette matches individual bone poses, walking bypasses idle throttling and impacts unbatch', () => {
   const g = new Game(Math.random, { library }),
     scene = new Group(),
     crowd = new Crowd(scene)
@@ -141,10 +141,11 @@ test('instance palette matches individual bone poses, skipped frames translate h
   for (const c of actors) c.advance(1, 15)
   const a = actors[0].entity,
     x = a.rig.skull.x
+  assert.equal(actors[0].nextPose, 1 + 1 / 12)
   g.move(a, 0.12, 0, 0.01)
   actors[0].advance(1.01, 15)
   assert.ok(Math.abs(a.rig.skull.x - x - 0.12) < 1e-5)
-  assert.equal(actors[0].nextPose, 1 + 1 / 12)
+  assert.equal(actors[0].nextPose, 0)
   crowd.draw(actors, camera)
   assert.deepEqual(crowd.stats, { batches: 1, instances: 2 })
   const { batch } = crowd.groups.values().next().value
@@ -163,9 +164,13 @@ test('instance palette matches individual bone poses, skipped frames translate h
   g.move(a, 0.05, 0, 0.002)
   actors[0].advance(1.012, 15)
   crowd.draw(actors, camera)
-  assert.equal(batch.palette.version, version)
-  crowd.draw([...actors].reverse(), camera)
   assert.ok(batch.palette.version > version)
+  const afterMove = batch.palette.version
+  actors[1].advance(1.013, 15)
+  crowd.draw(actors, camera)
+  assert.equal(batch.palette.version, afterMove)
+  crowd.draw([...actors].reverse(), camera)
+  assert.ok(batch.palette.version > afterMove)
   g.damage(a, 5, g.players[0], 0, 0, 2)
   actors[0].advance(1.02, 15)
   crowd.draw(actors, camera)

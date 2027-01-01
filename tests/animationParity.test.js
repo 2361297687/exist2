@@ -44,7 +44,7 @@ test('all shipped GLB tracks match independent Three.js playback across the enti
       }
       count++
     }
-  assert.equal(count, 63)
+  assert.equal(count, 79)
   actor.dispose()
 })
 for (const [id, names] of [
@@ -94,3 +94,17 @@ for (const [id, names] of [
       actor.dispose()
     })
 }
+
+test('all locomotion tracks close at the loop boundary without a pose jump', () => {
+  for (const asset of library.loaded.values())
+    for (const clip of asset.clips.values()) {
+      if (!/Step|Walk|Run/.test(clip.name)) continue
+      for (const track of clip.tracks) {
+        const end = track.values.slice(-track.getValueSize())
+        const error = (sign) => Math.hypot(...end.map((v, k) => v - sign * track.values[k]))
+        // Opposite unit quaternions describe the same rotation.
+        const delta = track.getValueSize() === 4 ? Math.min(error(1), error(-1)) : error(1)
+        assert.ok(delta < 0.0001, [asset.id, clip.name, track.name, delta].join())
+      }
+    }
+})

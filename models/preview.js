@@ -139,6 +139,14 @@ for (const model of models) {
   model.mixer = new T.AnimationMixer(model.scene)
 }
 const labels = {
+  StepForwardLeft: '左前方移动',
+  StepForwardRight: '右前方移动',
+  StepBackLeft: '左后方移动',
+  StepBackRight: '右后方移动',
+  RunForwardLeft: '左前方奔跑',
+  RunForwardRight: '右前方奔跑',
+  RunBackLeft: '左后方奔跑',
+  RunBackRight: '右后方奔跑',
   StepLeft: '向左侧移',
   StepRight: '向右侧移',
   BackStep: '后退',
