@@ -12,12 +12,12 @@ function move(a, vx, vz) {
   advanceMotion(a, vx * dt, vz * dt, dt)
 }
 test('directional movement uses full GLB cycles and stationary turns stop the stride', () => {
-  const speed = 2.2
+  const speed = 2.75
   for (const [dx, dz, expected] of [
-    [0, 1, 'Walk'],
-    [1, 0, 'StepLeft'],
-    [-1, 0, 'StepRight'],
-    [0, -1, 'BackStep'],
+    [0, 1, 'Jog'],
+    [1, 0, 'JogLeft'],
+    [-1, 0, 'JogRight'],
+    [0, -1, 'JogBack'],
   ]) {
     const a = new Game().players[0]
     a.angle = 0
@@ -44,7 +44,7 @@ test('directional movement uses full GLB cycles and stationary turns stop the st
     }
   }
 })
-test('walking against a closed door stops the stride without altering aim', () => {
+test('jogging against a closed door stops the stride without altering aim', () => {
   const g = new Game()
   const p = g.players[0]
   Object.assign(p, { x: 12.7, z: 4.25 })

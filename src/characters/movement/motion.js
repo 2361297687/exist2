@@ -1,8 +1,8 @@
-import { infectedCycle, chargeWeight, playerCycle, walkingPace, walkSpeed } from '../configs/strides.js'
+import { infectedCycle, chargeWeight, playerCycle, jogPace, jogSpeed } from '../configs/strides.js'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
-const brake = 21
+const brake = 26
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
 // Kinematics only. The GLB tracks own all joint poses and foot positions.
@@ -35,17 +35,17 @@ export function playerStep(p, dx, dz, dt) {
   const turn = Math.abs(wrap(p.angle - g.aim))
   const pivot = speed > 1 && turn > 2.09
   const stop = (!dx && !dz) || dot < -0.48
-  const pace = walkingPace(front, side)
+  const pace = jogPace(front, side)
   g.stopping = stop
   const target = stop ? 0 : pace * (pivot ? 0.57 : 1)
   const x = target * dx - drive.x,
     z = target * dz - drive.z
   const braking = stop || pivot || speed > target + 0.01
-  const rate = braking ? brake : 15
+  const rate = braking ? brake : 19
   const amount = Math.min(1, (dt * rate) / (Math.hypot(x, z) || 1))
   // Drop momentum immediately on a grab and restore input on release.
   if (p.grabbedBy || drive.held) {
-    const reduced = p.grabbedBy ? 1.146 : walkSpeed
+    const reduced = p.grabbedBy ? 1.146 : jogSpeed
     drive.x = dx * reduced
     drive.z = dz * reduced
     drive.held = !!p.grabbedBy
@@ -74,7 +74,7 @@ export function advanceMotion(a, dx, dz, dt) {
     // Ease the change between standing and chasing without resetting the stride.
     g.walkWeight = clamp((g.walkWeight ?? 0) + (moving ? 9 : -9) * dt, 0, 1)
   } else {
-    g.stride = curve(clamp(speed / 1.4, 0, 1))
+    g.stride = curve(clamp(speed / 1.75, 0, 1))
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
   }
   if (!moving && !a.monster) {

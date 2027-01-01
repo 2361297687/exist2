@@ -35,4 +35,4 @@ export const weaponClips = new Set(
     .flatMap((w) => [w.clip, w.activeClip, w.reloadClip])
     .filter(Boolean),
 )
-export const playerClips = ['Idle', 'Hit', 'Resist', ...headings.map(([, walk]) => walk), ...weaponClips]
+export const playerClips = ['Idle', 'Hit', 'Resist', ...headings.map(([, clip]) => clip), ...weaponClips]

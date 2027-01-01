@@ -130,7 +130,7 @@ test('all six attack timelines survive retargeting, held grabs and fatal knockba
     c.dispose()
   }
 })
-test('instance palette matches individual bone poses, walking bypasses idle throttling and impacts unbatch', () => {
+test('instance palette matches individual bone poses, jogging bypasses idle throttling and impacts unbatch', () => {
   const g = new Game(Math.random, { library }),
     scene = new Group(),
     crowd = new Crowd(scene)
@@ -178,7 +178,7 @@ test('instance palette matches individual bone poses, walking bypasses idle thro
   assert.ok(actors.every((c) => c.model.visible))
   for (const c of actors) c.dispose()
 })
-test('forward locomotion uses the same walk even with legacy run input, retaining live weapon alignment and directional movement', async () => {
+test('forward locomotion uses the same jog even with legacy run input, retaining live weapon alignment and directional movement', async () => {
   const game = new Game(),
     p = game.players[0],
     c = make(p)
@@ -187,11 +187,11 @@ test('forward locomotion uses the same walk even with legacy run input, retainin
   for (let i = 0; i < 145; i++) {
     game.player(p, { angle, dx: Math.sin(angle), dz: Math.cos(angle), run: i > 60 }, 1 / 120)
     c.advance(i / 120, 0)
-    if (i === 45) assert.equal(c.motion, 'Walk')
+    if (i === 45) assert.equal(c.motion, 'Jog')
     for (const b of c.model.skeleton.bones) assert.ok(b.quaternion.toArray().every(Number.isFinite))
   }
-  assert.equal(c.motion, 'Walk')
-  assert.ok(Math.abs(Math.hypot(p.drive.x, p.drive.z) - 2.2) < 1e-6)
+  assert.equal(c.motion, 'Jog')
+  assert.ok(Math.abs(Math.hypot(p.drive.x, p.drive.z) - 2.75) < 1e-6)
   p.weapon = 'Rifle'
   c.advance(1.22, 0)
   assert.ok(c.barrel().direction.toArray().every(Number.isFinite))

@@ -27,11 +27,11 @@ function start(g) {
   return p
 }
 
-test('unarmed players can open the exit, walk through and start the street encounter only once', () => {
+test('unarmed players can open the exit, jog through and start the street encounter only once', () => {
   const g = session()
   const p = g.players[0]
-  tick(g, 0.82, { dz: 1 })
-  tick(g, 1.9, { dx: 1 })
+  for (let i = 0; i < 180 && p.z < door.z - 0.2; i++) g.tick(1 / 90, [{ dz: 1 }])
+  for (let i = 0; i < 270 && p.x < door.x - 0.9; i++) g.tick(1 / 90, [{ dx: 1 }])
   assert.equal(g.interaction(p).name, 'Open door')
   assert.equal(g.started, false)
   assert.equal(g.time, 900)
@@ -39,7 +39,8 @@ test('unarmed players can open the exit, walk through and start the street encou
   assert.equal(g.started, true)
   assert.equal(g.open, true)
   assert.equal(g.enemies.length, 30)
-  tick(g, 1, { dx: 1 })
+  for (let i = 0; i < 180 && p.x < door.x + 0.8; i++) g.tick(1 / 90, [{ dx: 1 }])
+  tick(g, 0.5)
   assert.ok(p.x > door.x + 0.5)
   assert.equal(p.weapon, null)
   assert.ok(g.time < 899)
@@ -254,7 +255,10 @@ test('each street encounter can see and reach the route without waking the next 
     const active = g.enemies.filter((a) => a.alert && a.hp > 0)
     assert.ok(active.length > 0 && active.every((a) => a.style.name === name), name)
     assert.equal(g.events.find((e) => e.type === 'hurt')?.kind, attack)
-    assert.equal(g.events.some((e) => e.type === 'roar'), attack === 'tackle')
+    assert.equal(
+      g.events.some((e) => e.type === 'roar'),
+      attack === 'tackle',
+    )
     for (const a of g.enemies.filter((a) => a.style.name === name)) g.damage(a, a.hp, p)
   }
   assert.equal(p.kills, 30)

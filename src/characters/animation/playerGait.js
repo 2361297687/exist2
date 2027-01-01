@@ -21,9 +21,9 @@ export function playerGait(g, sample) {
   }
   add('Idle', 1 - stride, 0)
   for (let k = 0; k < 2; k++) {
-    const [, walk] = headings[(first + k) % 8]
+    const [, clip] = headings[(first + k) % 8]
     const w = stride * (k ? fraction : 1 - fraction)
-    add(walk, w)
+    add(clip, w)
   }
   return name
 }

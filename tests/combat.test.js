@@ -417,7 +417,7 @@ test('moving away at the fixed struggle speed releases the hold before or after 
     assert.equal(p.grabbedBy, null)
     const before = p.x
     game.tick(dt, [{ dx: 1 }])
-    assert.ok(Math.abs(p.x - before - dt * 2.2) < 1e-8)
+    assert.ok(Math.abs(p.x - before - dt * 2.75) < 1e-8)
     Object.assign(p, { x, z })
     for (let i = 0; i < 72; i++) game.tick(dt)
     assert.equal(p.hp, hp)

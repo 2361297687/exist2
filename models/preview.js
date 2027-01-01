@@ -139,13 +139,14 @@ for (const model of models) {
   model.mixer = new T.AnimationMixer(model.scene)
 }
 const labels = {
-  StepForwardLeft: '左前方移动',
-  StepForwardRight: '右前方移动',
-  StepBackLeft: '左后方移动',
-  StepBackRight: '右后方移动',
-  StepLeft: '向左侧移',
-  StepRight: '向右侧移',
-  BackStep: '后退',
+  Jog: '小跑',
+  JogForwardLeft: '左前方小跑',
+  JogForwardRight: '右前方小跑',
+  JogBackLeft: '左后方小跑',
+  JogBackRight: '右后方小跑',
+  JogLeft: '向左侧跑',
+  JogRight: '向右侧跑',
+  JogBack: '后退小跑',
   RifleAim: '长枪瞄准',
   PistolReload: '手枪换弹',
   RifleReload: '长枪换弹',
@@ -171,7 +172,7 @@ const labels = {
 }
 const choices = [
   { text: '各自待机', clips: models.map((m) => m.animations[0]) },
-  { text: '各自行走', clips: models.map((m) => m.animations[1]) },
+  { text: '各自移动', clips: models.map((m) => m.animations[1]) },
 ]
 for (const { id, clips } of assets) {
   for (const clip of clips.values()) {
@@ -190,7 +191,7 @@ for (const [i, id] of ['left', 'right'].entries()) {
     model.mesh.geometry = asset.geometry()
     model.mesh.material = asset.material
     choices[0].clips[i] = asset.clips.get('Idle')
-    choices[1].clips[i] = asset.clips.get('Walk')
+    choices[1].clips[i] = asset.clips.get('Jog') ?? asset.clips.get('Walk')
     const time = seconds
     if (motion.selectedIndex < 2) select()
     seconds = time

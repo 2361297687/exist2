@@ -17,7 +17,7 @@ function assertHinges(actor) {
     assert.ok(l.hand.quaternion.angleTo(neutral) < 1.02)
   }
 }
-test('standing, walking and swinging with all equipment keep elbows and knees hinged', () => {
+test('standing, jogging and swinging with all equipment keep elbows and knees hinged', () => {
   for (const weapon of [null, ...Object.keys(weapons)]) {
     const g = new Game(() => 0.5)
     const p = g.players[0]

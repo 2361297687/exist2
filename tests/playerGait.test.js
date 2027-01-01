@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { actorFor, library } from './rig.js'
 import { Game } from '../src/game.js'
-import { walkLengths, headings, walkingPace } from '../src/characters/configs/strides.js'
+import { jogLengths, headings, jogPace } from '../src/characters/configs/strides.js'
 import { advanceMotion, startPose } from '../src/characters/movement/motion.js'
 import { meleeFrame } from '../src/characters/combat/melee.js'
 import { sawFrame } from '../src/characters/combat/chainsaw.js'
@@ -35,7 +35,7 @@ test('stride matches actual travel at all frame rates, even with legacy run inpu
         assert.ok(delta > 0 && delta * hz <= 1.851)
         if (i >= hz) cycles += delta
       }
-      assert.ok(Math.abs(cycles * walkLengths.forward - 2.2) < 0.001)
+      assert.ok(Math.abs(cycles * jogLengths.forward - 2.75) < 0.001)
     }
     actor.dispose()
   }
@@ -118,7 +118,7 @@ test('support feet stay near their ground contact points for players and all six
     a.pose = startPose(a)
     if (a.monster) a.runBlend = Number(!!charge)
     const actor = actorFor(a)
-    const speed = a.monster ? (charge ? 3.94 : a.pace) : 2.2 * (side ? 0.939 : 1)
+    const speed = a.monster ? (charge ? 3.94 : a.pace) : 2.75 * (side ? 0.939 : 1)
     const dx = side ? speed / hz : 0,
       dz = side ? 0 : speed / hz
     const previous = []
@@ -145,7 +145,7 @@ test('support feet stay near their ground contact points for players and all six
     }
     const average = (slip * hz) / contacts
     assert.ok(
-      contacts > 40 && average < (side ? 1.25 : 0.65),
+      contacts > 40 && average < (a.monster ? 0.65 : 0.4),
       [style, actor.motion, contacts, average].join(),
     )
     actor.dispose()
@@ -189,32 +189,48 @@ test('knees and toes track parallel lanes through the full circle of aim', () =>
   actor.dispose()
 })
 
-test('walking transfers weight through double support without a flight phase', () => {
-  const { actor, frame } = fixture()
-  let both = 0,
-    air = 0
-  for (let i = 0; i < 360; i++) {
-    frame({ dz: 1, angle: 0 }, 120)
-    if (i < 120) continue
-    const height = actor.limbs.map(({ foot }) =>
-      Math.min(...[-0.076, 0.198].map((z) => foot.localToWorld(new Vector3(0, -0.088, z)).y)),
-    )
-    if (Math.max(...height) < 0.004) both++
-    if (Math.min(...height) > 0.015) air++
+test('a jog alternates contact, brief flight and bent-arm counter-swing', () => {
+  for (const weapon of [null, 'Pistol', 'Rifle', 'Bat', 'Fire axe', 'Chainsaw']) {
+    const { actor, frame } = fixture(weapon)
+    let both = 0,
+      air = 0,
+      ground = 0,
+      opposing = 0
+    for (let i = 0; i < 360; i++) {
+      const feet = frame({ dz: 1, angle: 0 }, 120)
+      if (i < 120) continue
+      const height = actor.limbs.map(({ foot }) =>
+        Math.min(...[-0.076, 0.198].map((z) => foot.localToWorld(new Vector3(0, -0.088, z)).y)),
+      )
+      if (Math.max(...height) < 0.004) both++
+      if (Math.min(...height) > 0.012) air++
+      if (Math.min(...height) < 0.004) ground++
+      if (!weapon) {
+        const hands = actor.limbs.map(({ hand, fore }) => {
+          assert.ok(fore.rotation.x < -0.95 && fore.rotation.x > -1.6)
+          return hand.getWorldPosition(new Vector3()).z
+        })
+        if ((hands[1] - hands[0]) * (feet[1].z - feet[0].z) < 0) opposing++
+      }
+    }
+    assert.equal(both, 0)
+    assert.ok(air > 18 && air < 60 && ground > 155, [weapon, air, ground].join())
+    if (!weapon) assert.ok(opposing > 190)
+    actor.dispose()
   }
-  assert.ok(both > 18 && !air)
-  actor.dispose()
 })
 
-test('both player GLBs have eight timed walks and only the charging infected retains Run', () => {
+test('both player GLBs have eight timed jogs and only the charging infected retains Run', () => {
   for (const id of ['survivor', 'partner']) {
     const { clips } = library.get(id)
     assert.equal(clips.size, 21)
+    assert.equal(clips.has('Walk'), false)
+    assert.equal([...clips.keys()].filter((name) => name.startsWith('Jog')).length, 8)
     assert.ok(![...clips.keys()].some((name) => name.startsWith('Run')))
     for (const [i, [direction, name]] of headings.entries()) {
       const yaw = (i * Math.PI) / 4
-      const pace = walkingPace(Math.cos(yaw), Math.sin(yaw))
-      assert.ok(Math.abs(clips.get(name).duration * pace - walkLengths[direction]) < 1e-5, name)
+      const pace = jogPace(Math.cos(yaw), Math.sin(yaw))
+      assert.ok(Math.abs(clips.get(name).duration * pace - jogLengths[direction]) < 1e-5, name)
     }
   }
   assert.ok(library.get('runner').clips.has('Run'))

@@ -41,7 +41,7 @@ export function characterAsset(gltf, id) {
   const required =
     role < 0 ? playerClips : role === 0 ? ['Claw', 'Grab', 'Bite'] : [attackClip[behaviours[role].attack]]
   if (role === 1) required.push('Run')
-  for (const name of ['Idle', 'Walk', ...required]) {
+  for (const name of role < 0 ? required : ['Idle', 'Walk', ...required]) {
     if (!clips.has(name)) throw Error(id + ' · 缺少动作 ' + name)
   }
   if (!gltf.scene.getObjectByName('weaponSocket')) throw Error(id + ' · 缺少武器挂点')

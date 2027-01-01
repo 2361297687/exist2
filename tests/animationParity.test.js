@@ -48,7 +48,7 @@ test('all shipped GLB tracks match independent Three.js playback across the enti
   actor.dispose()
 })
 for (const [id, names] of [
-  ['survivor', ['Idle', 'Walk', 'PistolAim', 'BatSwing', 'Hit', 'Resist']],
+  ['survivor', ['Idle', 'Jog', 'PistolAim', 'BatSwing', 'Hit', 'Resist']],
   ['biter', ['Idle', 'Walk', 'Claw', 'Grab', 'Bite']],
 ]) {
   for (const name of names)
@@ -65,7 +65,7 @@ for (const [id, names] of [
         const u = (i + 0.5) / 48,
           t = u * clip.duration
         a.clock = t
-        if (name === 'Walk')
+        if (name === 'Walk' || name === 'Jog')
           Object.assign(a.pose, {
             moving: true,
             phase: (u + 0.5) % 1,
@@ -86,7 +86,7 @@ for (const [id, names] of [
         actor.advance(t, 0)
         assert.equal(actor.motion, name)
         assert.ok(!actor.mirrored)
-        if (['Walk', 'Idle', 'PistolAim', 'Hit', 'Grab'].includes(name))
+        if (['Walk', 'Jog', 'Idle', 'PistolAim', 'Hit', 'Grab'].includes(name))
           assert.ok(Math.abs(actor.motionPhase - u) < 1e-6)
         check(actor, actor.motionPhase)
       }
@@ -97,7 +97,7 @@ for (const [id, names] of [
 test('all locomotion tracks close at the loop boundary without a pose jump', () => {
   for (const asset of library.loaded.values())
     for (const clip of asset.clips.values()) {
-      if (!/Step|Walk|Run/.test(clip.name)) continue
+      if (!/Jog|Walk|Run/.test(clip.name)) continue
       for (const track of clip.tracks) {
         const end = track.values.slice(-track.getValueSize())
         const error = (sign) => Math.hypot(...end.map((v, k) => v - sign * track.values[k]))

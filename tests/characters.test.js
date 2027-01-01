@@ -102,6 +102,7 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
         }
       }
       const rise = Math.max(...heights) - Math.min(...heights)
+      if (clip.name === 'Jog') assert.ok(rise > 0.045)
       if (clip.name === 'Walk') assert.ok(rise > 0.031)
       action.stop()
     }
