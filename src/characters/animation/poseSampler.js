@@ -1,9 +1,8 @@
 import { Group, Vector3 } from 'three'
-import { bindBones } from '../model/humanoid.js'
-import { applyMotion } from './animationLayers.js'
+import { bindBones } from '../../modules/character/humanoid.js'
+import { applyMotion } from './playerLayers.js'
 import { applyImpact } from './characterImpact.js'
 import { aimWeapon } from './aim.js'
-import { capture } from '../combat/targeting.js'
 import { weapons } from '../configs/weapons.js'
 
 // A single scratch hierarchy per simulation. Only snapshots escape the
@@ -24,12 +23,6 @@ export class PoseSampler {
   sample({ entity: a, behavior, game }) {
     this.behavior = behavior
     applyMotion(this, a, game.elapsed)
-  }
-  capture(controller) {
-    this.sample(controller)
-    const a = controller.entity
-    applyImpact(this, a)
-    a.rig = capture(this, a.rig)
   }
   barrel(controller) {
     const a = controller.entity

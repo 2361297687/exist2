@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, door, racks, stop, weapons, distance, tram, kiosk, cars } from '../src/game.js'
-import { behaviours } from '../src/characters/combat/infected.js'
+import { behaviours } from '../src/modules/zombie/combat/infected.js'
 
 function session(options) {
   let seed = 310

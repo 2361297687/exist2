@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
-import { damageScale } from '../src/characters/combat/ballistics.js'
+import { damageScale } from '../src/modules/combat/ballistics.js'
 import { Cover } from '../src/cover.js'
-import { bodyContacts, capture, spreadAngle } from '../src/characters/combat/targeting.js'
+import { bodyContacts, capture, spreadAngle } from '../src/modules/combat/targeting.js'
 import { rigFor } from './rig.js'
-import { startAttack } from '../src/characters/combat/infected.js'
+import { startAttack } from '../src/modules/zombie/combat/infected.js'
 
 function setup(name = 'Pistol') {
   const game = new Game(() => 0.5, { enemyHealth: 100 })
@@ -175,7 +175,10 @@ test('leg and arm wounds impair sprint and grappling without changing the other 
   a.rush = 4
   function fireAt(key) {
     const point = rig[key]
-    game.character(p).barrel = () => ({ origin: new Vector3(point.x, point.y, 4), direction: new Vector3(0, 0, 1) })
+    game.character(p).barrel = () => ({
+      origin: new Vector3(point.x, point.y, 4),
+      direction: new Vector3(0, 0, 1),
+    })
     shoot()
   }
   fireAt('shin1')

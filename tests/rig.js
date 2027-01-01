@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { CharacterAssets } from '../src/characters/model/characterAssets.js'
 import { infectedSkins, skinNames } from '../src/characters/configs/characterIds.js'
-import { bindHuman } from '../src/characters/model/humanoid.js'
+import { bindHuman } from '../src/modules/character/humanoid.js'
 
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
@@ -11,8 +11,8 @@ const ctx = new Proxy({}, { get: () => () => ctx })
 globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
 const { CharacterRenderer } = await import('../src/characters/rendering/characterRenderer.js')
 delete globalThis.document
-const files = Object.keys(skinNames).map(
-  (id) => 'models/' + (infectedSkins.includes(id) ? 'zombies' : 'player') + '/' + id + '.glb',
+const files = Object.keys(skinNames).map((id) =>
+  infectedSkins.includes(id) ? `src/modules/zombie/types/${id}/${id}.glb` : `models/player/${id}.glb`,
 )
 const loader = new GLTFLoader()
 export const library = new CharacterAssets(Object.fromEntries(files.map((path) => [path, path])), {

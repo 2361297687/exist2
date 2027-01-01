@@ -2,14 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, distance } from '../src/game.js'
 import { library, actorFor } from './rig.js'
-import { behaviours, extraClips } from '../src/characters/zombies/registry.js'
-import { noise, perceive } from '../src/characters/zombies/perception.js'
-import { settings, configure } from '../src/characters/zombies/settings.js'
-import { spawnTests, clearTests } from '../src/characters/zombies/testing.js'
-import { startAttack } from '../src/characters/combat/infected.js'
-import { animationState } from '../src/characters/animation/animationState.js'
-import { capture } from '../src/characters/combat/targeting.js'
-import { classify } from '../src/characters/zombies/injury.js'
+import { behaviours, extraClips } from '../src/modules/zombie/registry.js'
+import { noise, perceive } from '../src/modules/zombie/ai/perception.js'
+import { settings, configure } from '../src/modules/zombie/settings/settings.js'
+import { spawnTests, clearTests } from '../src/modules/zombie/settings/testing.js'
+import { startAttack } from '../src/modules/zombie/combat/infected.js'
+import { animationState } from '../src/modules/zombie/animation/state.js'
+import { capture } from '../src/modules/combat/targeting.js'
+import { classify } from '../src/modules/zombie/combat/injury.js'
 
 function encounter(style = 0, alert = false) {
   const g = new Game(() => 0.5, { library })
@@ -114,7 +114,7 @@ test('settings are independent, keep health fractions, work on future spawns and
   assert.equal(a.hp, 500)
   assert.equal(settings({ runner: { speed: 999 } }).runner.speed, 2)
   assert.equal(g.zombieSettings.runner.health, 500)
-  assert.equal(spawnTests(g, null, 6), 6)
+  assert.equal(spawnTests(g.zombies, null, 6), 6)
   assert.equal(g.enemies[1].hp, 1000)
   assert.equal(new Set(g.enemies.slice(1).map((b) => b.style)).size, 6)
   const b = g.enemies[1]
@@ -122,7 +122,7 @@ test('settings are independent, keep health fractions, work on future spawns and
   p.grabbedBy = b
   g.damage(g.enemies[2], 2000, p)
   assert.equal(p.kills, 0)
-  clearTests(g)
+  clearTests(g.zombies)
   assert.equal(p.grabbedBy, null)
   assert.deepEqual(g.enemies, [a])
 })

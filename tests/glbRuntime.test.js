@@ -5,10 +5,10 @@ import { Group, Matrix4, PerspectiveCamera, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { CharacterAssets } from '../src/characters/model/characterAssets.js'
 import { infectedSkins, skinNames, attackClip } from '../src/characters/configs/characterIds.js'
-import { validateHuman } from '../src/characters/model/humanoid.js'
+import { validateHuman } from '../src/modules/character/humanoid.js'
 import { Game } from '../src/game.js'
-import { attacks } from '../src/characters/combat/infected.js'
-import { Crowd } from '../src/characters/rendering/crowd.js'
+import { attacks } from '../src/modules/zombie/combat/infected.js'
+import { Crowd } from '../src/modules/zombie/rendering/crowd.js'
 
 // Load the shipping GLBs. Node only needs stubs for the image and decal surfaces.
 globalThis.self = globalThis
@@ -17,8 +17,8 @@ const ctx = new Proxy({}, { get: () => () => ctx })
 globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
 const { CharacterRenderer } = await import('../src/characters/rendering/characterRenderer.js')
 delete globalThis.document
-const files = Object.keys(skinNames).map(
-  (id) => 'models/' + (infectedSkins.includes(id) ? 'zombies' : 'player') + '/' + id + '.glb',
+const files = Object.keys(skinNames).map((id) =>
+  infectedSkins.includes(id) ? `src/modules/zombie/types/${id}/${id}.glb` : `models/player/${id}.glb`,
 )
 const loader = new GLTFLoader()
 let reads = 0

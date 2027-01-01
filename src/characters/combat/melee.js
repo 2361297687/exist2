@@ -1,9 +1,8 @@
-import { noise } from '../zombies/perception.js'
 import { weapons } from '../configs/weapons.js'
 import { socketAt, swingPhase } from './toolMotion.js'
 import { Vector3 } from 'three'
 import { wrap } from '../movement/motion.js'
-import { toolContact } from './targeting.js'
+import { toolContact } from '../../modules/combat/targeting.js'
 
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
 
@@ -160,7 +159,7 @@ export function advanceMelee(game, p, w, pressed, dt) {
       if (!s.started) {
         s.started = true
         game.events.push({ type: 'shot', weapon: p.weapon, x: p.x, z: p.z, angle: s.heading })
-        noise(game, p, 6)
+        game.emitNoise(p, 6)
       }
       const frame = meleeFrame(p)
       strike(game, p, w, frame, previous)

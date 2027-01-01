@@ -28,25 +28,6 @@ export const runLengths = {
   retreat: 2.66,
 }
 
-const infectedLengths = {
-  shambler: [1.33],
-  runner: [1.56, 2.68],
-  limper: [1.23],
-  stalker: [1.52],
-  brute: [1.47],
-  weaver: [1.55],
-}
-
-export function infectedCycle(direction, run) {
-  const [walk, sprint = walk] = infectedLengths[direction]
-  return walk + (sprint - walk) * run
-}
-
-export function chargeWeight(runBlend) {
-  const t = Math.max(0, Math.min(1, runBlend / 0.92))
-  return t * t * (3 - 2 * t)
-}
-
 // Ordered by heading relative to the pelvis. Every clip starts on the
 // same foot, so turning the aim never restarts a step.
 export const headings = [

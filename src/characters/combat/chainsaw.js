@@ -1,8 +1,7 @@
-import { noise } from '../zombies/perception.js'
 import { weapons } from '../configs/weapons.js'
 import { socketAt, toolDuration } from './toolMotion.js'
 import { Vector3 } from 'three'
-import { toolContact } from './targeting.js'
+import { toolContact } from '../../modules/combat/targeting.js'
 
 // Local +Z runs down the guide bar. Its two sprockets define both the
 // path of the teeth and the limits of the cutting area.
@@ -25,7 +24,7 @@ export function sawFrame(p) {
 export function advanceSaw(game, p, w, active, dt) {
   const saw = (p.saw ??= { rev: 0, phase: 0, active: false, contact: 0 })
   if (active && !saw.active) {
-    noise(game, p, 14)
+    game.emitNoise(p, 14)
   }
   saw.active = active
   saw.rev += (Number(active) - saw.rev) * (1 - Math.exp(-dt * (active ? 27 : 15)))

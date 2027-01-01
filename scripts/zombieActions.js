@@ -1,4 +1,4 @@
-import { behaviours } from '../src/characters/zombies/registry.js'
+import { behaviours } from '../src/modules/zombie/registry.js'
 import { MathUtils, Quaternion, Euler, Vector3 } from 'three'
 const { sin, cos, PI } = Math
 const smooth = (t, a, b) => MathUtils.smoothstep(t, a, b)
@@ -63,7 +63,7 @@ export function zombieFrame(r, name, t, style, sample) {
     const load = pulse(t, 0, contact * 0.61, contact)
     const snap = pulse(t, contact * 0.63, contact, 1)
     const side = alt ? 1 : -1
-    const yaw = { bite: 0.12, tackle: 0.23, pounce: 0.16, hammer: 0.29, rake: 0.4, hook: 0.34 }[style.attack]
+    const yaw = style.yaw
     const twist = side * yaw * (snap - 0.83 * load)
     body
       .rotateY(twist)

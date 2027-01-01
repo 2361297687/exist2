@@ -2,9 +2,9 @@ import { Vector3 } from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, weapons, door } from '../src/game.js'
-import { behaviours, attacks } from '../src/characters/combat/infected.js'
+import { behaviours, attacks } from '../src/modules/zombie/combat/infected.js'
 import { actorFor } from './rig.js'
-import { impactFrame } from '../src/characters/physics/impact.js'
+import { impactFrame } from '../src/modules/physics/impact.js'
 import { startPose } from '../src/characters/movement/motion.js'
 
 const dt = 1 / 120

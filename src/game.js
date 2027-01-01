@@ -1,90 +1,15 @@
-import { settings } from './characters/zombies/settings.js'
-import { CrowdGrid, simulate } from './characters/zombies/crowd.js'
+import { ZombieSystem } from './modules/zombie/ZombieSystem.js'
+import { Encounters } from './encounters.js'
 import { movementSettings } from './characters/configs/movement.js'
-import { CharacterController } from './characters/characterController.js'
+import { PlayerController } from './characters/playerController.js'
 import { PoseSampler } from './characters/animation/poseSampler.js'
-import { person, infected } from './characters/characterState.js'
-import { behaviours } from './characters/combat/infected.js'
+import { person } from './characters/characterState.js'
 import { weapons } from './characters/configs/weapons.js'
-import { distance, angleTo, ray } from './spatial.js'
+import { distance, ray } from './spatial.js'
 export { weapons, distance }
 // World coordinates are metres. The camera looks toward +X and -Z.
 export const shotRange = Math.max(...Object.values(weapons).map((w) => w.range || 0))
 export const door = { x: 13.65, z: 4.25 }
-// One group per stretch of the route. Face the approach and leave the
-// doorway quiet until the player reaches the first bend or fires nearby.
-const streetEncounters = {
-  shambler: {
-    approach: { x: 18.5, z: 9 },
-    positions: [
-      [20.45, 14.2],
-      [16.7, 15.9],
-      [23.3, 16.3],
-      [19, 18.4],
-      [22.1, 19.7],
-    ],
-  },
-  limper: {
-    approach: { x: 27, z: 21.5 },
-    positions: [
-      [29.8, 20.5],
-      [32.2, 22.3],
-      [33.6, 19.6],
-      [36, 21.5],
-      [37.6, 18.8],
-    ],
-  },
-  runner: {
-    approach: { x: 41.5, z: 21.5 },
-    positions: [
-      [44, 21.8],
-      [45.4, 17.5],
-      [47.2, 21.7],
-      [48.7, 18.2],
-      [50.9, 21.6],
-    ],
-  },
-  brute: {
-    approach: { x: 55, z: 19.2 },
-    positions: [
-      [58, 16],
-      [60, 21.2],
-      [61.7, 17],
-      [64.5, 20.3],
-      [65.8, 14.5],
-    ],
-  },
-  stalker: {
-    approach: { x: 65.8, z: 10 },
-    positions: [
-      [67.6, 6.6],
-      [61.7, 5.2],
-      [66.1, 3.5],
-      [63.4, 0.8],
-      [69.2, 2.4],
-    ],
-  },
-  weaver: {
-    approach: { x: 65.8, z: -5 },
-    positions: [
-      [65.6, -8.8],
-      [62.4, -10.3],
-      [69.2, -12.1],
-      [66.3, -14.2],
-      [62.5, -17.6],
-    ],
-  },
-}
-
-// Original crowd for the optional full game.
-const entrance = {
-  shambler: [15.48, 4.78, 0],
-  runner: [18.38, 4.11, 1],
-  limper: [16.05, 2.22, 2],
-  stalker: [17.93, 6.36, 3],
-  brute: [16.89, 3.23, 4],
-  weaver: [16.08, 6.25, 5],
-}
 export const stop = { x: 66.2, z: -20 }
 export const sawBench = { x: 11.11, z: 0.934, width: 2.02, depth: 1.17 }
 export const racks = [
@@ -144,7 +69,6 @@ export const walls = [
   ),
   ...streetRacks.map(({ x, z }) => [x - 0.54, z - 0.36, x + 0.54, z + 0.36]),
 ]
-const TAU = 2 * Math.PI
 
 function overlap(x, z, r, [x0, z0, x1, z1]) {
   return x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r
@@ -193,42 +117,33 @@ export class Game {
     this.poses = options.library ? new PoseSampler(options.library) : null
     this.cover = options.cover
     this.random = random
-    this.enemyHealth = options.enemyHealth ?? 500
-    this.zombieSettings = settings(options.zombies, options.enemyHealth)
-    this.grid = new CrowdGrid()
     this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
-    this.holdTargets = rangeTest
     this.brokenGlass = new WeakMap()
     const weapon = Object.hasOwn(weapons, rangeWeapon) ? rangeWeapon : 'Revolver'
     this.players = [rangeTest ? person(door.x + 1, door.z, Math.PI / 4, weapon) : person(8.76, 2.56)]
     this.character(this.players[0])
-    this.enemies = []
     this.events = []
     this.time = 900
     this.elapsed = 0
-    this.nextWave = 6
-    this.spawnCount = 0
+    this.zombies = new ZombieSystem({
+      players: this.players,
+      events: this.events,
+      random,
+      library: options.library,
+      config: options.zombies,
+      health: options.enemyHealth,
+      solid: (...args) => this.solid(...args),
+      blocks: () => this.blocks,
+      navigation: (a, p) => this.navigation(a, p),
+      weapon: (name) => weapons[name],
+    })
+    this.zombies.holdTargets = rangeTest
+    this.encounters = new Encounters(this.zombies, door)
     this.started = rangeTest
     this.end = ''
     this.setDoor(rangeTest)
-    if (rangeTest) {
-      const p = this.players[0]
-      // Separate the four lines of fire and leave room to slide past
-      // each target without hitting furniture or the far wall.
-      const lanes = [
-        [weapon === 'Chainsaw' ? 1.18 : 2, 8],
-        [6, -14],
-        [12, 48],
-        [18, 60],
-      ]
-      for (const [variant, [meters, degrees]] of lanes.entries()) {
-        const dir = (degrees * Math.PI) / 180
-        const x = p.x + meters * Math.cos(dir),
-          z = p.z + meters * Math.sin(dir)
-        this.spawn(x, z, true, 0, variant, angleTo({ x, z }, p))
-      }
-    }
+    if (rangeTest) this.encounters.range(weapon)
   }
 
   setDoor(open) {
@@ -292,68 +207,49 @@ export class Game {
       this.events.push({ type: 'door' })
       if (!this.started) {
         this.started = true
-        if (!this.fullGame) {
-          for (const [style, { name }] of behaviours.entries()) {
-            const { approach, positions } = streetEncounters[name]
-            for (const [i, [x, z]] of positions.entries()) {
-              const a = this.spawn(x, z, false, style, (style + i) % 6, angleTo({ x, z }, approach))
-              if (a) a.encounter = approach
-            }
-          }
-          return
-        }
-        for (const [index, style] of behaviours.entries()) {
-          const [x, z, variant] = entrance[style.name]
-          this.spawn(x, z, true, index, variant, angleTo({ x, z }, door))
-        }
-        for (const [x, z] of [
-          [20.7, 8.7],
-          [24.8, 15.5],
-          [26, 18.9],
-          [31, 19.3],
-          [37, 20],
-          [38, 18.4],
-          [43, 19],
-          [43.9, 15],
-          [47, 18],
-          [48, 22],
-          [51.8, 17],
-          [54, 19],
-          [55.5, 21],
-          [53, 26.5],
-          [59, 17],
-          [60, 20.5],
-          [62, 14],
-          [67, 14],
-          [63, 9],
-          [66, 8],
-          [66, 2],
-          [62, 1],
-          [68, -4],
-          [65, -7],
-          [62, -9],
-          [65, -15],
-          [70, -19],
-        ])
-          this.spawn(x, z)
+        this.encounters.start(this.fullGame)
       }
     }
   }
 
-  spawn(x, z, alert = false, style = this.spawnCount % behaviours.length, variant, facing) {
-    if (this.solid(x, z, 0.32)) return
-    const a = infected(x, z, alert, style, variant, facing, this.random, this.enemyHealth, this.spawnCount++)
-    a.tuning = this.zombieSettings[a.style.id]
-    a.hp = a.tuning.health
-    this.character(a).syncPose()
-    this.enemies.push(a)
-    return a
+  // Compatibility surface for existing map scripts and simulation tools.
+  get enemies() {
+    return this.zombies.enemies
+  }
+  set enemies(list) {
+    if (list.length) throw new Error('请通过 spawn 创建丧尸')
+    this.zombies.clear()
+  }
+  get spawnCount() {
+    return this.zombies.spawnCount
+  }
+  get zombieSettings() {
+    return this.zombies.zombieSettings
+  }
+  get holdTargets() {
+    return this.zombies.holdTargets
+  }
+  set holdTargets(v) {
+    this.zombies.holdTargets = v
+  }
+  get nextWave() {
+    return this.encounters.nextWave
+  }
+  set nextWave(v) {
+    this.encounters.nextWave = v
+  }
+  emitNoise(p, r) {
+    this.zombies.emitNoise(p, r)
+  }
+  spawn(x, z, alert = false, style, variant, facing) {
+    return this.zombies.spawn(style, { x, z, alert, variant, facing })
   }
 
   move(a, dx, dz, dt) {
+    if (a.monster) return this.zombies.move(a, dx, dz, dt)
     const x = a.x,
       z = a.z
-    if (!a.monster && this.players.length === 2) {
+    if (this.players.length === 2) {
       const partner = this.players.find((p) => p !== a)
       const gap = distance(a, partner)
       // Keep the shared camera close enough to aim, even when one partner is down.
@@ -402,7 +298,8 @@ export class Game {
   }
 
   character(a) {
-    if (!this.controllers.has(a)) this.controllers.set(a, new CharacterController(this, a))
+    if (a.monster) return this.zombies.character(a)
+    if (!this.controllers.has(a)) this.controllers.set(a, new PlayerController(this, a))
     return this.controllers.get(a)
   }
 
@@ -412,50 +309,27 @@ export class Game {
   shoot(p, w, sight) {
     this.character(p).shoot(w, sight)
   }
-  damage(a, ...args) {
-    this.character(a).takeDamage(...args)
+  damage(a, amount, source, angle, offset, depth, contact, share) {
+    return this.zombies.applyHit(a, { amount, source, angle, offset, depth, contact, share })
   }
   pursue(a, alive, dt) {
-    this.character(a).updateInfected(alive, dt)
+    this.zombies.pursue(a, alive, dt)
   }
 
   tick(dt, inputs = []) {
     if (this.end || dt <= 0) return
     this.elapsed += dt
     this.players.forEach((p, i) => this.player(p, inputs[i] || {}, dt))
-    if (this.end || (!this.started && !this.enemies.some((a) => a.test))) return
+    if (this.end || (!this.started && !this.zombies.hasTests)) return
     if (this.started && !this.rangeTest) this.time = Math.max(0, this.time - dt)
     if (!this.time) {
       this.end = 'missed'
       return
     }
     const alive = this.players.filter((p) => p.hp > 0)
-    simulate(this, alive, dt)
+    this.zombies.update(dt, alive)
     if (this.players.every((p) => p.hp <= 0)) this.end = 'fallen'
-    this.enemies = this.enemies.filter((a) => a.dead < 30)
     if (!this.started || !this.fullGame) return
-    this.nextWave -= dt
-    if (this.nextWave <= 0 && alive.length) {
-      this.nextWave = Math.max(3.5, 7 - this.elapsed * 0.009)
-      for (const p of alive) {
-        if (p.x < 14 || this.enemies.length > 50) continue
-        for (let i = 0; i < 18; i++) {
-          const angle = this.random() * TAU,
-            x = p.x + Math.sin(angle) * 13,
-            z = p.z + Math.cos(angle) * 13
-          if (
-            x > 14 &&
-            x < 71 &&
-            z > -23 &&
-            z < 30 &&
-            !this.solid(x, z, 0.33) &&
-            alive.every((a) => distance(a, { x, z }) > 11)
-          ) {
-            this.spawn(x, z, true)
-            break
-          }
-        }
-      }
-    }
+    this.encounters.waves(dt, alive, this.elapsed)
   }
 }

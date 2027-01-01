@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Quaternion, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
-import { attacks } from '../src/characters/combat/infected.js'
+import { attacks } from '../src/modules/zombie/combat/infected.js'
 
 import { actorFor, library } from './rig.js'
 const dt = 1 / 120

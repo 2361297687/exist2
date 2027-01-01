@@ -1,11 +1,11 @@
-import { loadZombies, zombieMenu } from './zombieMenu.js'
-import { stateLabels } from './characters/zombies/testing.js'
+import { loadZombies, zombieMenu } from './modules/zombie/settings/menu.js'
+import { stateLabels } from './modules/zombie/settings/testing.js'
 import { loadMovement, movementMenu } from './movementMenu.js'
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
 import { skinNames } from './characters/configs/characterIds.js'
 import { Sound } from './effects.js'
-import { reticle, spreadAngle } from './characters/combat/targeting.js'
+import { reticle, spreadAngle } from './modules/combat/targeting.js'
 
 const $ = (id) => document.getElementById(id)
 const audio = new Sound()
@@ -23,7 +23,7 @@ let move = [0, 0],
   look = [0, 0]
 
 const closeZombies = zombieMenu(
-  () => game,
+  () => game.zombies,
   () => showOverlay(false),
   () => {
     view.draw(game, 0)
@@ -135,7 +135,9 @@ async function changeAppearance(file) {
       costume.add(new Option(file.name, id))
       costume.value = id
     }
-    const applied = await Promise.all(actors.map((o) => o.setSkin(id)))
+    const applied = await Promise.all(
+      actors.map((o) => (o.entity.monster ? game.zombies.changeSkin(o.entity, id) : o.setSkin(id))),
+    )
     if (applied.some(Boolean)) {
       if (paused) view.draw(game, 0)
       $('skinState').textContent = '已应用 · ' + costume.selectedOptions[0].text
@@ -333,7 +335,7 @@ function prompt(el, p) {
 function distances(p) {
   const labels = $('distances')
   const targets = game.enemies.filter(
-    (a) => a.hp > 0 && a.rig && (game.rangeTest || (game.zombieInfo && distance(a, p) < 16)),
+    (a) => a.hp > 0 && a.rig && (game.rangeTest || (game.zombies.zombieInfo && distance(a, p) < 16)),
   )
   while (labels.childElementCount > targets.length) labels.lastChild.remove()
   targets.forEach((a, i) => {
@@ -343,7 +345,7 @@ function distances(p) {
     label.style.left = pos.x + 'px'
     label.style.top = pos.y + 'px'
     label.textContent =
-      (game.zombieInfo ? a.style.label + ' · ' + stateLabels[a.state] + ' · ' : '') +
+      (game.zombies.zombieInfo ? a.style.label + ' · ' + stateLabels[a.state] + ' · ' : '') +
       distance(a, p).toFixed(1) +
       ' 米 · ' +
       Math.ceil(a.hp) +
@@ -362,7 +364,7 @@ function hud() {
     : distance(p, stop) < 5
       ? '登上 310 路有轨电车'
       : '前往皇后西街与士巴丹拿大道交口的车站'
-  if (game.rangeTest || game.zombieInfo || $('distances').childElementCount) distances(p)
+  if (game.rangeTest || game.zombies.zombieInfo || $('distances').childElementCount) distances(p)
   if (game.rangeTest)
     $('task').textContent =
       game.holdTargets && game.enemies.some((a) => a.hp > 0) ? 'G 开始追击   ·   T 重置靶场' : 'T 重置靶场'

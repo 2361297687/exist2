@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
 import { actorFor, library } from './rig.js'
-import { capture } from '../src/characters/combat/targeting.js'
-import { attacks } from '../src/characters/combat/infected.js'
+import { capture } from '../src/modules/combat/targeting.js'
+import { attacks } from '../src/modules/zombie/combat/infected.js'
 
 test('all six variants have animated hit zones and simulate death without a draw call', () => {
   for (let i = 0; i < 6; i++) {

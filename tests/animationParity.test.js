@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { AnimationMixer, LoopOnce, Matrix4 } from 'three'
 import { actorFor, library } from './rig.js'
 import { Game } from '../src/game.js'
-import { boneNames } from '../src/characters/model/humanoid.js'
-import { attacks } from '../src/characters/combat/infected.js'
-import { sampleClip } from '../src/characters/animation/animationLayers.js'
+import { boneNames } from '../src/modules/character/humanoid.js'
+import { attacks } from '../src/modules/zombie/combat/infected.js'
+import { sampleClip } from '../src/modules/animation/index.js'
 import { startPose } from '../src/characters/movement/motion.js'
 
 // Deliberately independent playback paths: the lab uses AnimationMixer,

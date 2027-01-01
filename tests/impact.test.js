@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
-import { damageScale } from '../src/characters/combat/ballistics.js'
-import { capture, sightLine, reticle } from '../src/characters/combat/targeting.js'
+import { damageScale } from '../src/modules/combat/ballistics.js'
+import { capture, sightLine, reticle } from '../src/modules/combat/targeting.js'
 import { rigFor } from './rig.js'
 import { startPose } from '../src/characters/movement/motion.js'
-import { impactFrame } from '../src/characters/physics/impact.js'
+import { impactFrame } from '../src/modules/physics/impact.js'
 
 function rangeTest() {
   const g = new Game(() => 0.5, { enemyHealth: 100 })

@@ -17,7 +17,7 @@ test('portable skins accept both sets of clips and preserve the gameplay rig', a
   const skins = []
   for (const [path, variant] of [
     ['player/survivor', -1],
-    ['zombies/biter', 0],
+    ['../src/modules/zombie/types/biter/biter', 0],
   ]) {
     const bytes = await readFile(new URL('../models/' + path + '.glb', import.meta.url))
     const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')

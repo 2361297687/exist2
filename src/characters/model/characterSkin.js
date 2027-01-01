@@ -1,4 +1,4 @@
-import { bindHuman } from './humanoid.js'
+import { bindHuman } from '../../modules/character/humanoid.js'
 
 export function mountSkin(actor, id) {
   const { library, behavior, pivot, entity } = actor

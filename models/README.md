@@ -5,13 +5,13 @@
 | 文件 | 三角面 | 动作 |
 | --- | ---: | --- |
 | [玩家](player/survivor.glb) | 8,832 | Idle、Walk、PistolAim、BatSwing、Hit、Resist 及下列 23 段补充动作 |
-| [撕咬型丧尸](zombies/biter.glb) | 6,804 | Idle、Walk、Claw、Grab、Bite |
+| [撕咬型丧尸](../src/modules/zombie/types/biter/biter.glb) | 6,804 | Idle、Walk、Claw、Grab、Bite |
 | [同伴](player/partner.glb) | 8,832 | Idle、Walk、PistolAim、BatSwing、Hit、Resist 及下列 23 段补充动作 |
-| [冲锋](zombies/runner.glb) | 7,476 | Idle、Walk、Run、Tackle |
-| [跛行](zombies/limper.glb) | 7,484 | Idle、Walk、Claw |
-| [跃扑](zombies/stalker.glb) | 6,332 | Idle、Walk、Pounce |
-| [重击](zombies/brute.glb) | 7,956 | Idle、Walk、Hammer |
-| [变向](zombies/weaver.glb) | 7,660 | Idle、Walk、Rake |
+| [冲锋](../src/modules/zombie/types/runner/runner.glb) | 7,476 | Idle、Walk、Run、Tackle |
+| [跛行](../src/modules/zombie/types/limper/limper.glb) | 7,484 | Idle、Walk、Claw |
+| [跃扑](../src/modules/zombie/types/stalker/stalker.glb) | 6,332 | Idle、Walk、Pounce |
+| [重击](../src/modules/zombie/types/brute/brute.glb) | 7,956 | Idle、Walk、Hammer |
+| [变向](../src/modules/zombie/types/weaver/weaver.glb) | 7,660 | Idle、Walk、Rake |
 
 两名玩家各有 29 段动作。额外的 23 段为 WalkLeft、WalkRight、WalkBack、WalkForwardLeft、WalkForwardRight、WalkBackLeft、WalkBackRight、Run、RunLeft、RunRight、RunBack、RunForwardLeft、RunForwardRight、RunBackLeft、RunBackRight、RifleAim、PistolReload、RifleReload、ShellLoad、RoundLoad、AxeSwing、SawIdle、SawCut。六种丧尸合计 123 段。库内共 181 段，含两个玩家各自的同名动作。
 
@@ -33,7 +33,7 @@
 
 按 Esc 或点暂停，展开「角色换肤」，选择玩家、场上某只丧尸或全部在场丧尸，选外观后点「应用」。也可以点「导入 GLB」使用本地文件。导入只在本页面生效。重新开局会恢复新角色的默认外观。换肤沿用原行为的动作库，给冲锋型换上玩家外观仍会冲锋。
 
-建议直接以本库文件为模板。要求自包含 GLB 2.0、一个带索引的蒙皮网格、标准 PBR 材质、法线、UV 和每顶点四个权重槽。保持 `src/characters/model/humanoid.js` 的 18 个关节名称、顺序、父子关系和绑定逆矩阵。原点在绑定姿势的骨盆。请保留近似的肩宽、身高和四肢比例，避免表面偏离命中胶囊。导入纯外观可去掉动画。保留轨道时仅支持骨骼及武器挂点的旋转、骨盆及挂点的平移。替换仓库内置文件还应保留 weaponSocket 和表中对应动作。自定义外观使用原始面数并单独绘制。
+建议直接以本库文件为模板。要求自包含 GLB 2.0、一个带索引的蒙皮网格、标准 PBR 材质、法线、UV 和每顶点四个权重槽。保持 `src/modules/character/humanoid.js` 的 18 个关节名称、顺序、父子关系和绑定逆矩阵。原点在绑定姿势的骨盆。请保留近似的肩宽、身高和四肢比例，避免表面偏离命中胶囊。导入纯外观可去掉动画。保留轨道时仅支持骨骼及武器挂点的旋转、骨盆及挂点的平移。替换仓库内置文件还应保留 weaponSocket 和表中对应动作。自定义外观使用原始面数并单独绘制。
 
 ## 材质与加载开销
 
@@ -70,7 +70,7 @@
 | 丧尸 | Grab | 0.61 秒 | 双臂张开向前合拢，末帧无缝进入 Bite |
 | 丧尸 | Bite | 1.18 秒 | 固定两侧抓点，仰头张口、前压咬合、回拉 |
 
-上表为 GLB 原始时间和参考步幅。游戏中通过 Esc → 移动设置调整参数，只影响本局和后续游戏的播放，独立预览仍采用原始时长。游戏内玩家的 16 个移动片段按同一相位混合。每次模拟根据实际位移除以双步长度推进相位，默认向前行走约 1.35 周期/秒，奔跑约 1.50 周期/秒。八向及六类丧尸的双步长度定义在 `src/characters/configs/strides.js`。身高变化已烘焙在 pelvis 上。武器网格由预览页挂载，独立文件仅含握持动作和挂点轨迹。
+上表为 GLB 原始时间和参考步幅。游戏中通过 Esc → 移动设置调整参数，只影响本局和后续游戏的播放，独立预览仍采用原始时长。游戏内玩家的 16 个移动片段按同一相位混合。每次模拟根据实际位移除以双步长度推进相位，默认向前行走约 1.35 周期/秒，奔跑约 1.50 周期/秒。玩家八向步长见 `src/characters/configs/strides.js`，各类丧尸的步幅和动作周期见 `src/modules/zombie/types/` 下各自的 `animation.js`。身高变化已烘焙在 pelvis 上。武器网格由预览页挂载，独立文件仅含握持动作和挂点轨迹。
 
 Grab 单次播放后保持末帧，接续循环 Bite。双人预览的“互动 · 抓住并持续撕咬”同时混入玩家的 Resist，进入抓持后两段动作同周期运行。预览按固定角色间距 0.768 米对齐。实际游戏中面对不同身高和位置的目标，还需要实时校正接触点。
 

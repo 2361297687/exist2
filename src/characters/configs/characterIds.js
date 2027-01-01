@@ -1,4 +1,4 @@
-import { behaviours } from '../zombies/registry.js'
+import { behaviours } from '../../modules/zombie/registry.js'
 import { headings } from './strides.js'
 import { weapons } from './weapons.js'
 export const infectedSkins = behaviours.map((b) => b.id)
@@ -7,7 +7,7 @@ export const skinNames = {
   partner: '蓝衣同伴',
   ...Object.fromEntries(behaviours.map((b) => [b.id, b.label])),
 }
-export const attackClip = Object.fromEntries(behaviours.map((b) => [b.attack, b.clip]))
+export { attackClip } from '../../modules/zombie/registry.js'
 export function motionId(a, second = false) {
   return a.monster ? a.style.id : second ? 'partner' : 'survivor'
 }

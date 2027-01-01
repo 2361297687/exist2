@@ -8,9 +8,10 @@ import { infectedSkins } from '../src/characters/configs/characterIds.js'
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
 const loader = new GLTFLoader()
-const files = ['player/survivor', ...infectedSkins.map((id) => 'zombies/' + id)].map(
-  (id) => 'models/' + id + '.glb',
-)
+const files = [
+  'models/player/survivor.glb',
+  ...infectedSkins.map((id) => `src/modules/zombie/types/${id}/${id}.glb`),
+]
 const library = new CharacterAssets(Object.fromEntries(files.map((path) => [path, path])), {
   async loadAsync(path) {
     return loader.parseAsync(Uint8Array.from(await readFile(path)).buffer, '')

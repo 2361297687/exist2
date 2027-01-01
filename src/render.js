@@ -1,6 +1,5 @@
-import { Crowd } from './characters/rendering/crowd.js'
+import { ZombieView } from './modules/zombie/rendering/ZombieView.js'
 import { CharacterAssets } from './characters/model/characterAssets.js'
-import { infectedSkins } from './characters/configs/characterIds.js'
 import * as T from 'three'
 import { CharacterRenderer } from './characters/rendering/characterRenderer.js'
 import { house, setLens, frameCamera } from './house.js'
@@ -9,7 +8,7 @@ import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
 import { distance, shotRange } from './game.js'
 import { Cover } from './cover.js'
-import { sightLine } from './characters/combat/targeting.js'
+import { sightLine } from './modules/combat/targeting.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
@@ -22,7 +21,11 @@ export async function loadAssets() {
     },
   )
   const library = new CharacterAssets(
-    import.meta.glob('../models/*/*.glb', { eager: true, query: '?url', import: 'default' }),
+    import.meta.glob(['../models/*/*.glb', './modules/zombie/types/*/*.glb'], {
+      eager: true,
+      query: '?url',
+      import: 'default',
+    }),
   )
   const [textures] = await Promise.all([
     Promise.all(
@@ -54,9 +57,12 @@ export class View {
     this.rain = rain(scene)
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
-    this.spares = []
     this.library = textures.library
-    this.crowd = new Crowd(scene)
+    this.zombieView = new ZombieView(
+      scene,
+      (a, skin) => new CharacterRenderer(scene, a, false, this.library, skin),
+    )
+    this.crowd = this.zombieView.crowd
     this.focus = new T.Vector3()
     this.ray = new T.Raycaster()
     this.plane = new T.Plane(new T.Vector3(0, 1, 0), -1.19)
@@ -130,39 +136,17 @@ export class View {
         this.resize()
       }
     } else if (dt < 0.029) this.slowFrames = Math.max(0, this.slowFrames - 2)
-    const active = new Set([...game.players, ...game.enemies])
-    for (const [a, obj] of actors)
-      if (!active.has(a)) {
-        if (a.monster && obj.skin === obj.behavior && this.spares.length < 24) {
-          obj.request++
-          obj.root.removeFromParent()
-          obj.entity = null
-          obj.initialPose = obj.frozen = null
-          this.spares.push(obj)
-        } else obj.dispose()
+    for (const [a, obj] of actors) {
+      if (!a.monster && !game.players.includes(a)) {
+        obj.dispose()
         actors.delete(a)
       }
-    for (const a of active) {
-      if (!actors.has(a)) {
-        const skin = game.rangeTest && a.monster ? infectedSkins[a.variant] : undefined
-        const index =
-          a.monster && (!skin || skin === a.style.id)
-            ? this.spares.findIndex((o) => o.behavior === a.style.id)
-            : -1
-        if (index >= 0) {
-          const [obj] = this.spares.splice(index, 1)
-          obj.recycle(a)
-          scene.add(obj.root)
-          actors.set(a, obj)
-        } else actors.set(a, new CharacterRenderer(scene, a, a === game.players[1], this.library, skin))
-      }
-      const actor = actors.get(a)
-      actor.root.visible =
-        !a.monster || !!a.ragdoll?.falling || game.players.some((k) => distance(a, k) < shotRange + 4)
-      if (actor.root.visible) {
-        actor.advance(game.elapsed, a.monster ? Math.min(...game.players.map((k) => distance(k, a))) : 0)
-      }
     }
+    for (const a of game.players) {
+      if (!actors.has(a)) actors.set(a, new CharacterRenderer(scene, a, a === game.players[1], this.library))
+      actors.get(a).advance(game.elapsed, 0)
+    }
+    this.zombieView.sync(game.zombies, actors, game.elapsed, shotRange + 4)
     this.house(game, dt)
     this.fx.update(dt)
     for (const e of events) this.fx.event(e)

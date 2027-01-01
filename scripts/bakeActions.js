@@ -1,8 +1,8 @@
+import { behaviours } from '../src/modules/zombie/registry.js'
 import { zombieActions, zombieFrame } from './zombieActions.js'
 // Refit locomotion on the existing GLB timelines and regenerate supplemental
 // actions. Keep mesh, textures and non-locomotion source clips intact.
 import {
-  infectedCycle,
   headings,
   walkLengths,
   runLengths,
@@ -12,7 +12,7 @@ import {
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
-import { boneNames, rigParts, joints } from '../src/characters/model/humanoid.js'
+import { boneNames, rigParts, joints } from '../src/modules/character/humanoid.js'
 import { weapons } from '../src/characters/configs/weapons.js'
 import { reloadFrame } from '../src/characters/combat/reload.js'
 const checking = process.argv.includes('--check')
@@ -103,15 +103,7 @@ function travel(phase, contact, length) {
   const u = (phase - contact) / (1 - contact)
   return length * (contact / 2 - phase + u * u * (3 - 2 * u) + 1.85 * u * u * (1 - u) ** 2 * (1 - 2 * u))
 }
-const zombieGait = {
-  // stance fraction, foot clearance, shift onto supporting leg, pelvis height
-  shambler: [0.56, 0.063, 0.046, 0.863],
-  runner: [0.48, 0.091, 0.029, 0.862],
-  limper: [0.55, 0.072, 0.056, 0.851],
-  stalker: [0.47, 0.085, 0.032, 0.825],
-  brute: [0.55, 0.068, 0.052, 0.855],
-  weaver: [0.46, 0.097, 0.041, 0.854],
-}
+const zombieGait = Object.fromEntries(behaviours.map((b) => [b.name, b]))
 // The feet move in two parallel lanes fixed to the direction of travel.
 // A diagonal is a rotated stride or backpedal with the same lane spacing.
 function playerStride(rig, name, t) {
@@ -212,10 +204,10 @@ function playerStride(rig, name, t) {
 function gait(rig, name, t, type) {
   if (!type) return playerStride(rig, name, t)
   const run = name === 'Run'
-  const length = infectedCycle(type, +run)
-  const [stance, clearance, sway, height] = run ? [0.208, 0.238, 0.025, 0.872] : zombieGait[type]
+  const length = zombieGait[type].cycle[+run]
+  const [stance, clearance, sway, height] = run ? [0.208, 0.238, 0.025, 0.872] : zombieGait[type].gait
   const wave = t * tau
-  const limp = type === 'limper'
+  const limp = zombieGait[type].limp
   const lean = sin(wave + (stance < 0.36 ? 0.72 : 0))
   const load = cos(2 * wave - (stance < 0.36 ? 1.36 : 0.38))
   const bob = height - load * (run ? 0.036 : 0.019) + (limp ? 0.026 * lean : 0)
@@ -231,7 +223,7 @@ function gait(rig, name, t, type) {
     const toe = pulse(phase, contact * 0.58, contact + 0.14, contact + 0.42)
     const heel = ease(phase, 0.82, 0.99) + 1 - ease(phase, 0, 0.11)
     const pitch = (run ? 0.87 : 0.36) * toe - (run ? 0.09 : 0.15) * heel
-    const x = s * (type === 'brute' ? 0.148 : 0.104) + s * 0.015 * lift
+    const x = s * (zombieGait[type].stanceWidth ?? 0.104) + s * 0.015 * lift
     const z = stride - 0.041
     return placeFoot(s, x, z, s * 0.125, pitch, raised)
   })
@@ -354,7 +346,7 @@ function chunk(type, bytes) {
 for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
   const type = zombieGait[id] ? id : null
   const file = type
-    ? 'models/zombies/' + (id === 'shambler' ? 'biter' : id) + '.glb'
+    ? `src/modules/zombie/types/${zombieGait[id].id}/${zombieGait[id].id}.glb`
     : 'models/player/' + id + '.glb'
   const data = await readFile(file)
   const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(data).buffer, '')
