@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
     />
-    <title>Night Service · 310 Spadina</title>
+    <title>夜班末车 · 310 路士巴丹拿线</title>
     <link rel="icon" href="data:," />
-    <script type="module" crossorigin src="./assets/index-xGZIU3a1.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B6WRR9i-.css">
+    <script type="module" crossorigin src="./assets/index-DLMg1d0d.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-LRWoc5FF.css">
   </head>
   <body>
-    <canvas id="game" aria-label="Night Service — 310 Spadina"></canvas>
+    <canvas id="game" aria-label="夜班末车 · 310 路士巴丹拿线"></canvas>
     <div id="vignette"></div>
     <div id="damage"></div>
     <main id="hud" hidden>
@@ -30,21 +30,21 @@
     <div id="touch">
       <div class="stick" id="move"><i></i></div>
       <div class="stick" id="aim"><i></i></div>
-      <button id="use">E</button><button id="reload">R</button><button id="pause" aria-label="Pause"></button>
+      <button id="run">奔跑</button><button id="use">互动</button><button id="reload">换弹</button><button id="pause" aria-label="暂停"></button>
     </div>
-    <div id="loading">NIGHT SERVICE</div>
+    <div id="loading">夜班末车</div>
     <section id="overlay" hidden>
       <div>
-        <small>310 &nbsp; · &nbsp; SPADINA</small>
-        <h1 id="title">Night Service</h1>
+        <small>310 &nbsp; · &nbsp; 士巴丹拿线</small>
+        <h1 id="title">夜班末车</h1>
         <p id="summary"></p>
         <div id="instructions">
-          <p>W A S D &nbsp; Move　 Mouse &nbsp; Aim &amp; fire</p>
-          <p>E &nbsp; Interact　 R &nbsp; Reload　 M &nbsp; Sound　 Tab &nbsp; Direction</p>
-          <p>Player 2　 Arrow keys &nbsp; Move　 . &nbsp; Fire　 / &nbsp; Interact</p>
+          <p>W A S D 移动　按住 Shift 奔跑　鼠标瞄准与攻击</p>
+          <p>E 互动　R 换弹　M 音效　Tab 指路　Esc 暂停</p>
+          <p>双人模式　玩家一按左 Shift 奔跑<br />玩家二用方向键移动　右 Shift 奔跑　句号键攻击　/ 互动　逗号键换弹</p>
         </div>
         <details id="wardrobe">
-          <summary>Character skins · 角色换肤</summary>
+          <summary>角色换肤</summary>
           <div>
             <select id="subject" aria-label="选择角色"></select>
             <select id="costume" aria-label="选择外观"></select>
@@ -55,9 +55,9 @@
           <output id="skinState"></output>
         </details>
         <div class="buttons">
-          <button id="resume">Resume</button><button id="join">Add player 2</button>
-          <button id="range">Range test</button><button id="chase" hidden>Start chase</button>
-          <button id="mute">Sound on</button><button id="restart">Restart</button>
+          <button id="resume">继续游戏</button><button id="join">加入玩家二</button>
+          <button id="range">进入靶场</button><button id="chase" hidden>开始追击</button>
+          <button id="mute">音效已开</button><button id="restart">重新开始</button>
         </div>
       </div>
     </section>
