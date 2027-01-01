@@ -23,14 +23,14 @@ function fixture(weapon = 'Bat') {
 test('a forward start, sudden reversal and release have distinct acceleration and braking phases', () => {
   for (const run of [false, true]) {
     const { tick, p } = fixture()
-    const speed = run ? 5.45 : 3.82
+    const speed = run ? 5.45 : 1.8
     tick(1, { dz: 1, run })
     assert.ok(p.drive.z > 0 && p.drive.z < speed * 0.2)
-    assert.ok(Math.abs(p.drive.z / dt - 43) < 1e-6)
+    assert.ok(Math.abs(p.drive.z / dt - (run ? 43 : 15)) < 1e-6)
     tick(16, { dz: 1, run })
     assert.equal(p.drive.z, speed)
     tick(1, { dz: -1, run })
-    assert.ok(p.drive.z > 0 && Math.abs((speed - p.drive.z) / dt - 55) < 1e-6)
+    assert.ok(p.drive.z > 0 && Math.abs((speed - p.drive.z) / dt - (run ? 55 : 21)) < 1e-6)
     tick(30, { dz: -1, run })
     assert.equal(p.drive.z, -speed)
     const z = p.z
@@ -416,7 +416,7 @@ test('the saw is reachable from spawn on the worktop beyond the SMG, not in the 
   const game = new Game()
   const p = game.players[0]
   assert.equal(game.interaction(p).name, 'SMG')
-  for (let i = 0; i < 72; i++) game.tick(dt, [{ dx: 1 }])
+  for (let i = 0; i < 147; i++) game.tick(dt, [{ dx: 1 }])
   const table = game.interaction(p)
   assert.equal(table.name, 'Chainsaw')
   assert.ok(game.solid(table.x, table.z))

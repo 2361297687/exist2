@@ -1,11 +1,11 @@
 // Metres travelled per two footfalls. Shared by the GLB baker and the
 // distance clock so the support foot cancels root translation.
 export const strides = {
-  forward: [2.76, 3.36],
-  back: [2.28, 2.82],
-  side: [2.34, 2.91],
-  diagonal: [2.53, 3.12],
-  retreat: [2.29, 2.86],
+  forward: [1.56, 3.36],
+  back: [1.24, 2.82],
+  side: [1.23, 2.91],
+  diagonal: [1.52, 3.12],
+  retreat: [1.25, 2.86],
   shambler: [1.33],
   runner: [1.56, 2.68],
   limper: [1.23],

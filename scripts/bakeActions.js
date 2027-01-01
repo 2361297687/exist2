@@ -90,10 +90,10 @@ function balance(rig, pos, hip, chest, head, feet, jaw = 0) {
 
 // Periodic Hermite recovery matches the velocity at both ends of stance.
 // The shoe has zero world speed until push-off; no pause at the loop seam.
-function travel(phase, contact, length) {
+function travel(phase, contact, length, recovery = 1.85) {
   if (phase <= contact) return length * (contact / 2 - phase)
   const u = (phase - contact) / (1 - contact)
-  return length * (contact / 2 - phase + u * u * (3 - 2 * u) + 1.85 * u * u * (1 - u) ** 2 * (1 - 2 * u))
+  return length * (contact / 2 - phase + u * u * (3 - 2 * u) + recovery * u * u * (1 - u) ** 2 * (1 - 2 * u))
 }
 const zombieGait = {
   // stance fraction, foot clearance, shift onto supporting leg, pelvis height
@@ -104,99 +104,136 @@ const zombieGait = {
   brute: [0.55, 0.068, 0.052, 0.855],
   weaver: [0.46, 0.097, 0.041, 0.854],
 }
-function gait(rig, name, t, type) {
+// The feet move in two parallel lanes fixed to the direction of travel.
+// A diagonal is a rotated walk or backpedal, not a wider stance.
+function playerStride(rig, name, t) {
   const run = name.startsWith('Run')
-  const lateral = name.endsWith('Left') ? 1 : name.endsWith('Right') ? -1 : 0
+  const side = name.endsWith('Left') ? 1 : name.endsWith('Right') ? -1 : 0
   const back = name.includes('Back')
-  const diagonal = lateral && (back || name.includes('Forward'))
-  const dir = type ?? headings.find(([, walk, sprint]) => name === walk || name === sprint)[0]
-  const length = cycleLength(dir, +run)
-  const [stance, clearance, sway, height] =
-    type && !run
-      ? zombieGait[type]
-      : diagonal
-        ? [run ? 0.166 : 0.195, run ? 0.181 : 0.12, 0.033, 0.849]
-        : lateral
-          ? [run ? 0.128 : 0.151, run ? 0.171 : 0.113, 0.03, 0.842]
-          : back
-            ? [run ? 0.23 : 0.29, run ? 0.176 : 0.102, 0.032, 0.864]
-            : run
-              ? [0.208, 0.238, 0.025, 0.872]
-              : [0.277, 0.152, 0.032, 0.863]
+  const direction = headings.find(([, walk, sprint]) => name === walk || name === sprint)[0]
+  const length = cycleLength(direction, +run)
+  const shuffle = direction === 'side'
+  const yaw = shuffle ? 0 : (side * (back ? -1 : 1) * PI) / 4
+  const wave = t * tau
+  const contact = shuffle ? (run ? 0.074 : 0.191) : run ? (back ? 0.205 : 0.208) : back ? 0.54 : 0.578
+  const lean = sin(wave + (run || shuffle ? 0.68 : 0.06))
+  const load = cos(2 * wave - (run ? 1.35 : -0.03))
+  const rhythm = shuffle ? sin(wave - 0.16) : (back ? -1 : 1) * cos(wave - 0.15)
+  const feet = [-1, 1].map((s) => {
+    const phase = (t + (s < 0 ? 0.5 : 0)) % 1
+    const u = MathUtils.clamp((phase - contact) / (1 - contact), 0, 1)
+    const stride = travel(phase, contact, length, run && !back ? 3.6 : 1.85)
+    if (shuffle) {
+      // Lead foot opens, trailing foot follows. Round the change of direction
+      // at each end of travel and allow just enough room for the other boot.
+      const edge = 0.146
+      const reach = Math.abs(stride)
+      const sweep =
+        Math.sign(stride) *
+        (Math.min(edge, reach) + 0.021 * (1 - Math.exp(-Math.max(0, reach - edge) / 0.021)))
+      const tuck = pulse(u, 0.02, 0.5, 0.98)
+      const lift = sin(PI * u) ** (run ? 1.07 : 1.83)
+      const x = s * (0.188 - 0.019 * tuck) + side * sweep * (1 - 0.89 * tuck)
+      return placeFoot(
+        s,
+        x,
+        -s * side * 0.058 - lift ** 1.5 * (run ? 0.14 : 0.077),
+        s * 0.026,
+        (run ? 0.355 : 0.26) * lift ** 1.45,
+        (run ? 0.17 : 0.072) * lift,
+      )
+    }
+
+    // Heel contact, flat support, heel rise, toe-off and swing. The recovery
+    // heel peaks early; by late swing the knee is extending for the next step.
+    const heel = ease(phase, run ? 0.825 : 0.85, 0.992) + 1 - ease(phase, 0, run ? 0.075 : 0.108)
+    let pitch, lift, along
+    if (back) {
+      pitch = 0.265 * heel + (run ? 0.47 : 0.27) * pulse(u, 0, 0.66, 1)
+      lift = (run ? 0.15 : 0.078) * sin(PI * u) ** 1.5
+      along = -stride - 0.029
+    } else if (run) {
+      pitch = 1.045 * pulse(phase, 0.102, 0.36, 0.82) - 0.103 * heel
+      lift = 0.275 * sin(PI * u) ** 1.37 * (1.0 + 0.25 * cos(PI * u))
+      along = stride - 0.091 - 0.062 * pulse(u, 0, 0.4, 0.8)
+    } else {
+      pitch = 0.88 * pulse(phase, 0.345, 0.626, 0.839) - 0.24 * heel
+      lift = 0.047 * sin(PI * u) ** 1.32
+      along = stride - 0.101
+    }
+    const across = s * (back ? 0.092 : run ? 0.071 : 0.078)
+    return placeFoot(
+      s,
+      across * cos(yaw) + along * sin(yaw),
+      along * cos(yaw) - across * sin(yaw),
+      yaw + s * 0.026,
+      pitch,
+      lift,
+    )
+  })
+  const sway = (run ? 0.014 : 0.025) * lean
+  const height = shuffle ? 0.887 : run ? 0.907 : 0.931
+  const pos = vec(sway * cos(yaw), height - load * (run ? 0.042 : 0.018), -sway * sin(yaw))
+  const hip = rot(0.016, yaw - (run ? 0.116 : 0.085) * rhythm, 0.028 * lean)
+  const chest = rot(
+    (back ? 0.055 : run ? 0.178 : 0.057) + 0.009 * load,
+    yaw * 0.34 + (run ? 0.135 : 0.098) * rhythm,
+    -0.017 * lean - side * (run ? 0.065 : 0.029),
+  )
+  const head = rot(0.019 + 0.005 * load, 0.019 * rhythm, -0.009 * lean)
+  balance(rig, pos, hip, chest, head, feet)
+  for (const l of rig.limbs) {
+    const s = l.s
+    const swing = s * rhythm * (shuffle ? 0.64 : 1)
+    l.arm.quaternion.copy(
+      rot((run ? 0.47 : 0.137) + (run ? 0.67 : 0.352) * swing, s * 0.052, s * (0.103 - 0.038 * swing)),
+    )
+    l.fore.rotation.set(
+      -(run ? 1.39 : 0.389) + (run ? 0.177 : 0.131) * swing - 0.064 * s * sin(wave - 0.26),
+      0,
+      0,
+    )
+  }
+}
+
+function gait(rig, name, t, type) {
+  if (!type) return playerStride(rig, name, t)
+  const run = name === 'Run'
+  const length = cycleLength(type, +run)
+  const [stance, clearance, sway, height] = run ? [0.208, 0.238, 0.025, 0.872] : zombieGait[type]
   const wave = t * tau
   const limp = type === 'limper'
   const lean = sin(wave + (stance < 0.36 ? 0.72 : 0))
   const load = cos(2 * wave - (stance < 0.36 ? 1.36 : 0.38))
-  const bob = height - load * (run ? 0.036 : type ? 0.019 : 0.026) + (limp ? 0.026 * lean : 0)
+  const bob = height - load * (run ? 0.036 : 0.019) + (limp ? 0.026 * lean : 0)
   const feet = [-1, 1].map((s) => {
     const phase = (t + (s < 0 ? 0.5 : 0)) % 1
     const contact = stance + (limp ? s * 0.036 : 0)
     const u = MathUtils.clamp((phase - contact) / (1 - contact), 0, 1)
-    const lift = sin(PI * u) ** (lateral ? 1.15 : 1.5)
+    const lift = sin(PI * u) ** 1.5
     const stride = travel(phase, contact, length)
     const dragging = limp && s > 0
     const raised = clearance * lift * (dragging ? 0.62 : 1)
-    if (lateral) {
-      // Short loading interval with an offset recovery to keep boots apart.
-      const width = run ? 0.275 : 0.256
-      const edge = width - 0.083
-      const along = diagonal ? stride * Math.SQRT1_2 : stride
-      const excess = Math.max(0, Math.abs(along) - edge)
-      const slide = Math.min(Math.abs(along), edge) + 0.042 * (1 - Math.exp(-excess / 0.042))
-      const x = s * width + lateral * Math.sign(stride) * slide
-      const z = diagonal
-        ? (back ? -along : along) - lift * (run ? 0.105 : 0.07)
-        : s * 0.095 - lift * (run ? 0.17 : 0.1)
-      return placeFoot(s, x, z, s * 0.12 + lateral * 0.18, (run ? 0.34 : 0.16) * lift, raised)
-    }
     // Roll onto the toe, tuck the heel, then unfold into heel strike.
     const toe = pulse(phase, contact * 0.58, contact + 0.14, contact + 0.42)
     const heel = ease(phase, 0.82, 0.99) + 1 - ease(phase, 0, 0.11)
-    const pitch = back ? 0.15 * lift : (run ? 0.87 : type ? 0.36 : 0.61) * toe - (run ? 0.09 : 0.15) * heel
-    const x = s * (type === 'brute' ? 0.148 : back ? 0.122 : 0.104) + s * 0.015 * lift
-    const z = back ? -stride : stride - (type ? 0.041 : run ? 0.088 : 0.074)
-    return placeFoot(s, x, z, s * (type ? 0.125 : 0.066), pitch, raised)
+    const pitch = (run ? 0.87 : 0.36) * toe - (run ? 0.09 : 0.15) * heel
+    const x = s * (type === 'brute' ? 0.148 : 0.104) + s * 0.015 * lift
+    const z = stride - 0.041
+    return placeFoot(s, x, z, s * 0.125, pitch, raised)
   })
   // The charging arms already counteract the original pelvis translation.
-  const pos = type && run ? rig.pelvis.position.clone() : vec(sway * lean, bob, 0)
-  if (type) {
-    // Preserve the six authored upper-body performances and hip rotation.
-    balance(
-      rig,
-      pos,
-      rig.pelvis.quaternion.clone(),
-      rig.body.getWorldQuaternion(new Quaternion()),
-      rig.head.getWorldQuaternion(new Quaternion()),
-      feet,
-      rig.jaw.rotation.x,
-    )
-    return
-  }
-  const rhythm = diagonal
-    ? (sin(wave) + (back ? -1 : 1) * cos(wave - 0.23)) * 0.65
-    : lateral
-      ? sin(wave)
-      : (back ? -1 : 1) * cos(wave - 0.23)
-  const hip = rot(0.024, -(run ? 0.15 : 0.108) * rhythm, 0.037 * lean)
-  const chest = rot(
-    (back ? 0.065 : run ? 0.215 : 0.129) + 0.016 * load,
-    (run ? 0.153 : 0.11) * rhythm,
-    -0.028 * lean - lateral * (run ? 0.136 : 0.08),
+  const pos = run ? rig.pelvis.position.clone() : vec(sway * lean, bob, 0)
+  // Preserve the six authored upper-body performances and hip rotation.
+  balance(
+    rig,
+    pos,
+    rig.pelvis.quaternion.clone(),
+    rig.body.getWorldQuaternion(new Quaternion()),
+    rig.head.getWorldQuaternion(new Quaternion()),
+    feet,
+    rig.jaw.rotation.x,
   )
-  const head = rot(0.033 + 0.008 * load, 0.028 * rhythm, -0.016 * lean)
-  balance(rig, pos, hip, chest, head, feet)
-  for (const l of rig.limbs) {
-    const s = l.s
-    const swing = s * rhythm * (diagonal ? 0.88 : lateral ? 0.58 : 1)
-    l.arm.quaternion.copy(
-      rot((run ? 0.37 : 0.175) + (run ? 0.625 : 0.4) * swing, s * 0.075, s * (0.14 - 0.048 * swing)),
-    )
-    l.fore.rotation.set(
-      -(run ? 1.27 : 0.64) + (run ? 0.205 : 0.146) * swing - 0.06 * s * sin(wave - 0.26),
-      0,
-      0,
-    )
-  }
 }
 
 const actions = {

@@ -2,7 +2,8 @@ import { cycleLength, chargeWeight, playerCycle } from '../configs/strides.js'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
-const brakingRate = 55
+const walkSpeed = 1.8
+const runSpeed = 5.45
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
 // Kinematics only. The GLB tracks own all joint poses and foot positions.
@@ -36,17 +37,23 @@ export function playerStep(p, dx, dz, running, dt) {
   const turn = Math.abs(wrap(p.angle - g.aim))
   const pivot = speed > 1 && turn > 2.09
   const stop = (!dx && !dz) || dot < -0.48
-  const pace = (running ? 5.45 : 3.82) * (1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side))
+  const maxSpeed = running ? runSpeed : walkSpeed
+  const pace = maxSpeed * (1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side))
+  // Keep the same deceleration until a stop completes. A sprint must not
+  // switch to the walk brake during the final metres of a reversal.
+  if (!g.stopping || !stop) g.brake = speed > walkSpeed + 0.001 || running ? 55 : 21
   g.stopping = stop
   const target = stop ? 0 : pace * (pivot ? 0.57 : 1)
   const x = target * dx - drive.x,
     z = target * dz - drive.z
   const braking = stop || pivot || speed > target + 0.01
-  const amount = Math.min(1, (dt * (braking ? brakingRate : 43)) / (Math.hypot(x, z) || 1))
+  const rate = braking ? g.brake : running ? 43 : 15
+  const amount = Math.min(1, (dt * rate) / (Math.hypot(x, z) || 1))
   // Struggling is an immediate, much smaller displacement. Never carry
   // sprint momentum into the hold or lock the first push after release.
   if (p.grabbedBy || drive.held) {
-    const reduced = (running ? 5.45 : 3.82) * (p.grabbedBy ? 0.3 : 1)
+    // Preserve the escape window even though normal walking is slower.
+    const reduced = p.grabbedBy ? (running ? 1.635 : 1.146) : maxSpeed
     drive.x = dx * reduced
     drive.z = dz * reduced
     drive.held = !!p.grabbedBy
@@ -75,8 +82,8 @@ export function advanceMotion(a, dx, dz, dt) {
     // Ease the change between standing and chasing without resetting the stride.
     g.walkWeight = clamp((g.walkWeight ?? 0) + (moving ? 9 : -9) * dt, 0, 1)
   } else {
-    g.sprint = mix(g.sprint, clamp((speed - 3.85) / 0.76, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
-    g.stride = curve(clamp(speed / 2.8, 0, 1))
+    g.sprint = mix(g.sprint, clamp((speed - 1.9) / 2.1, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
+    g.stride = curve(clamp(speed / 1.4, 0, 1))
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
   }
   if (!moving && !a.monster) {
@@ -87,8 +94,8 @@ export function advanceMotion(a, dx, dz, dt) {
     return
   }
   const aimDiff = wrap(heading - g.aim)
-  // Short corrections stay in the shoulders. A larger change recruits
-  // the hips and loads the outside foot. Keep the support ankle planted.
+  // The player clips already turn the pelvis towards the travel direction.
+  // Use the aim frame here so diagonal steps don't turn the legs twice.
   const limit = dt * (a.monster ? 8 : 24)
   const look = wrap(g.aim + clamp(aimDiff * (1 - Math.exp(-dt * (a.monster ? 16 : 65))), -limit, limit))
   const front = Math.sin(look) * x + Math.cos(look) * z
@@ -96,12 +103,12 @@ export function advanceMotion(a, dx, dz, dt) {
   // Use the braking distance to square the hips to the aim direction
   // before the stationary stance takes over.
   const stopping = !a.monster && g.stopping
-  const swivel = a.monster ? 0.36 + 0.49 * front : 0.53 * Math.max(0, front)
+  const swivel = a.monster ? 0.36 + 0.49 * front : 0
   const desired = look + (moving && !stopping ? side * swivel : 0)
   const turn = wrap(desired - g.hips)
   const deep = curve(clamp((Math.abs(turn) - 0.46) / 0.61, 0, 1))
   const gain = a.monster ? (moving ? 13 : 10) : 15 + 10 * deep
-  const targetRate = clamp(stopping ? turn / Math.max(dt, speed / brakingRate) : turn * gain, -9, 9)
+  const targetRate = clamp(stopping ? turn / Math.max(dt, speed / g.brake) : turn * gain, -9, 9)
   g.turnRate = stopping ? targetRate : mix(g.turnRate, targetRate, 1 - Math.exp(-dt * (a.monster ? 30 : 47)))
   g.hips = wrap(g.hips + g.turnRate * dt)
   const turnLimit = a.monster ? 0.98 : 0.7

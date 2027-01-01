@@ -35,7 +35,7 @@ test('walking is slower than running at all frame rates and switching pace keeps
         assert.ok(delta > 0 && delta * hz <= 1.851)
         if (i >= hz) cycles += delta
       }
-      assert.ok(Math.abs(cycles * cycleLength('forward', +run) - (run ? 5.45 : 3.82)) < 0.001)
+      assert.ok(Math.abs(cycles * cycleLength('forward', +run) - (run ? 5.45 : 1.8)) < 0.001)
     }
     actor.dispose()
   }
@@ -125,7 +125,7 @@ test('support feet stay near their ground contact points for players and all six
     a.pose = startPose(a)
     a.runBlend = Number(!!run)
     const actor = actorFor(a)
-    const speed = a.monster ? (run ? 3.94 : a.pace) : (run ? 5.45 : 3.82) * (side ? 0.939 : 1)
+    const speed = a.monster ? (run ? 3.94 : a.pace) : (run ? 5.45 : 1.8) * (side ? 0.939 : 1)
     const dx = side ? speed / hz : 0,
       dz = side ? 0 : speed / hz
     const previous = []
@@ -155,6 +155,64 @@ test('support feet stay near their ground contact points for players and all six
       contacts > 40 && average < (side ? 1.25 : 0.65),
       [style, actor.motion, contacts, average].join(),
     )
+    actor.dispose()
+  }
+})
+
+test('knees and toes track parallel lanes through the full circle of aim', () => {
+  const { actor, p } = fixture()
+  for (const sprint of [0, 1])
+    for (let degrees = -180; degrees < 180; degrees += 15) {
+      const yaw = (degrees * Math.PI) / 180
+      Object.assign(p.pose, { moving: true, front: Math.cos(yaw), side: Math.sin(yaw), sprint })
+      for (let i = 0; i < 60; i++) {
+        p.pose.phase = i / 60
+        actor.advance(i / 60, 0)
+        const at = (bone) => bone.getWorldPosition(new Vector3())
+        const [a, b] = actor.limbs.map(({ foot, shin, thigh }) => {
+          const ankle = at(foot)
+          const forward = foot
+            .localToWorld(new Vector3(0, 0, 1))
+            .sub(ankle)
+            .setY(0)
+            .normalize()
+          const across = new Vector3(forward.z, 0, -forward.x)
+          const knee = at(shin)
+          const offset = knee
+            .clone()
+            .sub(ankle.clone().lerp(at(thigh), 0.5))
+            .dot(across)
+          assert.ok(Math.abs(offset) < 0.035, 'knee deviates from boot direction')
+          return { ankle, forward }
+        })
+        const msg = [actor.motion, degrees, i].join()
+        assert.ok(a.forward.angleTo(b.forward) < 0.1, msg)
+        // Measure across the foot lanes, independent of the camera or facing.
+        const forward = a.forward.add(b.forward).normalize()
+        const width = b.ankle.sub(a.ankle).dot(new Vector3(forward.z, 0, -forward.x))
+        const lateral = Math.abs(Math.abs(degrees) - 90)
+        assert.ok(width > 0.115 && width < (lateral >= 45 ? 0.205 : 0.61), msg)
+      }
+    }
+  actor.dispose()
+})
+
+test('walking transfers weight through double support and running has a flight phase', () => {
+  for (const run of [false, true]) {
+    const { actor, frame } = fixture()
+    let both = 0,
+      air = 0
+    for (let i = 0; i < 360; i++) {
+      frame({ dz: 1, angle: 0, run }, 120)
+      if (i < 120) continue
+      const height = actor.limbs.map(({ foot }) =>
+        Math.min(...[-0.076, 0.198].map((z) => foot.localToWorld(new Vector3(0, -0.088, z)).y)),
+      )
+      if (Math.max(...height) < 0.004) both++
+      if (Math.min(...height) > 0.015) air++
+    }
+    if (run) assert.ok(!both && air > 30)
+    else assert.ok(both > 18 && !air)
     actor.dispose()
   }
 })

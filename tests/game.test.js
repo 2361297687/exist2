@@ -52,7 +52,7 @@ test('safe house waits for first open, weapon swaps return the old gun', () => {
   tick(g, 0.48, { dx: 1 })
   assert.ok(p.x < 13.3)
   g.use(p)
-  tick(g, 0.35, { dx: 1 })
+  tick(g, 0.72, { dx: 1 })
   assert.ok(p.x > 14)
   tick(g, 0.12, { dx: 1 })
   g.use(p)
