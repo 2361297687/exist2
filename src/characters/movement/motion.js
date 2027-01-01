@@ -1,15 +1,8 @@
-import {
-  infectedCycle,
-  chargeWeight,
-  playerCycle,
-  playerPace,
-  walkSpeed,
-  runSpeed,
-} from '../configs/strides.js'
+import { movementDefaults } from '../configs/movement.js'
+import { infectedCycle, chargeWeight, playerCycle, playerPace, directionFactor } from '../configs/strides.js'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
-const brake = 26
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
 // Kinematics only. The GLB tracks own all joint poses and foot positions.
@@ -20,6 +13,7 @@ export function startPose(a) {
     gun: a.angle,
     phase: 0,
     runWeight: 0,
+    stepScale: 1,
     vx: 0,
     vz: 0,
     front: 0,
@@ -33,7 +27,7 @@ export function startPose(a) {
 
 // Integrate input velocity separately from the measured stride. Braking to
 // zero before reversing avoids a sideways arc on an abrupt change of keys.
-export function playerStep(p, dx, dz, dt, run = false) {
+export function playerStep(p, dx, dz, dt, run = false, settings = movementDefaults) {
   const g = p.pose
   const drive = (p.drive ??= { x: 0, z: 0 })
   const speed = Math.hypot(drive.x, drive.z)
@@ -43,13 +37,17 @@ export function playerStep(p, dx, dz, dt, run = false) {
   const turn = Math.abs(wrap(p.angle - g.aim))
   const pivot = speed > 1 && turn > 2.09
   const stop = (!dx && !dz) || dot < -0.48
-  const pace = playerPace(front, side, run)
+  const pace = playerPace(front, side, run, settings)
+  // Retain the previous mode's braking when Shift and movement are released together.
+  if (!stop) drive.running = run || (drive.running && speed > pace + 0.01)
+  const mode = drive.running ? settings.run : settings.walk
   g.stopping = stop
   const target = stop ? 0 : pace * (pivot ? 0.57 : 1)
   const x = target * dx - drive.x,
     z = target * dz - drive.z
   const braking = stop || pivot || speed > target + 0.01
-  const rate = braking ? brake : 19
+  g.brake = mode.brake
+  const rate = braking ? g.brake : mode.acceleration
   const amount = Math.min(1, (dt * rate) / (Math.hypot(x, z) || 1))
   // Drop momentum immediately on a grab and restore input on release.
   if (p.grabbedBy || drive.held) {
@@ -64,7 +62,7 @@ export function playerStep(p, dx, dz, dt, run = false) {
   return drive
 }
 
-export function advanceMotion(a, dx, dz, dt) {
+export function advanceMotion(a, dx, dz, dt, settings = movementDefaults) {
   const heading = a.swing?.heading ?? a.angle
   const g = a.pose
   const act = a.action
@@ -83,7 +81,7 @@ export function advanceMotion(a, dx, dz, dt) {
     g.walkWeight = clamp((g.walkWeight ?? 0) + (moving ? 9 : -9) * dt, 0, 1)
   } else {
     // Use ground speed after collisions so a wall or grab cancels the sprint.
-    g.stride = curve(clamp(speed / 1.4, 0, 1))
+    g.stride = curve(clamp(speed / Math.min(1.4, settings.walk.speed * 0.84), 0, 1))
     g.runWeight = 0
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
   }
@@ -109,7 +107,11 @@ export function advanceMotion(a, dx, dz, dt) {
   const turn = wrap(desired - g.hips)
   const deep = curve(clamp((Math.abs(turn) - 0.46) / 0.61, 0, 1))
   const gain = a.monster ? (moving ? 13 : 10) : 15 + 10 * deep
-  const targetRate = clamp(stopping ? turn / Math.max(dt, speed / brake) : turn * gain, -9, 9)
+  const targetRate = clamp(
+    stopping ? turn / Math.max(dt, speed / (g.brake ?? settings.walk.brake)) : turn * gain,
+    -9,
+    9,
+  )
   g.turnRate = stopping ? targetRate : mix(g.turnRate, targetRate, 1 - Math.exp(-dt * (a.monster ? 30 : 47)))
   g.hips = wrap(g.hips + g.turnRate * dt)
   const turnLimit = a.monster ? 0.98 : 0.7
@@ -129,14 +131,20 @@ export function advanceMotion(a, dx, dz, dt) {
     const travel = v > 0.045 ? Math.atan2(g.vx, g.vz) : Math.atan2(dx, dz)
     g.front = Math.cos(travel - root)
     g.side = Math.sin(travel - root)
-    const forwardSpeed = (speed * walkSpeed) / playerPace(g.front, g.side, false)
-    g.runWeight = clamp((forwardSpeed - walkSpeed) / (runSpeed - walkSpeed), 0, 1)
+    const { walk, run } = settings
+    const forwardSpeed = speed / directionFactor(g.front, g.side)
+    g.runWeight = a.grabbedBy ? 0 : clamp((forwardSpeed - walk.speed) / (run.speed - walk.speed), 0, 1)
+    g.stepScale = mix(
+      walk.step / movementDefaults.walk.step,
+      run.step / movementDefaults.run.step,
+      g.runWeight,
+    )
   }
 
   if (!moving) return
   // Advance by measured ground distance. A step uses the same length
   // during baking and playback, even when chase speed varies mid-stride.
   const length = a.monster ? infectedCycle(a.style.name, chargeWeight(a.runBlend)) : playerCycle(g)
-  const hz = Math.min(a.monster ? 1.95 : 2, speed / length)
+  const hz = a.monster ? Math.min(1.95, speed / length) : speed / length
   g.phase = (g.phase + dt * hz) % 1
 }

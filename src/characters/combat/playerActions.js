@@ -44,7 +44,7 @@ export function updatePlayer(game, p, input, dt) {
   p.turnBlur = Math.max((p.turnBlur || 0) * Math.exp(-dt * 10), Math.min(1, turn / (dt * 8)))
   p.aimPoint = input.sight?.focus?.point
   p.aimPitch += (Math.atan(input.sight?.slope ?? 0) - p.aimPitch) * (1 - Math.exp(-dt * 23))
-  const drive = playerStep(p, dx, dz, dt, input.run)
+  const drive = playerStep(p, dx, dz, dt, input.run, game.movement)
   const x = p.x,
     z = p.z
   game.move(p, drive.x * dt, drive.z * dt, dt)

@@ -30,7 +30,7 @@ export class CharacterController extends CharacterBody {
   moved(dx, dz, dt) {
     const a = this.entity
     if (a.hp <= 0) return
-    advanceMotion(a, dx, dz, dt)
+    advanceMotion(a, dx, dz, dt, this.game.movement)
     // Translate an existing snapshot between samples, including manual physics steps.
     if (a.rig && (dx || dz))
       for (const key in a.rig) {

@@ -1,3 +1,4 @@
+import { loadMovement, movementMenu } from './movementMenu.js'
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
 import { skinNames } from './characters/configs/characterIds.js'
@@ -19,6 +20,8 @@ let touchRun = false
 let move = [0, 0],
   look = [0, 0]
 
+const closeMovement = movementMenu(() => game, () => showOverlay(false))
+
 function resetInputs() {
   touchRun = false
   keys.clear()
@@ -30,8 +33,10 @@ function resetInputs() {
 function showOverlay(value) {
   paused = value
   resetInputs()
+  closeMovement()
   $('overlay').hidden = !value
   const end = game.end
+  $('openMovement').hidden = !!end
   $('wardrobe').hidden = !!end
   if (value && !end) populateCharacters()
   $('title').textContent =
@@ -57,6 +62,7 @@ function restart(rangeTest = game.rangeTest) {
   game = new Game(Math.random, {
     rangeTest,
     rangeWeapon: game.players[0].weapon,
+    movement: game.movement,
     library: view.library,
     cover: view.cover,
   })
@@ -151,10 +157,10 @@ window.addEventListener('blur', () => {
   if (view && !paused) showOverlay(true)
 })
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Tab') e.preventDefault()
+  if (!paused && e.code === 'Tab') e.preventDefault()
   if (e.repeat || !view) return
   audio.start()
-  if (game.rangeTest && e.code === 'KeyT') return restart()
+  if (!paused && game.rangeTest && e.code === 'KeyT') return restart()
   if (e.code === 'Enter' && game.end) {
     restart()
     return
@@ -169,7 +175,7 @@ window.addEventListener('keydown', (e) => {
 })
 window.addEventListener('keyup', (e) => keys.delete(e.code))
 function mouse(e) {
-  if (e.pointerType === 'touch') return
+  if (paused || e.pointerType === 'touch') return
   Object.assign(pointer, { x: e.clientX, y: e.clientY, active: true })
 }
 window.addEventListener('pointermove', mouse)
@@ -401,6 +407,7 @@ try {
   view = new View($('game'), await loadAssets())
   game = new Game(Math.random, {
     rangeTest: rangeWeapon !== null,
+    movement: loadMovement(),
     rangeWeapon,
     library: view.library,
     cover: view.cover,

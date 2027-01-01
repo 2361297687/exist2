@@ -1,3 +1,4 @@
+import { movementSettings } from './characters/configs/movement.js'
 import { CharacterController } from './characters/characterController.js'
 import { PoseSampler } from './characters/animation/poseSampler.js'
 import { person, infected } from './characters/characterState.js'
@@ -185,6 +186,7 @@ function field(player, blocked) {
 export class Game {
   constructor(random = Math.random, options = {}) {
     const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
+    this.movement = movementSettings(options.movement)
     this.controllers = new WeakMap()
     this.poses = options.library ? new PoseSampler(options.library) : null
     this.cover = options.cover

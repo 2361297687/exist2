@@ -1,12 +1,27 @@
+import { movementDefaults } from './movement.js'
+
 // Metres travelled per two footfalls. Shared by the GLB baker and the
 // distance clock so the support foot cancels root translation.
-export const walkSpeed = 1.8
-export const runSpeed = 5.5
-export function playerPace(front, side, run) {
-  return (run ? runSpeed : walkSpeed) * (1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side))
+export function directionFactor(front, side) {
+  return 1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side)
 }
-export const walkLengths = { forward: 1.56, back: 1.29, side: 1.26, diagonal: 1.5, retreat: 1.31 }
-export const runLengths = { forward: 3.1, back: 2.67, side: 2.72, diagonal: 3, retreat: 2.66 }
+export function playerPace(front, side, run, settings = movementDefaults) {
+  return (run ? settings.run : settings.walk).speed * directionFactor(front, side)
+}
+export const walkLengths = {
+  forward: movementDefaults.walk.step * 2,
+  back: 1.29,
+  side: 1.26,
+  diagonal: 1.5,
+  retreat: 1.31,
+}
+export const runLengths = {
+  forward: movementDefaults.run.step * 2,
+  back: 2.67,
+  side: 2.72,
+  diagonal: 3,
+  retreat: 2.66,
+}
 
 const infectedLengths = {
   shambler: [1.33],
@@ -48,5 +63,5 @@ export function playerCycle(g) {
   const i = Math.floor(angle)
   const start = cycleLength(headings[i][0], g.runWeight)
   const end = cycleLength(headings[(i + 1) % 8][0], g.runWeight)
-  return start + (end - start) * (angle - i)
+  return (start + (end - start) * (angle - i)) * (g.stepScale ?? 1)
 }

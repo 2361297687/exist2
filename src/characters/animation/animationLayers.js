@@ -1,3 +1,4 @@
+import { adjustStepLength } from './stepLength.js'
 import { animationState } from './animationState.js'
 import { playerGait } from './playerGait.js'
 import { Quaternion, Vector3, MathUtils } from 'three'
@@ -94,6 +95,7 @@ export function applyMotion(actor, a, t) {
   const state = animationState(a, t, clips, actor.library.get('biter').clips)
   if (state.gait) {
     actor.motion = playerGait(state.gait, (name, u, w) => blend(actor, clips.get(name), u, w))
+    adjustStepLength(actor, state.gait)
     actor.motionPhase = (state.gait.phase + 0.5) % 1
     actor.mirrored = false
     if (state.upper) movingCarry(actor, state.upper.clip, state.upper.phase, a)
