@@ -35,7 +35,7 @@ test('walking is slower than running at all frame rates and switching pace keeps
         assert.ok(delta > 0 && delta * hz <= 1.851)
         if (i >= hz) cycles += delta
       }
-      assert.ok(Math.abs(cycles * cycleLength('forward', +run) - (run ? 5.45 : 1.8)) < 0.001)
+      assert.ok(Math.abs(cycles * cycleLength('forward', +run) - (run ? 4.1 : 1.8)) < 0.001)
     }
     actor.dispose()
   }
@@ -125,7 +125,7 @@ test('support feet stay near their ground contact points for players and all six
     a.pose = startPose(a)
     a.runBlend = Number(!!run)
     const actor = actorFor(a)
-    const speed = a.monster ? (run ? 3.94 : a.pace) : (run ? 5.45 : 1.8) * (side ? 0.939 : 1)
+    const speed = a.monster ? (run ? 3.94 : a.pace) : (run ? 4.1 : 1.8) * (side ? 0.939 : 1)
     const dx = side ? speed / hz : 0,
       dz = side ? 0 : speed / hz
     const previous = []

@@ -23,7 +23,7 @@ function fixture(weapon = 'Bat') {
 test('a forward start, sudden reversal and release have distinct acceleration and braking phases', () => {
   for (const run of [false, true]) {
     const { tick, p } = fixture()
-    const speed = run ? 5.45 : 1.8
+    const speed = run ? 4.1 : 1.8
     tick(1, { dz: 1, run })
     assert.ok(p.drive.z > 0 && p.drive.z < speed * 0.2)
     assert.ok(Math.abs(p.drive.z / dt - (run ? 43 : 15)) < 1e-6)

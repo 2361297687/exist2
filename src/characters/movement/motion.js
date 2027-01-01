@@ -3,7 +3,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const mix = (a, b, t) => a + (b - a) * t
 const curve = (t) => t * t * (3 - 2 * t)
 const walkSpeed = 1.8
-const runSpeed = 5.45
+const runSpeed = 4.1
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
 // Kinematics only. The GLB tracks own all joint poses and foot positions.
@@ -82,7 +82,9 @@ export function advanceMotion(a, dx, dz, dt) {
     // Ease the change between standing and chasing without resetting the stride.
     g.walkWeight = clamp((g.walkWeight ?? 0) + (moving ? 9 : -9) * dt, 0, 1)
   } else {
-    g.sprint = mix(g.sprint, clamp((speed - 1.9) / 2.1, 0, 1), 1 - Math.exp(-dt * (moving ? 15 : 8)))
+    // Even the slowest backward diagonal reaches the full run cycle.
+    const runWeight = clamp((speed - 1.9) / 1.5, 0, 1)
+    g.sprint = mix(g.sprint, runWeight, 1 - Math.exp(-dt * (moving ? 15 : 8)))
     g.stride = curve(clamp(speed / 1.4, 0, 1))
     g.idle = moving || a.swing || a.kick ? 0 : g.idle + dt
   }

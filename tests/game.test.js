@@ -27,6 +27,30 @@ function start(g) {
   return p
 }
 
+test('unarmed players can open the exit, walk through and start the street encounter only once', () => {
+  const g = session()
+  const p = g.players[0]
+  tick(g, 0.94, { dz: 1 })
+  tick(g, 2.3, { dx: 1 })
+  assert.equal(g.interaction(p).name, 'Open door')
+  assert.equal(g.started, false)
+  assert.equal(g.time, 900)
+  g.tick(1 / 90, [{ use: true }])
+  assert.equal(g.started, true)
+  assert.equal(g.open, true)
+  assert.equal(g.enemies.length, 30)
+  tick(g, 1, { dx: 1 })
+  assert.ok(p.x > door.x + 0.5)
+  assert.equal(p.weapon, null)
+  assert.ok(g.time < 899)
+  assert.equal(g.interaction(p).name, 'Close door')
+  g.use(p)
+  assert.equal(g.open, false)
+  g.use(p)
+  assert.equal(g.open, true)
+  assert.equal(g.enemies.length, 30)
+})
+
 test('safe house waits for first open, weapon swaps return the old gun', () => {
   const g = session(),
     p = arm(g)

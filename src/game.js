@@ -258,7 +258,7 @@ export class Game {
     if (p.hp <= 0 || p.grabbedBy) return
     const down = this.players.find((a) => a.hp <= 0 && distance(a, p) < 1.55)
     if (down) return { ...down, name: 'Revive', target: down, y: 1 }
-    if (!this.rangeTest && distance(p, door) < 2.05 && (p.weapon || this.started))
+    if (!this.rangeTest && distance(p, door) < 2.05)
       return { ...door, name: this.open ? 'Close door' : 'Open door', y: 2.65 }
     if (this.started && distance(p, stop) < 2.5) return { ...stop, name: 'Board 310', y: 2 }
     return racks

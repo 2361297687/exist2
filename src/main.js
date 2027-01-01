@@ -313,13 +313,13 @@ function hud() {
   const armed = p.weapon || q?.weapon
   const district =
     p.x < 14 ? 'Safe house' : p.x >= 60 ? 'Spadina Ave' : p.z < 17 && p.x < 25 ? 'Waterloo Ter' : 'King ST W'
-  $('task').textContent = !armed
-    ? 'Take a weapon from the tables'
-    : !game.started
+  $('task').textContent = !game.started
+    ? armed
       ? 'Open the door when you are ready'
-      : distance(p, stop) < 5
-        ? 'Board the 310 streetcar'
-        : 'Get to the streetcar stop at Queen and Spadina'
+      : 'Take a weapon or head straight to the exit'
+    : distance(p, stop) < 5
+      ? 'Board the 310 streetcar'
+      : 'Get to the streetcar stop at Queen and Spadina'
   if (game.rangeTest || $('distances').childElementCount) distances(p)
   if (game.rangeTest)
     $('task').textContent =
