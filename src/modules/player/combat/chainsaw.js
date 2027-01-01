@@ -1,7 +1,7 @@
 import { weapons } from '../configs/weapons.js'
 import { socketAt, toolDuration } from './toolMotion.js'
 import { Vector3 } from 'three'
-import { toolContact } from '../../modules/combat/targeting.js'
+import { toolContact } from '../../combat/targeting.js'
 
 // Local +Z runs down the guide bar. Its two sprockets define both the
 // path of the teeth and the limits of the cutting area.

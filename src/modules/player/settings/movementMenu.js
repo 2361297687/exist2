@@ -1,4 +1,4 @@
-import { movementLimits, movementSettings } from './characters/configs/movement.js'
+import { movementLimits, movementSettings } from '../configs/movement.js'
 
 const storageKey = 'night-service.movement.v1'
 const fields = {
@@ -16,14 +16,14 @@ export function loadMovement() {
   }
 }
 
-export function movementMenu(getGame, resume) {
+export function movementMenu(getSystem, resume) {
   const menu = document.getElementById('pauseMenu')
   const panel = document.getElementById('movement')
   const open = document.getElementById('openMovement')
   const status = document.getElementById('movementStatus')
   const controls = []
   function render() {
-    const settings = getGame().movement
+    const settings = getSystem().movement
     for (const { mode, key, input, output } of controls) {
       const value = settings[mode][key]
       const [, unit, digits] = fields[key]
@@ -39,7 +39,7 @@ export function movementMenu(getGame, resume) {
   function save() {
     render()
     try {
-      localStorage.setItem(storageKey, JSON.stringify(getGame().movement))
+      localStorage.setItem(storageKey, JSON.stringify(getSystem().movement))
       status.textContent = '已保存到本机'
     } catch {
       status.textContent = '本机存储不可用，设置仅在本次打开期间有效'
@@ -59,7 +59,7 @@ export function movementMenu(getGame, resume) {
       group.append(label, output, input)
       controls.push({ mode, key, input, output })
       input.oninput = () => {
-        getGame().movement[mode][key] = input.valueAsNumber
+        getSystem().movement[mode][key] = input.valueAsNumber
         save()
       }
     }
@@ -75,7 +75,7 @@ export function movementMenu(getGame, resume) {
     controls[0].input.focus()
   }
   document.getElementById('movementReset').onclick = () => {
-    getGame().movement = movementSettings()
+    getSystem().movement = movementSettings()
     save()
   }
   document.getElementById('movementBack').onclick = () => {

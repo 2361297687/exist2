@@ -5,6 +5,9 @@ import { resolve, relative, dirname } from 'node:path'
 import { Group } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HumanoidAssets } from '../src/modules/character/assets.js'
+import { PlayerView } from '../src/modules/player/rendering/PlayerView.js'
+import { PlayerSystem } from '../src/modules/player/PlayerSystem.js'
+import { playerClips, playerSkins, weaponClips } from '../src/modules/player/configs/models.js'
 import { ZombieSystem } from '../src/modules/zombie/ZombieSystem.js'
 import { behaviours, requiredClips } from '../src/modules/zombie/registry.js'
 import { ZombieView } from '../src/modules/zombie/rendering/ZombieView.js'
@@ -17,12 +20,13 @@ function edges(file) {
   )
 }
 
-test('shared modules only depend on lower layers and zombie code never imports the host', () => {
+test('role modules never import each other or the game and shared modules only depend on lower layers', () => {
   const allowed = {
     animation: [],
     combat: [],
     physics: [],
     character: ['combat', 'physics'],
+    player: ['combat', 'physics', 'character', 'animation'],
     zombie: ['combat', 'physics', 'character', 'animation'],
   }
   for (const [name, others] of Object.entries(allowed)) {
@@ -31,7 +35,8 @@ test('shared modules only depend on lower layers and zombie code never imports t
       if (!path.endsWith('.js')) continue
       const file = dir + '/' + path
       for (const dep of edges(file)) {
-        if (name === 'zombie' && dep === 'spatial.js') continue
+        if (['player', 'zombie'].includes(name) && dep === 'spatial.js') continue
+        if (file.startsWith('modules/player/rendering/') && ['art.js', 'surfaces.js'].includes(dep)) continue
         assert.ok(
           [name, ...others].some((layer) => dep.startsWith('modules/' + layer + '/')),
           file + ' -> ' + dep,
@@ -41,14 +46,59 @@ test('shared modules only depend on lower layers and zombie code never imports t
   }
 })
 test('player controller and player animation can load without any zombie module', () => {
-  const files = new Set(['characters/playerController.js', 'characters/animation/poseSampler.js'])
+  const files = new Set(['modules/player/PlayerSystem.js'])
   for (const file of files) {
-    assert.ok(!file.startsWith('modules/zombie/'), file)
+    assert.ok(
+      file === 'spatial.js' || /^modules\/(player|animation|character|combat|physics)\//.test(file),
+      file,
+    )
     if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
   }
   assert.ok(files.has('modules/animation/index.js'))
   assert.ok(files.has('modules/combat/ballistics.js'))
 })
+test('players move, fire, reload and revive without a map, browser or enemies', () => {
+  const world = new PlayerSystem({ solid: (x) => x < 0 })
+  assert.equal(world.spawn({ x: -1, z: 0 }), undefined)
+  const first = world.spawn({ x: 0, z: 0, weapon: 'Pistol' })
+  const second = world.spawn({ x: 2, z: 0 })
+  assert.equal(world.character(first).behavior, 'survivor')
+  assert.equal(world.character(second).behavior, 'partner')
+  assert.equal(world.spawn({ x: 1, z: 1 }), undefined)
+  const full = first.ammo
+  for (let i = 0; i < 90; i++) world.update(1 / 90, [{ dz: 1 }, { dz: 1, run: true }])
+  assert.ok(first.z > 1.8 && first.z < 2)
+  assert.ok(second.z > 3.7 && second.z < 4.3)
+  world.update(1 / 90, [{ pressed: true }])
+  assert.equal(first.ammo, full - 1)
+  assert.ok(world.events.some((e) => e.type === 'shot'))
+  world.update(1 / 90, [{ reload: true }])
+  assert.ok(first.loading > 0)
+  for (let i = 0; i < 270; i++) world.update(1 / 90)
+  assert.equal(first.ammo, full)
+  second.hp = 0
+  world.update(1 / 90)
+  world.character(second).revive()
+  assert.equal(second.hp, 55)
+  assert.equal(second.dead, 0)
+})
+
+test('a player can hit a supplied target with no zombie registry or Game instance', () => {
+  const target = { x: 0, z: 4, hp: 100 }
+  const hits = []
+  const world = new PlayerSystem({
+    targets: () => [target],
+    damage: (...hit) => hits.push(hit),
+    random: () => 0.5,
+  })
+  const actor = world.spawn({ x: 0, z: 0, angle: 0, weapon: 'Pistol' })
+  world.update(1 / 90, [{ pressed: true }])
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0][0], target)
+  assert.ok(hits[0][1] > 0)
+  assert.equal(hits[0][2], actor)
+})
+
 test('empty-world API supports ID lookup, interrupts a grip on removal and expires a corpse', () => {
   const source = { x: 0, z: 0.72, hp: 100, kills: 0 }
   const sim = new ZombieSystem({ players: [source] })
@@ -68,24 +118,49 @@ test('empty-world API supports ID lookup, interrupts a grip on removal and expir
   assert.equal(sim.enemies.length, 0)
   assert.equal(sim.character(b.id), undefined)
 })
-test('zombie GLBs, six hit rigs and skin state work without any player asset, Game or DOM', async (t) => {
+function modelLibrary(t, files, contract) {
   globalThis.self = globalThis
   globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
   t.after(() => {
     delete globalThis.self
     delete globalThis.createImageBitmap
   })
-  const files = behaviours.map(({ id }) => `src/modules/zombie/types/${id}/${id}.glb`)
   const loader = new GLTFLoader()
-  const library = new HumanoidAssets(
-    Object.fromEntries(files.map((f) => [f, f])),
-    (id) => ({ required: requiredClips(id), weaponClips: new Set() }),
-    {
-      async loadAsync(path) {
-        return loader.parseAsync(Uint8Array.from(readFileSync(path)).buffer, '')
-      },
+  return new HumanoidAssets(Object.fromEntries(files.map((f) => [f, f])), contract, {
+    async loadAsync(path) {
+      return loader.parseAsync(Uint8Array.from(readFileSync(path)).buffer, '')
     },
-  )
+  })
+}
+
+test('both player models provide animated muzzle poses without loading a zombie GLB', async (t) => {
+  const ids = Object.keys(playerSkins)
+  const files = ids.map((id) => `src/modules/player/models/${id}.glb`)
+  const library = modelLibrary(t, files, () => ({ required: playerClips, weaponClips }))
+  await Promise.all(ids.map((id) => library.load(id)))
+  const world = new PlayerSystem({ library })
+  const actors = ids.map((_, x) => world.spawn({ x, z: 0, weapon: 'Rifle' }))
+  world.update(1 / 90, [{ dx: 1 }, { dz: 1 }])
+  for (const a of actors) {
+    const { origin, direction } = world.character(a).barrel()
+    assert.ok(origin.y > 0 && Math.abs(direction.length() - 1) < 1e-6)
+  }
+  const [first] = actors
+  const before = { pose: first.pose, ammo: first.ammo, weapon: first.weapon }
+  const stale = world.changeSkin(first, 'survivor')
+  assert.equal(await world.changeSkin(first, 'partner'), true)
+  assert.equal(await stale, false)
+  assert.equal(world.character(first).behavior, 'survivor')
+  assert.equal(first.skin, 'partner')
+  assert.equal(first.pose, before.pose)
+  assert.equal(first.weapon, before.weapon)
+  assert.equal(first.ammo, before.ammo)
+  assert.equal(library.get('biter'), undefined)
+})
+
+test('zombie GLBs, six hit rigs and skin state work without any player asset, Game or DOM', async (t) => {
+  const files = behaviours.map(({ id }) => `src/modules/zombie/types/${id}/${id}.glb`)
+  const library = modelLibrary(t, files, (id) => ({ required: requiredClips(id), weaponClips: new Set() }))
   await Promise.all(behaviours.map((b) => library.load(b.id)))
   assert.equal(library.get('survivor'), undefined)
   const source = { x: 0, z: 4, hp: 100 }
@@ -135,4 +210,28 @@ test('a new world cannot inherit the preceding actor or skin even when the spawn
   assert.equal(actors.get(b), instance)
   assert.equal(instance.entity, b)
   assert.equal(actors.has(a), false)
+})
+
+test('player view releases both players on restart and leaves other actors alone', () => {
+  const original = new PlayerSystem()
+  const first = original.spawn({ x: 0, z: 0 })
+  const second = original.spawn({ x: 1, z: 0 })
+  const replacement = new PlayerSystem()
+  const next = replacement.spawn({ x: 0, z: 0 })
+  const unrelated = {}
+  const actors = new Map([[unrelated, {}]])
+  const disposed = []
+  const view = new PlayerView((player, partner) => ({
+    partner,
+    advance() {},
+    dispose() {
+      disposed.push(player)
+    },
+  }))
+  view.sync(original, actors)
+  assert.equal(actors.get(second).partner, true)
+  view.sync(replacement, actors)
+  assert.deepEqual(disposed, [first, second])
+  assert.equal(original.character(first).renderer, null)
+  assert.deepEqual([...actors.keys()], [unrelated, next])
 })

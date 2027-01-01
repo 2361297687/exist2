@@ -1,5 +1,5 @@
 import { Group, Vector3 } from 'three'
-import { bindBones } from '../../modules/character/humanoid.js'
+import { bindBones } from '../../character/humanoid.js'
 import { applyMotion } from './playerLayers.js'
 import { applyImpact } from './characterImpact.js'
 import { aimWeapon } from './aim.js'
@@ -20,9 +20,9 @@ export class PoseSampler {
     Object.assign(this, bindBones(this.pivot, library.get('survivor').skeleton))
     this.nodes = { ...this.bones, weaponSocket: this.grip }
   }
-  sample({ entity: a, behavior, game }) {
+  sample({ entity: a, behavior, system }) {
     this.behavior = behavior
-    applyMotion(this, a, game.elapsed)
+    applyMotion(this, a, system.elapsed)
   }
   barrel(controller) {
     const a = controller.entity

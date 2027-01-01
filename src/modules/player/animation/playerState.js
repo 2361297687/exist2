@@ -1,4 +1,4 @@
-import { state, loop } from '../../modules/animation/index.js'
+import { state, loop } from '../../animation/index.js'
 import { swingPhase } from '../combat/toolMotion.js'
 import { weapons } from '../configs/weapons.js'
 function reloadPhase(a) {

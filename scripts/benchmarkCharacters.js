@@ -9,7 +9,7 @@ globalThis.self = globalThis
 globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
 const loader = new GLTFLoader()
 const files = [
-  'models/player/survivor.glb',
+  'src/modules/player/models/survivor.glb',
   ...infectedSkins.map((id) => `src/modules/zombie/types/${id}/${id}.glb`),
 ]
 const library = new CharacterAssets(Object.fromEntries(files.map((path) => [path, path])), {

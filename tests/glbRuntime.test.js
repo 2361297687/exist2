@@ -18,7 +18,7 @@ globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
 const { CharacterRenderer } = await import('../src/characters/rendering/characterRenderer.js')
 delete globalThis.document
 const files = Object.keys(skinNames).map((id) =>
-  infectedSkins.includes(id) ? `src/modules/zombie/types/${id}/${id}.glb` : `models/player/${id}.glb`,
+  infectedSkins.includes(id) ? `src/modules/zombie/types/${id}/${id}.glb` : `src/modules/player/models/${id}.glb`,
 )
 const loader = new GLTFLoader()
 let reads = 0

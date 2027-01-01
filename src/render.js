@@ -1,3 +1,4 @@
+import { PlayerView } from './modules/player/rendering/PlayerView.js'
 import { ZombieView } from './modules/zombie/rendering/ZombieView.js'
 import { CharacterAssets } from './characters/model/characterAssets.js'
 import * as T from 'three'
@@ -21,7 +22,7 @@ export async function loadAssets() {
     },
   )
   const library = new CharacterAssets(
-    import.meta.glob(['../models/*/*.glb', './modules/zombie/types/*/*.glb'], {
+    import.meta.glob(['./modules/player/models/*.glb', './modules/zombie/types/*/*.glb'], {
       eager: true,
       query: '?url',
       import: 'default',
@@ -58,6 +59,9 @@ export class View {
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
     this.library = textures.library
+    this.playerView = new PlayerView(
+      (a, second, skin) => new CharacterRenderer(scene, a, second, this.library, skin),
+    )
     this.zombieView = new ZombieView(
       scene,
       (a, skin) => new CharacterRenderer(scene, a, false, this.library, skin),
@@ -136,16 +140,7 @@ export class View {
         this.resize()
       }
     } else if (dt < 0.029) this.slowFrames = Math.max(0, this.slowFrames - 2)
-    for (const [a, obj] of actors) {
-      if (!a.monster && !game.players.includes(a)) {
-        obj.dispose()
-        actors.delete(a)
-      }
-    }
-    for (const a of game.players) {
-      if (!actors.has(a)) actors.set(a, new CharacterRenderer(scene, a, a === game.players[1], this.library))
-      actors.get(a).advance(game.elapsed, 0)
-    }
+    this.playerView.sync(game.playerSystem, actors)
     this.zombieView.sync(game.zombies, actors, game.elapsed, shotRange + 4)
     this.house(game, dt)
     this.fx.update(dt)

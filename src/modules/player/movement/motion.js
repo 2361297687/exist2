@@ -1,7 +1,7 @@
 import { movementDefaults } from '../configs/movement.js'
 import { authoredGait, playerCycle, playerPace, directionFactor } from '../configs/strides.js'
-import { clamp, mix, curve, wrap, measure } from '../../modules/character/pose.js'
-export { wrap, startPose } from '../../modules/character/pose.js'
+import { clamp, mix, curve, wrap, measure } from '../../character/pose.js'
+export { wrap, startPose } from '../../character/pose.js'
 // Integrate input velocity separately from the measured stride. Braking to
 // zero before reversing avoids a sideways arc on an abrupt change of keys.
 export function playerStep(p, dx, dz, dt, run = false, settings = movementDefaults) {

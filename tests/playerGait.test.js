@@ -9,10 +9,10 @@ import {
   headings,
   playerPace,
   authoredGait,
-} from '../src/characters/configs/strides.js'
-import { advanceMotion, startPose } from '../src/characters/movement/motion.js'
-import { meleeFrame } from '../src/characters/combat/melee.js'
-import { sawFrame } from '../src/characters/combat/chainsaw.js'
+} from '../src/modules/player/configs/strides.js'
+import { advanceMotion, startPose } from '../src/modules/player/movement/motion.js'
+import { meleeFrame } from '../src/modules/player/combat/melee.js'
+import { sawFrame } from '../src/modules/player/combat/chainsaw.js'
 
 function fixture(weapon = null) {
   const game = new Game()

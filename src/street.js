@@ -4,7 +4,7 @@ import { finish } from './surfaces.js'
 import * as T from 'three'
 import { group, batch, box, cyl, oval, panel, rod, flat, glow, cloud, sign, decal, PI } from './art.js'
 import { cars, streetRacks, stop, tram, kiosk } from './game.js'
-import { firearm } from './characters/rendering/gear.js'
+import { firearm } from './modules/player/rendering/gear.js'
 
 const dark = finish('steel', 0x1d1e26),
   metal = finish('steel', 0x494e58)

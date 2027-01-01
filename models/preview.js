@@ -1,12 +1,13 @@
 import { clipLabels } from '../src/modules/zombie/registry.js'
 import * as T from 'three'
 import { CharacterAssets } from '../src/characters/model/characterAssets.js'
-import { clipWeapons, skinNames } from '../src/characters/configs/characterIds.js'
+import { clipWeapons } from '../src/modules/player/configs/models.js'
+import { skinNames } from '../src/characters/configs/characterIds.js'
 import { rigParts } from '../src/modules/character/humanoid.js'
 import { capture, bodyContacts, multipliers } from '../src/modules/combat/targeting.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { tools } from '../src/characters/combat/melee.js'
-import { firearm } from '../src/characters/rendering/gear.js'
+import { tools } from '../src/modules/player/combat/melee.js'
+import { firearm } from '../src/modules/player/rendering/gear.js'
 const canvas = document.querySelector('canvas')
 const skin = document.querySelector('#skin'),
   motion = document.querySelector('#motion')
@@ -81,7 +82,7 @@ for (const [x, y, z, color, power] of [
 }
 scene.add(new T.GridHelper(22, 88, 0x50606b, 0x34404a))
 const library = new CharacterAssets(
-  import.meta.glob(['./*/*.glb', '../src/modules/zombie/types/*/*.glb'], {
+  import.meta.glob(['../src/modules/player/models/*.glb', '../src/modules/zombie/types/*/*.glb'], {
     eager: true,
     query: '?url',
     import: 'default',

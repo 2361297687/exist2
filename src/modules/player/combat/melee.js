@@ -2,7 +2,7 @@ import { weapons } from '../configs/weapons.js'
 import { socketAt, swingPhase } from './toolMotion.js'
 import { Vector3 } from 'three'
 import { wrap } from '../movement/motion.js'
-import { toolContact } from '../../modules/combat/targeting.js'
+import { toolContact } from '../../combat/targeting.js'
 
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
 

@@ -2,7 +2,7 @@ import { adjustStepLength } from './stepLength.js'
 import { animationState } from './playerState.js'
 import { playerGait } from './playerGait.js'
 import { Quaternion, Vector3 } from 'three'
-import { channels, blend, playLayers, resetPose } from '../../modules/animation/index.js'
+import { channels, blend, playLayers, resetPose } from '../../animation/index.js'
 const up = new Vector3(0, 1, 0),
   turn = new Quaternion(),
   offset = new Vector3(),

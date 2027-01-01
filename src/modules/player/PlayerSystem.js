@@ -1,0 +1,105 @@
+import { distance } from '../../spatial.js'
+import { PoseSampler } from './animation/poseSampler.js'
+import { movementSettings } from './configs/movement.js'
+import { weapons } from './configs/weapons.js'
+import { PlayerController } from './PlayerController.js'
+import { person } from './playerState.js'
+
+// The host owns level geometry, interactions and targets. An empty world
+// still supports local movement, equipment, shooting and two-player input.
+export class PlayerSystem {
+  players = []
+  controllers = new WeakMap()
+  elapsed = 0
+
+  constructor({
+    library,
+    movement,
+    events = [],
+    random = Math.random,
+    solid = () => false,
+    obstructed = () => false,
+    use = () => {},
+    blocks = () => [],
+    cover = () => undefined,
+    brokenGlass = new WeakMap(),
+    targets = () => [],
+    targetBody,
+    damage,
+    emitNoise = () => {},
+  } = {}) {
+    this.movement = movementSettings(movement)
+    this.library = library
+    this.poses = library ? new PoseSampler(library) : null
+    this.events = events
+    this.random = random
+    this.solid = solid
+    this.obstructed = obstructed
+    this.use = use
+    this.obstacles = blocks
+    this.getCover = cover
+    this.brokenGlass = brokenGlass
+    this.targets = targets
+    this.targetBody = targetBody
+    this.damage = damage
+    this.emitNoise = emitNoise
+  }
+
+  get blocks() {
+    return this.obstacles()
+  }
+  get cover() {
+    return this.getCover()
+  }
+  get enemies() {
+    return this.targets()
+  }
+
+  spawn({ x, z, angle, weapon = null }) {
+    if (![x, z].every(Number.isFinite)) throw new TypeError('无效的玩家位置')
+    if (weapon !== null && !Object.hasOwn(weapons, weapon)) throw new RangeError('未知武器 ' + weapon)
+    if (this.players.length >= 2 || this.solid(x, z)) return
+    const player = person(x, z, angle, weapon)
+    this.players.push(player)
+    this.controllers.set(player, new PlayerController(this, player))
+    return player
+  }
+
+  character(entity) {
+    return this.controllers.get(entity) ?? this.targetBody?.(entity)
+  }
+
+  async changeSkin(player, id) {
+    const controller = this.controllers.get(player)
+    if (!controller || !this.library) return false
+    const version = ++controller.skinVersion
+    await this.library.load(id)
+    if (version !== controller.skinVersion) return false
+    if (controller.renderer && !(await controller.renderer.setSkin(id))) return false
+    if (version !== controller.skinVersion) return false
+    player.skin = id
+    return true
+  }
+
+  update(dt, inputs = []) {
+    if (!Number.isFinite(dt) || dt <= 0) return
+    this.elapsed += dt
+    this.players.forEach((p, i) => this.character(p).updatePlayer(inputs[i] || {}, dt))
+  }
+
+  move(a, dx, dz, dt) {
+    const { x, z } = a
+    if (this.players.length === 2) {
+      const partner = this.players.find((p) => p !== a)
+      const gap = distance(a, partner)
+      // Keep the shared camera close enough to aim, even when one partner is down.
+      if (gap > 13 && distance({ x: x + dx, z: z + dz }, partner) > gap) {
+        dx = 0
+        dz = 0
+      }
+    }
+    if (!this.solid(x + dx, z)) a.x += dx
+    if (!this.solid(a.x, z + dz)) a.z += dz
+    this.character(a).moved(a.x - x, a.z - z, dt)
+  }
+}

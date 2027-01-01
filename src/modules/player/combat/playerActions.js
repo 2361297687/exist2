@@ -1,8 +1,8 @@
 import { beginReload, advanceReload } from './reload.js'
 import { advanceSaw } from './chainsaw.js'
 import { advanceMelee, startSwing } from './melee.js'
-import { fire } from '../../modules/combat/ballistics.js'
-import { kick } from '../../modules/combat/targeting.js'
+import { fire } from '../../combat/ballistics.js'
+import { kick } from '../../combat/targeting.js'
 import { playerStep } from '../movement/motion.js'
 import { weapons } from '../configs/weapons.js'
 export function shoot(game, p, w, sight) {

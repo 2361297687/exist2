@@ -1,12 +1,10 @@
 import { advanceZombie, drawZombie, recycle } from '../../modules/zombie/rendering/actor.js'
 import { Vector3 } from 'three'
-import { applyMotion } from '../animation/playerLayers.js'
-import { equip } from './characterEquipment.js'
+import { drawPlayer } from '../../modules/player/rendering/actor.js'
 import { addShadow, castShadow } from './characterShadow.js'
 import { group } from '../../art.js'
 import { mountSkin, swapSkin } from '../model/characterSkin.js'
 import { motionId } from '../configs/characterIds.js'
-import { applyImpact } from '../animation/characterImpact.js'
 
 export class CharacterRenderer {
   constructor(scene, a, second, library, initialSkin) {
@@ -49,9 +47,6 @@ export class CharacterRenderer {
   update(a, t) {
     this.model.userData.poseVersion = (this.model.userData.poseVersion ?? 0) + 1
     if (a.monster) return drawZombie(this, a, t, castShadow)
-    applyMotion(this, a, t)
-    equip(this, a)
-    applyImpact(this, a)
-    castShadow(this, a, Math.min(1, a.dead * 3.5))
+    return drawPlayer(this, a, t, castShadow)
   }
 }

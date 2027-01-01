@@ -4,9 +4,9 @@ import { Vector3 } from 'three'
 import { actorFor } from './rig.js'
 
 import { Game, weapons } from '../src/game.js'
-import { meleeFrame, tools } from '../src/characters/combat/melee.js'
-import { sawFrame } from '../src/characters/combat/chainsaw.js'
-import { startPose } from '../src/characters/movement/motion.js'
+import { meleeFrame, tools } from '../src/modules/player/combat/melee.js'
+import { sawFrame } from '../src/modules/player/combat/chainsaw.js'
+import { startPose } from '../src/modules/player/movement/motion.js'
 
 const dt = 1 / 120
 function fixture(weapon = 'Bat') {

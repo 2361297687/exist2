@@ -5,7 +5,7 @@ import { Game, weapons } from '../src/game.js'
 import { damageScale } from '../src/modules/combat/ballistics.js'
 import { capture, sightLine, reticle } from '../src/modules/combat/targeting.js'
 import { rigFor } from './rig.js'
-import { startPose } from '../src/characters/movement/motion.js'
+import { startPose } from '../src/modules/player/movement/motion.js'
 import { impactFrame } from '../src/modules/physics/impact.js'
 
 function rangeTest() {

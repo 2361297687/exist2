@@ -4,9 +4,9 @@
 
 | 文件 | 三角面 | 动作 |
 | --- | ---: | --- |
-| [玩家](player/survivor.glb) | 8,832 | Idle、Walk、PistolAim、BatSwing、Hit、Resist 及下列 23 段补充动作 |
+| [玩家](../src/modules/player/models/survivor.glb) | 8,832 | Idle、Walk、PistolAim、BatSwing、Hit、Resist 及下列 23 段补充动作 |
 | [撕咬型丧尸](../src/modules/zombie/types/biter/biter.glb) | 6,804 | Idle、Walk、Claw、Grab、Bite |
-| [同伴](player/partner.glb) | 8,832 | Idle、Walk、PistolAim、BatSwing、Hit、Resist 及下列 23 段补充动作 |
+| [同伴](../src/modules/player/models/partner.glb) | 8,832 | Idle、Walk、PistolAim、BatSwing、Hit、Resist 及下列 23 段补充动作 |
 | [冲锋](../src/modules/zombie/types/runner/runner.glb) | 7,476 | Idle、Walk、Run、Tackle |
 | [跛行](../src/modules/zombie/types/limper/limper.glb) | 7,484 | Idle、Walk、Claw |
 | [跃扑](../src/modules/zombie/types/stalker/stalker.glb) | 6,332 | Idle、Walk、Pounce |
@@ -70,7 +70,7 @@
 | 丧尸 | Grab | 0.61 秒 | 双臂张开向前合拢，末帧无缝进入 Bite |
 | 丧尸 | Bite | 1.18 秒 | 固定两侧抓点，仰头张口、前压咬合、回拉 |
 
-上表为 GLB 原始时间和参考步幅。游戏中通过 Esc → 移动设置调整参数，只影响本局和后续游戏的播放，独立预览仍采用原始时长。游戏内玩家的 16 个移动片段按同一相位混合。每次模拟根据实际位移除以双步长度推进相位，默认向前行走约 1.35 周期/秒，奔跑约 1.50 周期/秒。玩家八向步长见 `src/characters/configs/strides.js`，各类丧尸的步幅和动作周期见 `src/modules/zombie/types/` 下各自的 `animation.js`。身高变化已烘焙在 pelvis 上。武器网格由预览页挂载，独立文件仅含握持动作和挂点轨迹。
+上表为 GLB 原始时间和参考步幅。游戏中通过 Esc → 移动设置调整参数，只影响本局和后续游戏的播放，独立预览仍采用原始时长。游戏内玩家的 16 个移动片段按同一相位混合。每次模拟根据实际位移除以双步长度推进相位，默认向前行走约 1.35 周期/秒，奔跑约 1.50 周期/秒。玩家八向步长见 `src/modules/player/configs/strides.js`，各类丧尸的步幅和动作周期见 `src/modules/zombie/types/` 下各自的 `animation.js`。身高变化已烘焙在 pelvis 上。武器网格由预览页挂载，独立文件仅含握持动作和挂点轨迹。
 
 Grab 单次播放后保持末帧，接续循环 Bite。双人预览的“互动 · 抓住并持续撕咬”同时混入玩家的 Resist，进入抓持后两段动作同周期运行。预览按固定角色间距 0.768 米对齐。实际游戏中面对不同身高和位置的目标，还需要实时校正接触点。
 

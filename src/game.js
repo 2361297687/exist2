@@ -1,10 +1,7 @@
 import { ZombieSystem } from './modules/zombie/ZombieSystem.js'
 import { Encounters } from './encounters.js'
-import { movementSettings } from './characters/configs/movement.js'
-import { PlayerController } from './characters/playerController.js'
-import { PoseSampler } from './characters/animation/poseSampler.js'
-import { person } from './characters/characterState.js'
-import { weapons } from './characters/configs/weapons.js'
+import { PlayerSystem } from './modules/player/PlayerSystem.js'
+import { weapons } from './modules/player/configs/weapons.js'
 import { distance, ray } from './spatial.js'
 export { weapons, distance }
 // World coordinates are metres. The camera looks toward +X and -Z.
@@ -112,18 +109,31 @@ function field(player, blocked) {
 export class Game {
   constructor(random = Math.random, options = {}) {
     const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
-    this.movement = movementSettings(options.movement)
-    this.controllers = new WeakMap()
-    this.poses = options.library ? new PoseSampler(options.library) : null
     this.cover = options.cover
     this.random = random
     this.fullGame = fullGame && !rangeTest
     this.rangeTest = rangeTest
     this.brokenGlass = new WeakMap()
     const weapon = Object.hasOwn(weapons, rangeWeapon) ? rangeWeapon : 'Revolver'
-    this.players = [rangeTest ? person(door.x + 1, door.z, Math.PI / 4, weapon) : person(8.76, 2.56)]
-    this.character(this.players[0])
-    this.events = []
+    this.setDoor(rangeTest)
+    this.playerSystem = new PlayerSystem({
+      movement: options.movement,
+      library: options.library,
+      random: () => this.random(),
+      solid: (x, z) => this.solid(x, z),
+      obstructed: (a, b) => this.obstructed(a, b),
+      use: (p) => this.use(p),
+      blocks: () => this.blocks,
+      cover: () => this.cover,
+      brokenGlass: this.brokenGlass,
+      targets: () => this.enemies,
+      targetBody: (a) => this.zombies.character(a),
+      damage: (...args) => this.damage(...args),
+      emitNoise: (p, r) => this.emitNoise(p, r),
+    })
+    this.playerSystem.spawn(
+      rangeTest ? { x: door.x + 1, z: door.z, angle: Math.PI / 4, weapon } : { x: 8.76, z: 2.56 },
+    )
     this.time = 900
     this.elapsed = 0
     this.zombies = new ZombieSystem({
@@ -142,8 +152,23 @@ export class Game {
     this.encounters = new Encounters(this.zombies, door)
     this.started = rangeTest
     this.end = ''
-    this.setDoor(rangeTest)
     if (rangeTest) this.encounters.range(weapon)
+  }
+
+  get players() {
+    return this.playerSystem.players
+  }
+  get movement() {
+    return this.playerSystem.movement
+  }
+  set movement(settings) {
+    this.playerSystem.movement = settings
+  }
+  get events() {
+    return this.playerSystem.events
+  }
+  set events(queue) {
+    this.playerSystem.events = this.zombies.events = queue
   }
 
   setDoor(open) {
@@ -167,11 +192,8 @@ export class Game {
     for (let k = 0; k < 16; k++) {
       const x = p.x + Math.sin(k) * 1.2,
         z = p.z + Math.cos(k) * 1.2
-      if (this.solid(x, z) || (!this.open && x > 14 !== p.x > 14)) continue
-      const ally = person(x, z, undefined, this.started ? 'Pistol' : null)
-      this.players.push(ally)
-      this.character(ally)
-      break
+      if (!this.open && x > 14 !== p.x > 14) continue
+      if (this.playerSystem.spawn({ x, z, weapon: this.started ? 'Pistol' : null })) break
     }
   }
 
@@ -247,20 +269,7 @@ export class Game {
 
   move(a, dx, dz, dt) {
     if (a.monster) return this.zombies.move(a, dx, dz, dt)
-    const x = a.x,
-      z = a.z
-    if (this.players.length === 2) {
-      const partner = this.players.find((p) => p !== a)
-      const gap = distance(a, partner)
-      // Keep the shared camera close enough to aim, even when one partner is down.
-      if (gap > 13 && distance({ x: x + dx, z: z + dz }, partner) > gap) {
-        dx = 0
-        dz = 0
-      }
-    }
-    if (!this.solid(x + dx, z)) a.x += dx
-    if (!this.solid(a.x, z + dz)) a.z += dz
-    this.character(a).moved(a.x - x, a.z - z, dt)
+    this.playerSystem.move(a, dx, dz, dt)
   }
 
   obstructed(origin, target) {
@@ -299,8 +308,7 @@ export class Game {
 
   character(a) {
     if (a.monster) return this.zombies.character(a)
-    if (!this.controllers.has(a)) this.controllers.set(a, new PlayerController(this, a))
-    return this.controllers.get(a)
+    return this.playerSystem.character(a)
   }
 
   player(p, input, dt) {
@@ -319,7 +327,7 @@ export class Game {
   tick(dt, inputs = []) {
     if (this.end || dt <= 0) return
     this.elapsed += dt
-    this.players.forEach((p, i) => this.player(p, inputs[i] || {}, dt))
+    this.playerSystem.update(dt, inputs)
     if (this.end || (!this.started && !this.zombies.hasTests)) return
     if (this.started && !this.rangeTest) this.time = Math.max(0, this.time - dt)
     if (!this.time) {

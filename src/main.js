@@ -1,6 +1,6 @@
 import { loadZombies, zombieMenu } from './modules/zombie/settings/menu.js'
 import { stateLabels } from './modules/zombie/settings/testing.js'
-import { loadMovement, movementMenu } from './movementMenu.js'
+import { loadMovement, movementMenu } from './modules/player/settings/movementMenu.js'
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
 import { skinNames } from './characters/configs/characterIds.js'
@@ -31,7 +31,7 @@ const closeZombies = zombieMenu(
   },
 )
 const closeMovement = movementMenu(
-  () => game,
+  () => game.playerSystem,
   () => showOverlay(false),
 )
 
@@ -136,7 +136,10 @@ async function changeAppearance(file) {
       costume.value = id
     }
     const applied = await Promise.all(
-      actors.map((o) => (o.entity.monster ? game.zombies.changeSkin(o.entity, id) : o.setSkin(id))),
+      actors.map(({ entity }) => {
+        const system = entity.monster ? game.zombies : game.playerSystem
+        return system.changeSkin(entity, id)
+      }),
     )
     if (applied.some(Boolean)) {
       if (paused) view.draw(game, 0)

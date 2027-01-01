@@ -5,7 +5,7 @@ import { Game, weapons, door } from '../src/game.js'
 import { behaviours, attacks } from '../src/modules/zombie/combat/infected.js'
 import { actorFor } from './rig.js'
 import { impactFrame } from '../src/modules/physics/impact.js'
-import { startPose } from '../src/characters/movement/motion.js'
+import { startPose } from '../src/modules/player/movement/motion.js'
 
 const dt = 1 / 120
 

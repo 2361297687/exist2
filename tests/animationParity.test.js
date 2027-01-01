@@ -6,7 +6,7 @@ import { Game } from '../src/game.js'
 import { boneNames } from '../src/modules/character/humanoid.js'
 import { attacks } from '../src/modules/zombie/combat/infected.js'
 import { sampleClip } from '../src/modules/animation/index.js'
-import { startPose } from '../src/characters/movement/motion.js'
+import { startPose } from '../src/modules/player/movement/motion.js'
 
 // Deliberately independent playback paths: the lab uses AnimationMixer,
 // gameplay samples at the absolute simulation phase.

@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { Game } from '../src/game.js'
-import { movementSettings, movementDefaults } from '../src/characters/configs/movement.js'
-import { advanceMotion, playerStep, startPose } from '../src/characters/movement/motion.js'
+import { movementSettings, movementDefaults } from '../src/modules/player/configs/movement.js'
+import { advanceMotion, playerStep, startPose } from '../src/modules/player/movement/motion.js'
 import { actorFor } from './rig.js'
 
 const dt = 1 / 120

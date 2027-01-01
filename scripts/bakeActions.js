@@ -8,13 +8,13 @@ import {
   runLengths,
   playerPace,
   authoredGait,
-} from '../src/characters/configs/strides.js'
+} from '../src/modules/player/configs/strides.js'
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
 import { boneNames, rigParts, joints } from '../src/modules/character/humanoid.js'
-import { weapons } from '../src/characters/configs/weapons.js'
-import { reloadFrame } from '../src/characters/combat/reload.js'
+import { weapons } from '../src/modules/player/configs/weapons.js'
+import { reloadFrame } from '../src/modules/player/combat/reload.js'
 const checking = process.argv.includes('--check')
 async function output(path, bytes) {
   if (!checking) return writeFile(path, bytes)
@@ -347,7 +347,7 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
   const type = zombieGait[id] ? id : null
   const file = type
     ? `src/modules/zombie/types/${zombieGait[id].id}/${zombieGait[id].id}.glb`
-    : 'models/player/' + id + '.glb'
+    : 'src/modules/player/models/' + id + '.glb'
   const data = await readFile(file)
   const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(data).buffer, '')
   const end = 20 + data.readUInt32LE(12)
@@ -512,7 +512,7 @@ const tools = new Set(
     .filter(Boolean),
 )
 async function collisionPaths(id) {
-  const file = await readFile('models/player/' + id + '.glb')
+  const file = await readFile('src/modules/player/models/' + id + '.glb')
   const { animations } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '')
   const paths = {}
   for (const name of tools) {
@@ -556,4 +556,4 @@ async function collisionPaths(id) {
 }
 const reference = await collisionPaths('survivor')
 if (reference !== (await collisionPaths('partner'))) throw Error('Player melee tracks diverge')
-await output('src/characters/combat/weaponPaths.json', reference)
+await output('src/modules/player/combat/weaponPaths.json', reference)

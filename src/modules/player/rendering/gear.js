@@ -1,5 +1,5 @@
-import { group, box, cyl, rod, loft, ring, batch, PI } from '../../art.js'
-import { finish } from '../../surfaces.js'
+import { group, box, cyl, rod, loft, ring, batch, PI } from '../../../art.js'
+import { finish } from '../../../surfaces.js'
 import { sawModel } from './sawModel.js'
 import { weapons } from '../configs/weapons.js'
 
