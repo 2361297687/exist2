@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { group, box, glow, mesh, PI, flat, rod, cyl, batch, decal, cloud } from './art.js'
+import { group, box, glow, mesh, PI, sign, flat, rod, cyl, batch, decal, cloud } from './art.js'
 import { firearm } from './characters/rendering/gear.js'
 import { finish } from './surfaces.js'
 import { door, sawBench } from './game.js'
@@ -115,6 +115,9 @@ export function house(scene, textures, cover) {
   section(6.06, 0.012, 0.334, 10.08, 0.94, 1.517)
   section(3.67, 0.01, 5.56, 5.54, 0.94, 6.665)
   section(11.71, 0.01, 7.28, 13.47, 0.58, 8.31)
+  const exit = sign(root, 13.612, 2.99, 4.45, 1.13, 0.46, '出 口', '#213a33', '#e7eed6')
+  exit.rotation.y = -PI / 2
+  exit.material.transparent = true
   const doorMesh = section(13.66, 0, 3.3, 13.78, 2.61, 5.2, wall)
   doorMesh.geometry.translate(-door.x, 0, -3.3)
   doorMesh.position.set(door.x, 0, 3.3)
@@ -196,6 +199,7 @@ export function house(scene, textures, cover) {
     // including when one of the two players stays inside.
     const reveal = game.players.every((p) => p.x > 13.35) ? 1 : Math.min(1, doorMesh.rotation.y)
     wall.opacity = reveal < 0.001 ? 1 : 1 - 0.86 * reveal
+    exit.material.opacity = 1 - reveal
     wall.depthWrite = wall.opacity === 1
     for (const { anchor, name } of tools) anchor.visible = !game.players.some((p) => p.weapon === name)
     light.material.opacity = 0.14 + 0.013 * Math.sin(game.elapsed * 18)

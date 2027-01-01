@@ -257,10 +257,10 @@ export class Game {
   interaction(p) {
     if (p.hp <= 0 || p.grabbedBy) return
     const down = this.players.find((a) => a.hp <= 0 && distance(a, p) < 1.55)
-    if (down) return { ...down, name: 'Revive', target: down, y: 1 }
+    if (down) return { ...down, name: '救起同伴', target: down, y: 1 }
     if (!this.rangeTest && distance(p, door) < 2.05)
-      return { ...door, name: this.open ? 'Close door' : 'Open door', y: 2.65 }
-    if (this.started && distance(p, stop) < 2.5) return { ...stop, name: 'Board 310', y: 2 }
+      return { ...door, name: this.open ? '关门' : '开门', y: 2.65 }
+    if (this.started && distance(p, stop) < 2.5) return { ...stop, name: '登上 310 路电车', board: true, y: 2 }
     return racks
       .filter((r) => distance(r, p) < 2.12 && !this.players.some((a) => a.weapon === r.name))
       .sort((a, b) => distance(p, a) - distance(p, b))[0]
@@ -271,7 +271,7 @@ export class Game {
     if (!item) return
     if (item.target) {
       this.character(item.target).revive()
-    } else if (item.name === 'Board 310') {
+    } else if (item.board) {
       this.end = 'escaped'
     } else if (weapons[item.name]) {
       this.character(p).equip(item.name)

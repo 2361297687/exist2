@@ -27,12 +27,12 @@ function start(g) {
   return p
 }
 
-test('unarmed players can open the exit, jog through and start the street encounter only once', () => {
+test('unarmed players can open the exit, walk through and start the street encounter only once', () => {
   const g = session()
   const p = g.players[0]
   for (let i = 0; i < 180 && p.z < door.z - 0.2; i++) g.tick(1 / 90, [{ dz: 1 }])
-  for (let i = 0; i < 270 && p.x < door.x - 0.9; i++) g.tick(1 / 90, [{ dx: 1 }])
-  assert.equal(g.interaction(p).name, 'Open door')
+  for (let i = 0; i < 480 && p.x < door.x - 0.9; i++) g.tick(1 / 90, [{ dx: 1 }])
+  assert.equal(g.interaction(p).name, '开门')
   assert.equal(g.started, false)
   assert.equal(g.time, 900)
   g.tick(1 / 90, [{ use: true }])
@@ -44,7 +44,7 @@ test('unarmed players can open the exit, jog through and start the street encoun
   assert.ok(p.x > door.x + 0.5)
   assert.equal(p.weapon, null)
   assert.ok(g.time < 899)
-  assert.equal(g.interaction(p).name, 'Close door')
+  assert.equal(g.interaction(p).name, '关门')
   g.use(p)
   assert.equal(g.open, false)
   g.use(p)
@@ -173,7 +173,7 @@ test('traverse the complete route with live pursuers, then board the streetcar',
         .filter((a) => a.hp > 0 && distance(p, a) < 6)
         .sort((a, b) => distance(p, a) - distance(p, b))[0]
       const angle = enemy ? Math.atan2(enemy.x - p.x, enemy.z - p.z) : undefined
-      g.tick(1 / 90, [{ dx: (x - p.x) / d, dz: (z - p.z) / d, angle, fire: !!enemy }])
+      g.tick(1 / 90, [{ dx: (x - p.x) / d, dz: (z - p.z) / d, angle, run: d > 1.1, fire: !!enemy }])
     }
     assert.ok(distance(p, { x, z }) < 0.1, JSON.stringify({ x, z, at: [p.x, p.z], hp: p.hp, end: g.end }))
   }

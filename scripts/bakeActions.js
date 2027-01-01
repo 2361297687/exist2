@@ -1,6 +1,12 @@
 // Refit locomotion on the existing GLB timelines and regenerate supplemental
 // player actions. Keep mesh, textures and non-locomotion clips intact.
-import { infectedCycle, headings, jogLengths, jogPace } from '../src/characters/configs/strides.js'
+import {
+  infectedCycle,
+  headings,
+  walkLengths,
+  runLengths,
+  playerPace,
+} from '../src/characters/configs/strides.js'
 import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
@@ -105,39 +111,43 @@ const zombieGait = {
   weaver: [0.46, 0.097, 0.041, 0.854],
 }
 // The feet move in two parallel lanes fixed to the direction of travel.
-// A diagonal is a rotated jog or backpedal with the same lane spacing.
+// A diagonal is a rotated stride or backpedal with the same lane spacing.
 function playerStride(rig, name, t) {
   const side = name.endsWith('Left') ? 1 : name.endsWith('Right') ? -1 : 0
   const back = name.includes('Back')
-  const direction = headings.find(([, clip]) => name === clip)[0]
-  const length = jogLengths[direction]
+  const run = name.startsWith('Run')
+  const direction = headings.find(([, walk, sprint]) => name === (run ? sprint : walk))[0]
+  const length = (run ? runLengths : walkLengths)[direction]
   const shuffle = direction === 'side'
   const yaw = shuffle ? 0 : (side * (back ? -1 : 1) * PI) / 4
   const wave = t * tau
-  // Each foot releases before the other lands. Load the supporting leg
-  // halfway through contact, then extend it into a short flight.
-  const contact = shuffle ? 0.164 : back ? 0.35 : 0.36
+  // A walk has double support around each heel strike. A run loads
+  // the stance leg sooner, leaving a flight interval before the next step.
+  const contact = shuffle ? (run ? 0.125 : 0.235) : run ? 0.26 : back ? 0.55 : 0.57
   const lean = cos(wave - PI * contact)
-  const load = cos(2 * (wave - PI * contact))
-  const rhythm = shuffle ? sin(wave - 0.16) : (back ? -1 : 1) * cos(wave + 0.09)
+  const load = run || shuffle ? cos(2 * (wave - PI * contact)) : cos(2 * wave + 0.03)
+  const rhythm = shuffle ? sin(wave - 0.16) : (back ? -1 : 1) * cos(wave + (run ? 0.51 : -0.15))
   const feet = [-1, 1].map((s) => {
     const phase = (t + (s < 0 ? 0.5 : 0)) % 1
     const u = MathUtils.clamp((phase - contact) / (1 - contact), 0, 1)
     if (shuffle) {
       // Anchor the supporting foot through landing and push-off. The other
       // foot follows its arc at a varying separation, then takes the load.
-      const lift = sin(PI * u) ** 1.52
+      const lift = sin(PI * u) ** (run ? 1.44 : 1.23)
       const clock = ((phase - contact / 2 + 1.5) % 1) - 0.5
       const planted = -length * clock
       const following = -length * (clock - Math.sign(clock) * 0.5) - 0.2 * sin(tau * clock)
-      const x = s * 0.1825 + side * MathUtils.lerp(planted, following, ease(Math.abs(clock), 0.14, 0.36))
+      const x =
+        s * 0.1825 +
+        side *
+          MathUtils.lerp(planted, following, ease(Math.abs(clock), run ? 0.105 : 0.18, run ? 0.395 : 0.32))
       return placeFoot(
         s,
         x,
         -s * side * 0.058 - lift ** 1.5 * 0.105,
         s * 0.026,
         0.35 * lift ** 1.8,
-        0.098 * lift,
+        (run ? 0.138 : 0.08) * lift,
       )
     }
 
@@ -147,14 +157,21 @@ function playerStride(rig, name, t) {
     const landing = ease(phase, 0.83, 0.995) + 1 - ease(phase, 0, 0.085)
     const recovery = sin(PI * u) ** 1.4
     let pitch, lift, along
-    if (back) {
+    if (!run) {
+      const heel = ease(phase, 0.85, 0.992) + 1 - ease(phase, 0, 0.108)
+      pitch = back
+        ? 0.265 * heel + 0.29 * pulse(u, 0, 0.66, 1)
+        : 0.83 * pulse(phase, 0.36, 0.635, 0.84) - 0.22 * heel
+      lift = (back ? 0.08 : 0.052) * recovery
+      along = back ? -stride - 0.029 : stride - 0.101
+    } else if (back) {
       pitch = 0.31 * landing + 0.38 * pulse(u, 0, 0.69, 1)
-      lift = 0.121 * recovery
+      lift = 0.18 * recovery
       along = -stride - 0.033
     } else {
-      pitch = 0.95 * pulse(phase, 0.208, 0.49, 0.837) - 0.13 * landing
-      lift = 0.158 * recovery * (1 + 0.32 * cos(PI * u))
-      along = stride - 0.094 - 0.086 * pulse(u, 0, 0.34, 0.8)
+      pitch = 1.14 * pulse(phase, 0.12, 0.44, 0.815) - 0.13 * landing
+      lift = 0.228 * recovery * (1 + 0.32 * cos(PI * u))
+      along = stride - 0.092
     }
     const across = s * (back ? 0.092 : 0.078)
     return placeFoot(
@@ -166,12 +183,12 @@ function playerStride(rig, name, t) {
       lift,
     )
   })
-  const sway = 0.019 * lean
-  const height = shuffle ? 0.889 : 0.907
-  const pos = vec(sway * cos(yaw), height - load * (shuffle ? 0.025 : 0.032), -sway * sin(yaw))
+  const sway = (run ? 0.019 : 0.025) * lean
+  const height = shuffle ? 0.889 : run ? 0.894 : 0.931
+  const pos = vec(sway * cos(yaw), height - load * (run ? 0.039 : 0.018), -sway * sin(yaw))
   const hip = rot(0.016, yaw - 0.1 * rhythm, 0.023 * lean)
   const chest = rot(
-    (back ? 0.068 : 0.122) + 0.012 * load,
+    (run ? (back ? 0.075 : 0.165) : 0.055) + 0.012 * load,
     yaw * 0.34 + 0.125 * rhythm,
     -0.017 * lean - side * 0.045,
   )
@@ -180,7 +197,12 @@ function playerStride(rig, name, t) {
   for (const l of rig.limbs) {
     const s = l.s
     const swing = s * rhythm * (shuffle ? 0.64 : 1)
-    l.arm.quaternion.copy(rot(0.452 + 0.51 * swing, s * 0.047, s * (0.128 - 0.052 * swing)))
+    if (!run) {
+      l.arm.quaternion.copy(rot(0.128 + 0.35 * swing, s * 0.052, s * (0.103 - 0.038 * swing)))
+      l.fore.rotation.set(-0.376 + 0.125 * swing - 0.06 * s * sin(wave - 0.26), 0, 0)
+      continue
+    }
+    l.arm.quaternion.copy(rot(0.452 + 0.64 * swing, s * 0.047, s * (0.128 - 0.052 * swing)))
     l.fore.rotation.set(-1.25 + 0.187 * swing - 0.081 * s * sin(wave - 0.24), 0, 0)
   }
 }
@@ -226,14 +248,14 @@ function gait(rig, name, t, type) {
 }
 
 // Match the model viewer to a full-input stride in the game.
-const jogTimes = Object.fromEntries(
-  headings.map(([direction, clip], i) => {
-    const angle = (i * PI) / 4
-    return [clip, jogLengths[direction] / jogPace(cos(angle), sin(angle))]
-  }),
-)
+const gaitTimes = {}
+for (const [i, [direction, walk, run]] of headings.entries()) {
+  const angle = (i * PI) / 4
+  gaitTimes[walk] = walkLengths[direction] / playerPace(cos(angle), sin(angle), false)
+  gaitTimes[run] = runLengths[direction] / playerPace(cos(angle), sin(angle), true)
+}
 const actions = {
-  ...Object.fromEntries(headings.slice(1).map(([, clip]) => [clip, jogTimes[clip]])),
+  ...Object.fromEntries(Object.entries(gaitTimes).filter(([name]) => name !== 'Walk')),
   RifleAim: 3.55,
   PistolReload: 1.8,
   RifleReload: 2.1,
@@ -246,8 +268,8 @@ const actions = {
 function frame(rig, name, t, duration, source) {
   const socket = rig.socket
   const wave = t * tau
-  if (Object.hasOwn(jogTimes, name)) {
-    source('Jog', t)
+  if (Object.hasOwn(gaitTimes, name)) {
+    source('Walk', t)
     return gait(rig, name, t)
   }
   const axe = name === 'AxeSwing',
@@ -385,7 +407,7 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
   // Existing clips use separate, tightly packed float accessors. Replace only
   // the chosen channels in place so successive bakes never accumulate data.
   for (const clip of doc.animations.filter((a) =>
-    type ? a.name === 'Walk' || a.name === 'Run' : a.name === 'Jog',
+    type ? a.name === 'Walk' || a.name === 'Run' : a.name === 'Walk',
   )) {
     const tracks = []
     for (const { sampler, target } of clip.channels) {
@@ -399,10 +421,10 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
           view.byteStride ||
           view.byteLength !== input.count * 4
         )
-          throw Error('Unexpected jog timeline ' + file)
+          throw Error('Unexpected walk timeline ' + file)
         const times = Float32Array.from(
           { length: input.count },
-          (_, i) => (jogTimes[clip.name] * i) / (input.count - 1),
+          (_, i) => (gaitTimes[clip.name] * i) / (input.count - 1),
         )
         input.max = [times.at(-1)]
         blocks[0].set(new Uint8Array(times.buffer), view.byteOffset)
@@ -450,7 +472,7 @@ for (const id of ['survivor', 'partner', ...Object.keys(zombieGait)]) {
       )
       const channels = boneNames.map((k) => [k, 'quaternion', []])
       channels.push(['pelvis', 'position', []])
-      if (!Object.hasOwn(jogTimes, name))
+      if (!Object.hasOwn(gaitTimes, name))
         channels.push(['weaponSocket', 'position', []], ['weaponSocket', 'quaternion', []])
       for (let i = 0; i <= count; i++) {
         frame(rig, name, i / count, duration, sample)
@@ -520,11 +542,11 @@ async function collisionPaths(id) {
   const chest = vec(...joints.find(([name]) => name === 'chest').slice(2))
   paths.anchors = {}
   for (const clip of animations) {
-    if (!paths[clip.name] && clip.name !== 'Idle' && !Object.hasOwn(jogTimes, clip.name)) continue
+    if (!paths[clip.name] && clip.name !== 'Idle' && !Object.hasOwn(gaitTimes, clip.name)) continue
     const sampler = (key) => clip.tracks.find((t) => t.name === 'pelvis.' + key).createInterpolant()
     const pos = sampler('position'),
       rot = sampler('quaternion')
-    const steps = clip.name === 'Idle' ? 1 : Math.round(clip.duration * 90)
+    const steps = clip.name === 'Idle' ? 1 : pos.parameterPositions.length - 1
     const out = (paths.anchors[clip.name] = [])
     for (let i = 0; i <= steps; i++) {
       const t = (clip.duration * i) / steps

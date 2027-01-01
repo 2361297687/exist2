@@ -9,7 +9,7 @@
   color: #f4e4c4;
   background: #0b0b13;
   font:
-    16px Georgia,
+    16px Georgia, 'Noto Serif CJK SC', 'Songti SC', 'SimSun',
     'Times New Roman',
     serif;
 }
@@ -344,11 +344,15 @@ button:focus-visible {
     border-radius: 50%;
   }
   #touch button {
+    font-size: 13px;
     padding: 0;
     width: 42px;
     height: 42px;
     right: 6%;
     bottom: calc(11% + 111px);
+  }
+  #touch #run {
+    left: calc(7% + 27px);
   }
   #touch #reload {
     right: calc(7% + 60px);

@@ -22,7 +22,7 @@ function fixture(weapon = 'Bat') {
 
 test('a forward start, sudden reversal and release have distinct acceleration and braking phases', () => {
   const { tick, p } = fixture()
-  const speed = 2.75
+  const speed = 1.8
   tick(1, { dz: 1 })
   assert.ok(p.drive.z > 0 && p.drive.z < speed * 0.2)
   assert.ok(Math.abs(p.drive.z / dt - 19) < 1e-6)
@@ -200,7 +200,7 @@ test('GLB bat swing keeps the handle between both fists in both directions', () 
     }
   }
 })
-test('bat uses its authored carry and preserves the jogging lower body', () => {
+test('bat uses its authored carry and preserves the walking lower body', () => {
   const { p, tick } = fixture()
   const actor = actorFor(p)
   actor.update(p, 0)
@@ -208,7 +208,7 @@ test('bat uses its authored carry and preserves the jogging lower body', () => {
   const guard = actor.grip.quaternion.clone()
   tick(45, { dz: 1 })
   actor.update(p, 45 * dt)
-  assert.equal(actor.motion, 'Jog')
+  assert.equal(actor.motion, 'Walk')
   assert.equal(actor.equipmentMotion, 'BatSwing')
   assert.ok(guard.angleTo(actor.grip.quaternion) < 0.001)
 })
@@ -355,7 +355,7 @@ test('an axe keeps its finishing side even after a long pause', () => {
   assert.ok(meleeFrame(p).tip.x < p.x)
 })
 
-test('jogging keeps the same horizontal swing and switching to a gun cancels it', () => {
+test('walking keeps the same horizontal swing and switching to a gun cancels it', () => {
   const { game, p, tick } = fixture()
   tick(32, { dz: 1 })
   tick(1, { dz: 1, pressed: true })

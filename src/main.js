@@ -15,10 +15,12 @@ let game,
   paused = false,
   muted = false,
   previous = 0
+let touchRun = false
 let move = [0, 0],
   look = [0, 0]
 
 function resetInputs() {
+  touchRun = false
   keys.clear()
   pressed.clear()
   pointer.down = false
@@ -33,19 +35,20 @@ function showOverlay(value) {
   $('wardrobe').hidden = !!end
   if (value && !end) populateCharacters()
   $('title').textContent =
-    { escaped: 'Last ride home', fallen: 'You fell', missed: 'Last car missed' }[end] || 'Night Service'
+    {
+      escaped: '搭上末班车',
+      fallen: game.players.length === 1 ? '你倒下了' : '全员倒下',
+      missed: '错过末班车',
+    }[end] || '夜班末车'
   $('instructions').hidden = !!end
   $('resume').hidden = !!end
   $('join').hidden = !!end || game.rangeTest || game.players.length === 2
-  $('range').textContent = game.rangeTest ? 'New game' : 'Range test'
-  $('restart').textContent = game.rangeTest ? 'Reset range' : 'Restart'
+  $('range').textContent = game.rangeTest ? '返回主游戏' : '进入靶场'
+  $('restart').textContent = game.rangeTest ? '重置靶场' : '重新开始'
   $('chase').hidden = !!end || !game.holdTargets || !game.enemies.some((a) => a.hp > 0)
   $('instructions').lastElementChild.hidden = game.rangeTest
   $('summary').textContent = end
-    ? game.players.reduce((n, p) => n + p.kills, 0) +
-      ' infected down  ·  ' +
-      timer(900 - game.time) +
-      ' elapsed'
+    ? '击杀 ' + game.players.reduce((n, p) => n + p.kills, 0) + ' 只丧尸　·　用时 ' + timer(900 - game.time)
     : ''
   audio.update(muted || paused, game.started)
   document.body.style.cursor = value ? 'auto' : 'none'
@@ -65,7 +68,7 @@ function restart(rangeTest = game.rangeTest) {
 }
 function mute() {
   muted = !muted
-  $('mute').textContent = muted ? 'Sound off' : 'Sound on'
+  $('mute').textContent = muted ? '音效已关' : '音效已开'
   audio.update(muted || paused, game.started)
 }
 const subject = $('subject'),
@@ -89,7 +92,7 @@ function populateCharacters() {
     const label = skinNames[view.actors.get(a)?.behavior] ?? '丧尸'
     subject.add(
       new Option(
-        i + 1 + ' · ' + label + ' · ' + (a.hp > 0 ? Math.ceil(a.hp) + ' HP' : '倒地'),
+        i + 1 + ' · ' + label + ' · ' + (a.hp > 0 ? Math.ceil(a.hp) + ' 点生命' : '倒地'),
         game.players.length + i,
       ),
     )
@@ -116,7 +119,9 @@ async function changeAppearance(file) {
       $('skinState').textContent = '已应用 · ' + costume.selectedOptions[0].text
     }
   } catch (error) {
-    $('skinState').textContent = error.message
+    $('skinState').textContent = /[一-龥]/.test(error.message)
+      ? error.message
+      : '载入失败，请检查模型文件和网络连接'
   } finally {
     $('applySkin').disabled = $('importSkin').disabled = false
   }
@@ -189,6 +194,13 @@ $('game').onpointerdown = (e) => {
 window.addEventListener('pointerup', (e) => {
   if (e.pointerType !== 'touch') pointer.down = false
 })
+$('run').onpointerdown = (e) => {
+  $('run').setPointerCapture(e.pointerId)
+  touchRun = true
+}
+$('run').onlostpointercapture = () => {
+  touchRun = false
+}
 $('use').onpointerdown = () => {
   audio.start()
   pressed.add('KeyE')
@@ -208,7 +220,6 @@ for (const id of ['move', 'aim']) {
     else move = value
   }
   el.onpointerdown = (e) => {
-    audio.start()
     audio.start()
     el.setPointerCapture(e.pointerId)
     moveStick(e)
@@ -247,6 +258,9 @@ function inputs(p, i) {
   const fire = two ? keys.has('Period') : pointer.down
   return {
     ...dir,
+    run: two
+      ? keys.has('ShiftRight')
+      : touchRun || keys.has('ShiftLeft') || (game.players.length === 1 && keys.has('ShiftRight')),
     sight,
     angle,
     fire,
@@ -282,7 +296,7 @@ function ammo(el, p) {
       (_, i) => '<i class="' + ((i * w.capacity) / n >= p.ammo ? 'spent' : '') + '"></i>',
     ).join('') +
     '</span><small>' +
-    (p.loading ? 'Reloading ' + countdown + 's' : p.ammo ? '' : 'Empty') +
+    (p.loading ? '换弹中 ' + countdown + ' 秒' : p.ammo ? '' : '弹匣已空') +
     '</small>'
 }
 function prompt(el, p) {
@@ -304,33 +318,31 @@ function distances(p) {
     label.className = 'label'
     label.style.left = pos.x + 'px'
     label.style.top = pos.y + 'px'
-    label.textContent = distance(a, p).toFixed(1) + ' m · ' + Math.ceil(a.hp) + ' HP'
+    label.textContent = distance(a, p).toFixed(1) + ' 米 · ' + Math.ceil(a.hp) + ' 点生命'
   })
 }
 function hud() {
   const [p, q] = game.players
   const armed = p.weapon || q?.weapon
   const district =
-    p.x < 14 ? 'Safe house' : p.x >= 60 ? 'Spadina Ave' : p.z < 17 && p.x < 25 ? 'Waterloo Ter' : 'King ST W'
+    p.x < 14 ? '安全屋' : p.x >= 60 ? '士巴丹拿大道' : p.z < 17 && p.x < 25 ? '滑铁卢巷' : '国王西街'
   $('task').textContent = !game.started
     ? armed
-      ? 'Open the door when you are ready'
-      : 'Take a weapon or head straight to the exit'
+      ? '准备好后打开房门'
+      : '拿起武器，或直接开门离开'
     : distance(p, stop) < 5
-      ? 'Board the 310 streetcar'
-      : 'Get to the streetcar stop at Queen and Spadina'
+      ? '登上 310 路有轨电车'
+      : '前往皇后西街与士巴丹拿大道交口的车站'
   if (game.rangeTest || $('distances').childElementCount) distances(p)
   if (game.rangeTest)
     $('task').textContent =
-      game.holdTargets && game.enemies.some((a) => a.hp > 0)
-        ? 'G  Chase   ·   T  Reset range'
-        : 'T  Reset range'
+      game.holdTargets && game.enemies.some((a) => a.hp > 0) ? 'G 开始追击   ·   T 重置靶场' : 'T 重置靶场'
   if (game.rangeTest && p.weapon === 'Chainsaw')
-    $('task').textContent = 'Hold to cut   ·   ' + $('task').textContent
-  if (p.grabbedBy || q?.grabbedBy) $('task').textContent = 'Pull away or hit the infected to break free'
+    $('task').textContent = '按住攻击键切割   ·   ' + $('task').textContent
+  if (p.grabbedBy || q?.grabbedBy) $('task').textContent = '拉开距离或攻击丧尸来挣脱'
   $('clock').hidden = !game.started || game.rangeTest
   $('clock').textContent = timer(game.time)
-  $('district').textContent = game.rangeTest ? 'Firing range' : district
+  $('district').textContent = game.rangeTest ? '靶场' : district
   $('reticle').hidden = !pointer.active || !p.weapon
   const cross = reticle(p, pointer, innerHeight)
   const spread = spreadAngle(p, weapons[p.weapon])
@@ -406,6 +418,6 @@ try {
       restart,
     }
 } catch (error) {
-  $('loading').textContent = 'Unable to load Night Service. Check WebGL 2 and reload.'
+  $('loading').textContent = '加载失败，请检查浏览器是否支持 WebGL 2，然后刷新页面。'
   throw error
 }

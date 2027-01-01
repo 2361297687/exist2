@@ -139,14 +139,20 @@ for (const model of models) {
   model.mixer = new T.AnimationMixer(model.scene)
 }
 const labels = {
-  Jog: '小跑',
-  JogForwardLeft: '左前方小跑',
-  JogForwardRight: '右前方小跑',
-  JogBackLeft: '左后方小跑',
-  JogBackRight: '右后方小跑',
-  JogLeft: '向左侧跑',
-  JogRight: '向右侧跑',
-  JogBack: '后退小跑',
+  WalkForwardLeft: '左前方行走',
+  WalkForwardRight: '右前方行走',
+  WalkBackLeft: '左后方行走',
+  WalkBackRight: '右后方行走',
+  WalkLeft: '向左行走',
+  WalkRight: '向右行走',
+  WalkBack: '后退行走',
+  RunForwardLeft: '左前方奔跑',
+  RunForwardRight: '右前方奔跑',
+  RunBackLeft: '左后方奔跑',
+  RunBackRight: '右后方奔跑',
+  RunLeft: '向左奔跑',
+  RunRight: '向右奔跑',
+  RunBack: '后退奔跑',
   RifleAim: '长枪瞄准',
   PistolReload: '手枪换弹',
   RifleReload: '长枪换弹',
@@ -191,7 +197,7 @@ for (const [i, id] of ['left', 'right'].entries()) {
     model.mesh.geometry = asset.geometry()
     model.mesh.material = asset.material
     choices[0].clips[i] = asset.clips.get('Idle')
-    choices[1].clips[i] = asset.clips.get('Jog') ?? asset.clips.get('Walk')
+    choices[1].clips[i] = asset.clips.get('Walk')
     const time = seconds
     if (motion.selectedIndex < 2) select()
     seconds = time

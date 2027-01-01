@@ -252,7 +252,7 @@ function condenser(g, x, flip) {
 export function streetcar(parent, x, z, angle, length, sign) {
   const g = group(parent, x, 0, z)
   g.rotation.y = angle
-  const route = length > 15 ? '504 KING TO DUNDAS WEST' : '310  SPADINA'
+  const route = length > 15 ? '504 国王街往登打士西站' : '310 士巴丹拿线'
   const sections = length > 15 ? 4 : 1
   const size = (length - 2.2) / sections
   for (let i = 0; i < sections; i++) {

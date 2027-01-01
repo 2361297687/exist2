@@ -11,6 +11,7 @@ import {
   flat,
   ring,
   panel,
+  sign,
   glow,
   canvasMap,
   PI,
@@ -117,6 +118,7 @@ export function advertising(parent, tex, x, z) {
   box(g, iron, 0, 1.248, 0, 1.08, 2.496, 0.418, 0.048)
   box(g, metal, 0, 0.224, 0, 1.111, 0.45, 0.436)
   panel(g, photo(tex.poster), 0, 1.28, 0.216, 0.983, 1.575)
+  sign(g, 0, 0.665, 0.22, 0.984, 0.345, '夜间出行　注意安全', '#3b262c', '#f6e7dc')
   box(g, basalt, 0, 2.29, 0.201, 1.02, 0.445, 0.041)
   box(g, black, 0, 2.243, 0.225, 0.158, 0.09, 0.022)
   box(g, iron, 0, 2.54, 0, 1.128, 0.077, 0.463)

@@ -13,7 +13,7 @@ import { sightLine } from './characters/combat/targeting.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
-  const files = import.meta.glob(['../assets/*.webp', '!../assets/people.webp', '!../assets/detail.webp'], {
+  const files = import.meta.glob(['../assets/*.webp', '!../assets/people.webp', '!../assets/detail.webp', '!../assets/west.webp'], {
     eager: true,
     query: '?url',
     import: 'default',

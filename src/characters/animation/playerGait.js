@@ -4,6 +4,7 @@ import { headings, sector } from '../configs/strides.js'
 export function playerGait(g, sample) {
   const phase = (g.phase + 0.5) % 1
   const stride = g.stride ?? 1
+  const running = g.runWeight ?? 0
   const angle = sector(g)
   const first = Math.floor(angle)
   const fraction = angle - first
@@ -21,9 +22,10 @@ export function playerGait(g, sample) {
   }
   add('Idle', 1 - stride, 0)
   for (let k = 0; k < 2; k++) {
-    const [, clip] = headings[(first + k) % 8]
+    const [, walk, run] = headings[(first + k) % 8]
     const w = stride * (k ? fraction : 1 - fraction)
-    add(clip, w)
+    add(walk, w * (1 - running))
+    add(run, w * running)
   }
   return name
 }

@@ -122,6 +122,29 @@ export function canvasMap(w, h, paint) {
   tex.colorSpace = T.SRGBColorSpace
   return tex
 }
+export function sign(
+  g,
+  x,
+  y,
+  z,
+  width,
+  h,
+  text,
+  bg = '#1a1d28',
+  fg = '#eee5d5',
+  font = '"Microsoft YaHei", "PingFang SC", sans-serif',
+) {
+  const map = canvasMap(Math.round((128 * width) / h), 128, (ctx, w, h) => {
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = fg
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold ' + Math.min(87, Math.floor((w * 0.94) / text.length)) + 'px ' + font
+    ctx.fillText(text, w / 2, h * 0.53, w * 0.94)
+  })
+  return panel(g, new T.MeshBasicMaterial({ map }), x, y, z, width, h)
+}
 export function gradient(stops) {
   return canvasMap(128, 128, (ctx) => {
     const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)

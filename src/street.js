@@ -2,7 +2,7 @@ import { bikeRack, crossing, warehouse, advertising, garbage } from './streetDet
 import { car, streetcar } from './vehicles.js'
 import { finish } from './surfaces.js'
 import * as T from 'three'
-import { group, batch, box, cyl, oval, panel, rod, flat, glow, cloud, canvasMap, decal, PI } from './art.js'
+import { group, batch, box, cyl, oval, panel, rod, flat, glow, cloud, sign, decal, PI } from './art.js'
 import { cars, streetRacks, stop, tram, kiosk } from './game.js'
 import { firearm } from './characters/rendering/gear.js'
 
@@ -10,18 +10,6 @@ const dark = finish('steel', 0x1d1e26),
   metal = finish('steel', 0x494e58)
 const warm = flat(0xffda95),
   lamp = flat(0xfff5d9)
-function sign(g, x, y, z, width, h, text, bg = '#1a1d28', fg = '#eee5d5', font = 'Arial') {
-  const map = canvasMap(768, 128, (ctx, w, h) => {
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = fg
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = 'bold ' + Math.min(87, Math.ceil((w / text.length) * 1.45)) + 'px ' + font
-    ctx.fillText(text, w / 2, h * 0.53, w * 0.94)
-  })
-  return panel(g, new T.MeshBasicMaterial({ map }), x, y, z, width, h)
-}
 function shade(g, x, z, w, d, strength = 0.78) {
   return decal(g, cloud, 0x05040b, x, 0.009, z, w, d, strength)
 }
@@ -32,14 +20,23 @@ function store(parent, tex, x, z, angle, len, name, label) {
   box(g, finish('brick', 0x27232a), 0, h / 2, -1.22, len, h, 2.4)
   box(g, finish('brick', 0x29252d), 0, 5.88, -0.12, len, 0.64, 0.3)
   for (const y of [0.08, 3.8, 6.38, 9.44]) box(g, 0x34313a, 0, y, 0.064, len, 0.115, 0.25)
-  panel(g, new T.MeshBasicMaterial({ map: tex[name] }), 0, 1.87, 0.026, len - 0.16, 3.52).userData.cover =
-    'glass'
+  panel(
+    g,
+    new T.MeshBasicMaterial({ map: name === 'west' ? tex.market : tex[name] }),
+    0,
+    1.87,
+    0.026,
+    len - 0.16,
+    3.52,
+  ).userData.cover = 'glass'
   box(g, finish('steel', 0x262533), 0, 3.725, 0.134, len, 0.097, 0.429)
   if (name === 'west') {
     box(g, lamp, 0, 0.105, 0.064, len * 0.84, 0.09, 0.076)
     for (let i = -12; i <= 12; i++) box(g, dark, (i * len) / 28, 2.921, 0.082, 0.027, 0.256, 0.103)
   }
-  if (label) sign(g, 0, 3.202, 0.222, len - 0.15, 0.638, label)
+  if (name === 'west') label = '国王西街 620 号'
+  if (name === 'pub') label = '国王街酒馆'
+  if (label) sign(g, 0, 3.202, 0.222, len - 0.15, 0.86, label)
   for (let i = 0; i <= 4; i++) box(g, dark, -len / 2 + (i * len) / 4, 1.55, 0.064, 0.054, 3.1, 0.075)
   for (const x of [-len / 2 + 0.08, len / 2 - 0.08]) {
     box(g, finish('masonry', 0x36333e), x, 4.74, 0, 0.23, 9.47, 0.44)
@@ -112,7 +109,7 @@ export function streets(root, tex, cover) {
   const props = group(root)
   store(props, tex, 25, 0.1, -PI / 2, 8.3, 'west')
   store(props, tex, 25, 9.03, -PI / 2, 9.54, 'market')
-  store(props, tex, 28.26, 13.8, 0, 6.52, 'bottles', 'KING PORTLAND CENTRE')
+  store(props, tex, 28.26, 13.8, 0, 6.52, 'bottles', '国王街·波特兰中心')
   store(props, tex, 34.26, 13.8, 0, 5.48, 'market')
   store(props, tex, 39.89, 13.8, 0, 5.78, 'pub')
   store(props, tex, 45.01, 13.8, 0, 4.46, 'west')
@@ -124,7 +121,7 @@ export function streets(root, tex, cover) {
     store(props, tex, 71.6, 9.8 - i * 8, -PI / 2, 8, ['west', 'bottles', 'market', 'window', 'pub'][i])
   store(props, tex, 71.6, 17.8, -PI / 2, 8, 'market')
   store(props, tex, 71.6, 25.8, -PI / 2, 8, 'window')
-  store(props, tex, 65.8, -24, 0, 11.6, 'market', 'QUEEN  &  SPADINA')
+  store(props, tex, 65.8, -24, 0, 11.6, 'market', '皇后街·士巴丹拿')
   box(props, dark, 59.7, 0.45, -5.1, 0.6, 0.9, 37.8)
   box(props, metal, 59.7, 0.94, -5.1, 0.68, 0.08, 37.8)
   box(props, dark, 43, 0.32, 31, 58, 0.65, 0.51)
@@ -240,8 +237,8 @@ export function streets(root, tex, cover) {
   }
   const station = group(props, stop.x, 0, stop.z)
   cyl(station, metal, 0.6, 1.8, 0, 0.066, 3.6)
-  sign(station, 0.6, 3.19, 0.08, 2.37, 0.67, '310   SPADINA', '#b2242d', '#ffffff')
-  sign(station, 0.6, 2.67, 0.08, 2.37, 0.369, 'QUEEN ST WEST')
+  sign(station, 0.6, 3.19, 0.08, 2.37, 0.67, '310　士巴丹拿线', '#b2242d', '#ffffff')
+  sign(station, 0.6, 2.67, 0.08, 2.37, 0.369, '皇后西街')
   for (const z of [0, 1.62, -1.62]) box(station, warm, 0.8, 0.024, z, 0.118, 0.039, 1.33)
   glow(station, 0, 1.8, 0, 4, 4, 0xffb862, 0.34)
   cover.collect(props)

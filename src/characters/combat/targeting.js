@@ -1,4 +1,3 @@
-import { jogSpeed } from '../configs/strides.js'
 import { Ray, Vector3 } from 'three'
 
 // Capsules are in the same world frame as the displayed skeleton, including
@@ -163,13 +162,7 @@ export function spreadAngle(p, w) {
   const g = p.pose
   const speed = Math.hypot(g.vx, g.vz)
   const moving =
-    speed < 0.12
-      ? 1 - 0.35 * Math.min(1, g.idle / 0.48)
-      : speed < jogSpeed + 0.1
-        ? 1.3
-        : speed < 4.1
-          ? 1.6
-          : 2.5
+    speed < 0.12 ? 1 - 0.35 * Math.min(1, g.idle / 0.48) : speed < 2.85 ? 1.3 : speed < 4.1 ? 1.6 : 2.5
   const motion = p.grabbedBy ? 3 : Math.max(moving, 2 * (p.turnBlur || 0))
   // The intrinsic choke of a shotgun stays even with a steady grip.
   return w.spread * (w.pellets ? 1 : 0.52) * motion * (1 + 12 * p.climb)

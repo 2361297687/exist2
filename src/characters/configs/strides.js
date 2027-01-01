@@ -1,16 +1,12 @@
 // Metres travelled per two footfalls. Shared by the GLB baker and the
 // distance clock so the support foot cancels root translation.
-export const jogSpeed = 2.75
-export function jogPace(front, side) {
-  return jogSpeed * (1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side))
+export const walkSpeed = 1.8
+export const runSpeed = 5.5
+export function playerPace(front, side, run) {
+  return (run ? runSpeed : walkSpeed) * (1 - 0.14 * Math.max(0, -front) - 0.061 * Math.abs(side))
 }
-export const jogLengths = {
-  forward: 1.98,
-  back: 1.7,
-  side: 1.69,
-  diagonal: 1.92,
-  retreat: 1.72,
-}
+export const walkLengths = { forward: 1.56, back: 1.29, side: 1.26, diagonal: 1.5, retreat: 1.31 }
+export const runLengths = { forward: 3.1, back: 2.67, side: 2.72, diagonal: 3, retreat: 2.66 }
 
 const infectedLengths = {
   shambler: [1.33],
@@ -34,20 +30,23 @@ export function chargeWeight(runBlend) {
 // Ordered by heading relative to the pelvis. Every clip starts on the
 // same foot, so turning the aim never restarts a step.
 export const headings = [
-  ['forward', 'Jog'],
-  ['diagonal', 'JogForwardLeft'],
-  ['side', 'JogLeft'],
-  ['retreat', 'JogBackLeft'],
-  ['back', 'JogBack'],
-  ['retreat', 'JogBackRight'],
-  ['side', 'JogRight'],
-  ['diagonal', 'JogForwardRight'],
+  ['forward', 'Walk', 'Run'],
+  ['diagonal', 'WalkForwardLeft', 'RunForwardLeft'],
+  ['side', 'WalkLeft', 'RunLeft'],
+  ['retreat', 'WalkBackLeft', 'RunBackLeft'],
+  ['back', 'WalkBack', 'RunBack'],
+  ['retreat', 'WalkBackRight', 'RunBackRight'],
+  ['side', 'WalkRight', 'RunRight'],
+  ['diagonal', 'WalkForwardRight', 'RunForwardRight'],
 ]
 export const sector = (g) => (8 + (Math.atan2(g.side, g.front) * 4) / Math.PI) % 8
+function cycleLength(direction, run) {
+  return walkLengths[direction] + (runLengths[direction] - walkLengths[direction]) * run
+}
 export function playerCycle(g) {
   const angle = sector(g)
   const i = Math.floor(angle)
-  const start = jogLengths[headings[i][0]]
-  const end = jogLengths[headings[(i + 1) % 8][0]]
+  const start = cycleLength(headings[i][0], g.runWeight)
+  const end = cycleLength(headings[(i + 1) % 8][0], g.runWeight)
   return start + (end - start) * (angle - i)
 }
