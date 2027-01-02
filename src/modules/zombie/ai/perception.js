@@ -18,7 +18,7 @@ export function remember(a, source) {
 }
 export function noise(game, source, radius) {
   const maxHearing = fields.hearing[3]
-  for (const a of game.entities.query(source, radius * maxHearing, 'zombie')) {
+  for (const a of game.enemyQueries.nearby(source, radius * maxHearing, false)) {
     if (a.hp <= 0 || !a.tuning.chase) continue
     const r = radius * a.tuning.hearing
     const d = distance(a, source)

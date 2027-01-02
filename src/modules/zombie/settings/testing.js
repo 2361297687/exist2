@@ -12,7 +12,7 @@ export function spawnTests(game, style, count) {
     if (game.solid(point.x, point.z, 0.42) || game.obstructed(p, point)) continue
     if (
       game.players.some((b) => distance(b, point) < 1.4) ||
-      game.enemies.some((b) => distance(b, point) < 0.9)
+      game.enemyQueries.nearby(point, 0.9, false).some((b) => distance(b, point) < 0.9)
     )
       continue
     const type = style ?? placed % behaviours.length

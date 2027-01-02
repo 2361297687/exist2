@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
 import { damageScale } from '../src/modules/combat/ballistics.js'
-import { Cover } from '../src/cover.js'
+import { CoverSystem } from '../src/modules/collision/CoverSystem.js'
 import { bodyContacts, capture } from '../src/modules/combat/targeting.js'
 import { spreadAngle } from '../src/modules/weapon/firearm/recoil.js'
 import { rigFor } from './rig.js'
@@ -11,7 +11,7 @@ import { startAttack } from '../src/modules/zombie/combat/infected.js'
 
 function setup(name = 'Pistol') {
   const game = new Game(() => 0.5, { enemyHealth: 100 })
-  game.cover = new Cover()
+  game.cover = new CoverSystem()
   const p = game.players[0]
   Object.assign(p, { x: 19, z: 3, angle: 0, weapon: name, ammo: 10 })
   const a = game.spawn(19, 8, true, 1)

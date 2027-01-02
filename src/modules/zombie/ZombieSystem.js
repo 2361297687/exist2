@@ -1,3 +1,5 @@
+import { DynamicCollider } from '../collision/DynamicCollider.js'
+import { slide } from '../collision/Movement.js'
 import { EntitySystem } from '../entity/EntitySystem.js'
 import { ZombieManager } from './ZombieManager.js'
 import { createZombie } from './ZombieFactory.js'
@@ -7,7 +9,7 @@ import { spawnTests, clearTests } from './settings/testing.js'
 import { simulate } from './ai/crowd.js'
 import { noise } from './ai/perception.js'
 import { behaviours } from './registry.js'
-import { ray } from '../../spatial.js'
+import { liveObstacles } from '../collision/CollisionSystem.js'
 
 // Host supplies world queries and optional services, never the Game object.
 // With no host the system simulates on an empty plane without a renderer.
@@ -17,31 +19,32 @@ export class ZombieSystem {
   holdTargets = false
   constructor({
     entities = new EntitySystem(),
+    enemyQueries = new DynamicCollider(entities, 'zombie'),
     combatRange,
+    collision,
     players = [],
     events = [],
     random = Math.random,
     library,
     solid,
     obstructed,
-    blocks = () => [],
+    blocks,
     navigation,
     config,
     health,
   } = {}) {
     this.entities = entities
+    this.enemyQueries = enemyQueries
     this.combatRange = combatRange
     this.players = players
     this.events = events
     this.random = random
     this.library = library
     this.poses = library ? new ZombieSampler(library) : null
-    this.obstacles = blocks
-    this.solid =
-      solid ??
-      ((x, z, r = 0.29) =>
-        this.blocks.some(([l, t, h, b]) => x > l - r && x < h + r && z > t - r && z < b + r))
-    this.obstructed = obstructed ?? ((a, p) => ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks, 0.044) < 1)
+    this.collision = collision ?? liveObstacles(blocks)
+    this.obstacles = blocks ?? (() => this.collision.blocks)
+    this.solid = solid ?? ((x, z, r) => this.collision.solid(x, z, r))
+    this.obstructed = obstructed ?? ((a, b, r) => this.collision.obstructed(a, b, r))
     this.navigation =
       navigation ?? ((a, target) => (this.obstructed(a, target) ? null : { target, clear: true }))
     this.zombieSettings = settings(config, health)
@@ -87,8 +90,7 @@ export class ZombieSystem {
   }
   move(a, dx, dz, dt) {
     const { x, z } = a
-    if (!this.solid(x + dx, z)) a.x += dx
-    if (!this.solid(a.x, z + dz)) a.z += dz
+    slide(a, dx, dz, this.solid)
     this.entities.sync(a)
     this.character(a).moved(a.x - x, a.z - z, dt)
   }

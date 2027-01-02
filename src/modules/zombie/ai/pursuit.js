@@ -1,18 +1,13 @@
 import { steer } from './crowd.js'
 import { attacks, chase, startAttack, advanceAttack, interrupt } from '../combat/infected.js'
-import { distance, angleTo, ray } from '../../../spatial.js'
+import { distance, angleTo } from '../../../spatial.js'
 import { advanceDeath, advanceHit } from '../combat/damage.js'
 import { perceive, transition } from './perception.js'
 import { recover } from '../combat/injury.js'
 
 function attack(game, a, dt) {
   const act = a.action
-  advanceAttack(
-    a,
-    dt,
-    game,
-    (from, to) => ray(from.x, from.z, to.x - from.x, to.z - from.z, 1, game.blocks, 0.08) >= 1,
-  )
+  advanceAttack(a, dt, game, (from, to) => !game.collision.obstructed(from, to, 0.08))
   if (act.cancelled || act.resolved) transition(a, 'recover')
   else if (act.target.grabbedBy === a) transition(a, 'bite')
   else transition(a, act.time < attacks[act.kind].wind ? 'windup' : 'attack')
@@ -122,6 +117,6 @@ export function pursue(game, a, alive, dt) {
     a,
     a.crawling ? 'crawl' : a.roar ? 'roar' : a.runBlend > 0.55 ? 'charge' : seen ? 'chase' : 'investigate',
   )
-  if (!a.roar) ({ dx, dz } = steer(game.entities, a, dx, dz, d))
+  if (!a.roar) ({ dx, dz } = steer(game.enemyQueries, a, dx, dz, d))
   game.move(a, dt * dx, dt * dz, dt)
 }

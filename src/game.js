@@ -1,3 +1,4 @@
+import { DynamicCollider } from './modules/collision/DynamicCollider.js'
 import { EntitySystem } from './modules/entity/EntitySystem.js'
 import { ZombieSystem } from './modules/zombie/ZombieSystem.js'
 import { Encounters } from './encounters.js'
@@ -29,7 +30,9 @@ export class Game {
     this.map = new MapSystem(layout)
     const { entry, rangeEntry, door } = this.map.layout
     this.world = new WorldSystem({ ...level, cover: options.cover, random })
+    this.collision = this.world.collision
     this.entities = new EntitySystem(options.entities)
+    this.enemyQueries = new DynamicCollider(this.entities, 'zombie')
     const services = { ...this.world.services(), entities: this.entities }
     // Map scripts may override the collision probe for both actor systems.
     services.solid = (x, z, radius) => this.solid(x, z, radius)
@@ -44,6 +47,7 @@ export class Game {
       library: options.library,
       use: (p) => this.use(p),
       targets: () => this.enemies,
+      targetQueries: this.enemyQueries,
       targetBody: (a) => this.zombies.character(a),
       damage: (...args) => this.damage(...args),
       emitNoise: (p, r) => this.emitNoise(p, r),
@@ -53,6 +57,7 @@ export class Game {
     this.zombies = new ZombieSystem({
       ...services,
       players: this.players,
+      enemyQueries: this.enemyQueries,
       combatRange: (p) => {
         const spec = this.playerSystem.weapons.specs[p.weapon]
         // Account for muzzle offset and a limb extending toward the shooter.
@@ -155,7 +160,12 @@ export class Game {
     } else if (weapons[item.name]) {
       this.character(p).equip(item.name)
     } else {
-      const occupants = this.open ? [...this.players, ...this.enemies].filter((a) => a.hp > 0) : []
+      const occupants = this.open
+        ? [
+            ...this.players,
+            ...this.enemyQueries.aroundBox(this.collision.barrierBounds(this.map.layout.barrier)),
+          ].filter((a) => a.hp > 0)
+        : []
       if (!this.setDoor(!this.open, occupants)) return
       this.events.push({ type: 'door' })
       if (!this.started) {

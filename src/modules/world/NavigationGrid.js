@@ -1,4 +1,4 @@
-import { distance, ray } from '../../spatial.js'
+import { distance } from '../../spatial.js'
 
 // A reverse breadth-first search supplies all pursuers of the same target cell.
 // -1 marks unreachable cells, so cell zero also works on maps with open borders.
@@ -133,7 +133,7 @@ export class NavigationGrid {
     return next
   }
 
-  waypoint(from, goal, blocks) {
+  waypoint(from, goal, collision) {
     const id = this.#cell(goal)
     let idx = this.#cell(from)
     if (id < 0 || idx < 0) return
@@ -156,7 +156,7 @@ export class NavigationGrid {
     for (let i = first, k = 0; k < 5 && path[i] !== i; k++) {
       i = path[i]
       const n = this.#center(i)
-      if (ray(from.x, from.z, n.x - from.x, n.z - from.z, 1, blocks, 0.29) < 1) break
+      if (collision.obstructed(from, n, 0.29)) break
       target = n
     }
     return target

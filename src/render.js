@@ -13,7 +13,7 @@ import { streets } from './levels/nightService/street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
 import { distance } from './spatial.js'
-import { Cover } from './cover.js'
+import { CoverSystem } from './modules/collision/CoverSystem.js'
 import { sightLine } from './modules/combat/targeting.js'
 
 export async function loadAssets() {
@@ -58,7 +58,7 @@ export class View {
     const street = (this.street = new T.Scene())
     scene.add(street)
     const ground = (this.ground = pavement(scene, street))
-    this.cover = new Cover()
+    this.cover = new CoverSystem()
     this.house = house(scene, textures, this.cover)
     this.mapView = streets(street, textures, this.cover)
     this.rain = rain(scene)
@@ -132,9 +132,13 @@ export class View {
     return Math.atan2(v.x - p.x, v.z - p.z)
   }
 
-  sight(p, pointer, enemies) {
+  sight(p, pointer, queries) {
     const angle = this.aim(p, pointer)
-    const focus = sightLine(this.ray.ray, enemies)
+    // Include the ground plane and all parts of leaning or falling bodies.
+    const ray = this.ray.ray
+    const limit =
+      ray.direction.y < 0 ? Math.min(this.camera.far, (ray.origin.y + 3) / -ray.direction.y) : this.camera.far
+    const focus = sightLine(ray, queries.along(ray, limit))
     if (!focus) return { angle }
     const { x, y, z } = focus.point
     const range = Math.max(0.18, Math.hypot(x - p.x, z - p.z))

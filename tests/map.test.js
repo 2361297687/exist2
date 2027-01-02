@@ -7,7 +7,7 @@ import { ChunkStream } from '../src/modules/map/ChunkStream.js'
 import { MapSystem } from '../src/modules/map/MapSystem.js'
 import { MapView } from '../src/modules/map/rendering/MapView.js'
 import { layout } from '../src/levels/nightService.js'
-import { Cover } from '../src/cover.js'
+import { CoverSystem } from '../src/modules/collision/CoverSystem.js'
 import { WorldSystem } from '../src/modules/world/WorldSystem.js'
 
 test('negative keys and extended objects work across exact chunk boundaries with no duplicates', () => {
@@ -86,7 +86,7 @@ function cameraAt(x) {
 test('unloading releases only private geometry and preserves bullet cover, broken panes and navigation', () => {
   const scene = new Group(),
     source = new Group(),
-    cover = new Cover()
+    cover = new CoverSystem()
   const original = new BoxGeometry(2, 3, 0.2)
   const pane = new Mesh(original, new MeshBasicMaterial())
   pane.position.set(1, 1, 0)

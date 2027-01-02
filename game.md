@@ -14,9 +14,10 @@
 
 | 目录 | 负责的内容 | 运行条件和依赖 |
 | --- | --- | --- |
+| `src/modules/collision/` | [碰撞与空间查询系统](#collision-module) | 纯 JavaScript 平面查询，三维掩体和表面交点使用 Three.js |
 | `src/modules/entity/` | [实体管理系统](#entity-module) | 每局独立，负责动态实体索引、生命周期与模拟分级 |
 | `src/modules/map/` | [地图与区块系统](#map-module) | 关卡注入布局，区块索引和调度可以脱离渲染器运行 |
-| `src/modules/world/` | [世界管理与关卡接入](#world-module) | 使用 `src/spatial.js`，关卡和场景提供布局及遮挡数据 |
+| `src/modules/world/` | [世界管理与关卡接入](#world-module) | 使用平面距离和碰撞模块，关卡和场景提供布局及遮挡数据 |
 | `src/modules/animation/` | 读取 GLB 动画轨道，按相位采样、循环、镜像、混合和重置 | Three.js、符合命名约定的骨骼节点和片段。玩家的换弹、挥棍和丧尸的扑咬各自选取片段 |
 | `src/modules/combat/` | 六区命中、射线、穿透、近战接触和伤害汇总 | 依赖 Three.js。完整射击需要调用方提供目标列表、枪口与碰撞查询、遮挡与玻璃状态、随机数、事件、声音和伤害回调 |
 | `src/modules/physics/` | 冲量、关节约束、倒地和滑行 | 依赖 Three.js。调用方提供姿势、命中和场景碰撞数据 |
@@ -79,11 +80,11 @@ if (actor) {
 
 ### 世界管理与关卡接入
 
-每次开始游戏、重开或切换靶场都会创建新的 `game.world`。世界模块只依赖 `src/spatial.js` 中的平面距离和射线计算，无需启动浏览器、加载角色或创建 Three.js 场景。玩家与丧尸接收同一世界的查询函数，武器经玩家系统读取实时障碍和玻璃破损记录。
+每次开始游戏、重开或切换靶场都会创建新的 `game.world`。世界模块使用 `src/spatial.js` 的平面距离和 `src/modules/collision/` 的二维查询，无需启动浏览器、加载角色或创建 Three.js 场景。玩家与丧尸接收同一世界的查询函数，武器经玩家系统读取实时障碍和玻璃破损记录。
 
 | 位置 | 职责 |
 | --- | --- |
-| `src/modules/world/WorldSystem.js` | 管理本局模拟时间、共享事件队列、随机数来源、遮挡查询、破损玻璃、静态矩形和活动障碍。 |
+| `src/modules/world/WorldSystem.js` | 管理本局模拟时间、共享事件队列、随机数来源和碰撞服务，协调障碍变化与寻路缓存。 |
 | `src/modules/world/NavigationGrid.js` | 按需建立通行格，计算绕行方向，缓存最多 16 个目标格的反向搜索结果。 |
 | `src/levels/nightService.js` | 提供街区障碍、网格参数、出生点、门与终点、拾取点、停放车辆及电车位置。 |
 | `src/game.js` | 组装系统，执行交互、任务倒计时、胜负判定与各系统更新顺序。玩家和丧尸的生命周期由各自模块负责。 |
@@ -104,11 +105,51 @@ console.log(queries.navigation(inside, outside).clear)        // true
 console.log(world.setBarrier('safehouse', true, [door]))     // false，门口有人
 ```
 
-**障碍更新**　矩形按 `[最小 X, 最小 Z, 最大 X, 最大 Z]` 排列。世界复制并冻结矩形，通过 `replaceBlocks(rectangles)` 整批替换静态障碍，活动障碍单独保留。每个活动障碍有唯一编号，`active` 为真时阻挡通行。切换前由调用方提供占位者，默认按 0.3 米半径判断。重复操作或有人占位时不会增加 `revision` 或清空缓存。游戏中仍通过 `Game.use` 交互，保证首次开门同步触发关卡事件。三维子弹遮挡来自场景提供的 `cover`，添加新建筑时还需同步它的可见网格和子弹遮挡几何。
+**障碍更新**　矩形按 `[最小 X, 最小 Z, 最大 X, 最大 Z]` 排列。碰撞系统复制并冻结矩形，通过 `replaceBlocks(rectangles)` 整批替换静态障碍，活动障碍单独保留。每个活动障碍有唯一编号，`active` 为真时阻挡通行。切换前由调用方提供占位者，默认按 0.3 米半径判断。重复操作或有人占位时不会增加 `revision` 或清空缓存。游戏中仍通过 `Game.use` 交互，保证首次开门同步触发关卡事件。三维子弹遮挡来自场景提供的 `cover`，添加新建筑时还需同步它的可见网格和子弹遮挡几何。
 
 **时间与事件**　`world.advance(dt)` 只接受有限正秒数。世界时间包含安全屋内的活动时间，任务计时仍从首次开门开始，靶场不扣除任务时间。每个渲染帧结束模拟后，通过 `world.drainEvents()` 一次取走所有模拟步产生的事件，按顺序交给音频和画面。重开游戏可复用场景资源，本局事件、寻路缓存和破损记录不带入下一局。
 
 **寻路与性能**　无遮挡时直接前往目标，首次绕行才构建网格。静态障碍只填充覆盖的格子。门状态改变后立即更新碰撞并清空旧路径，下次绕行复用静态网格并叠加当前活动障碍。运行 `npm run bench:world` 分别测量切门后首次绕行和缓存复用。该测试不含渲染和角色模拟。寻路仍使用单张固定范围的网格，独立于街景区块的加载与卸载。
+
+<a id="collision-module"></a>
+
+### 碰撞与空间查询系统
+
+每局通过 `game.collision` 和 `game.world.collision` 访问同一套碰撞数据。玩家、丧尸、武器和寻路使用同一份门状态和障碍快照。二维核心只依赖 JavaScript，三维遮挡和地面交点由两个使用 Three.js 的文件处理。
+
+| 文件（相对 `src/modules/collision/`） | 职责 |
+| --- | --- |
+| `CollisionSystem.js` | 管理静态障碍、活动障碍、遮挡数据、玻璃弹孔和版本号。切门或替换障碍后通知寻路系统 |
+| `StaticCollider.js` | 分别为墙体和可开关的障碍构建二维包围盒树，过滤与查询无关的区域。跨区长墙只登记一次 |
+| `DynamicCollider.js` | 复用实体模块的空间索引，查询指定类型的附近目标、门口占位候选和射线沿途候选 |
+| `Raycast.js`、`Movement.js` | 计算射线进入扩张矩形的距离、检测重叠，按 X 再 Z 的顺序移动并沿墙滑行 |
+| `CollisionLayers.js`、`settings.js` | 定义静态层、活动障碍层、合并掩码和查询默认参数 |
+| `CoverSystem.js` | 按三维包围盒树筛选静态掩体，再检查实际三角面。移动门逐次读取当前变换 |
+| `SurfaceContacts.js` | 收集掩体与地面交点，跳过玻璃旧弹孔，同一发霰弹结算后统一登记新弹孔。无三维遮挡数据时使用 3.6 米高的矩形障碍 |
+
+**平面查询**　`solid(x, z, radius, mask)` 默认以 0.29 米扩张障碍，恰好贴边时允许沿墙走。`ray(x, z, dx, dz, limit, radius, mask)` 返回首次接触的参数，未命中时返回 `limit`。方向为单位向量时参数以米计，方向为终点减起点时用 `limit = 1` 检查整条线段。`obstructed(a, b, radius, mask)` 默认留出 0.044 米余量，丧尸攻击用 0.08 米，寻路直连与平滑分别用 0.28 与 0.29 米。`query([x0, z0, x1, z1], mask)` 按关卡登记顺序返回相交矩形，供死亡冲击选取周围障碍，角落中的求解顺序保持稳定。
+
+**活动障碍**　静态墙和门各有一棵树。门的二维边界固定，开合只改变阻挡标记，成功时递增版本并使寻路缓存失效。关门前筛选门附近的丧尸，再和玩家一起按 0.3 米余量检查存活者占位。子弹仍然按当前三维门板的位置、角度和材质计算。门正在转动时，通行与子弹判定可能不同。
+
+**动态目标**　`game.enemyQueries` 使用当前局的实体索引。瞄准、肩部至枪口的保护射线和每颗弹丸先检查射线沿途的目标，再用原有六区胶囊进行精确判定。候选范围向外预留 3 米，覆盖倾斜身体和正在倒地的四肢，不扩大命中区域。近战按各自武器的距离查询，再检查方向、武器轨迹、接触点和遮挡。候选目标按实体编号排序，避免跨格移动改变同深度的命中顺序。角色移动、击退和倒地位移继续由实体系统同步位置。
+
+以下代码可在仓库根目录用 Node.js 的 ES 模块模式运行。
+
+```js
+import { CollisionSystem } from './src/modules/collision/CollisionSystem.js'
+import { layers } from './src/modules/collision/CollisionLayers.js'
+
+const scene = new CollisionSystem({
+  blocks: [[4, -2, 5, 2]],
+  barriers: [{ id: 'gate', bounds: [1, -1, 1.2, 1] }],
+})
+console.log(scene.ray(0, 0, 1, 0, 10))                   // 1
+console.log(scene.ray(0, 0, 1, 0, 10, 0, layers.static)) // 4
+scene.setBarrier('gate', false)
+console.log(scene.ray(0, 0, 1, 0, 10))                   // 4
+```
+
+**验证与范围**　运行 `node --test tests/collision.test.js tests/ballistics.test.js tests/world.test.js` 复查查询、弹道和动态障碍。运行 `npm run bench:collision` 对比逐项扫描与索引查询。每轮包含 512 次平面移动检测和 512 条 38 米射线，单列索引构建时间。该测试不含角色模拟、三角面或渲染。静态碰撞数据仍在本局常驻，场景区块卸载不移除远处的墙体。新建筑仍需同时提供通行矩形和三维掩体。
 
 <a id="entity-module"></a>
 
@@ -286,7 +327,7 @@ system.remove(actor)
 * **模型**　降低头面、衣裤、背包和肢体的截面密度，减少发束。主角和同伴近景由 18,702 面降至 8,832 面，六种感染者近景由 13,326～16,510 面降至 6,332～7,956 面。保留轮廓、服饰纹理和原有六种外观。面数只反映几何量，不能直接换算成帧率。
 * **动作**　保留空手行走和奔跑、急转急停、持枪瞄准与装弹、斜向挥棍和反扫、消防斧横挥、电锯持续切割。丧尸保留六种追击和攻击动作。收紧膝肘、手腕和颈部活动，减弱多余的扭腰与受击甩臂，落地时保留整体惯性。
 * **判定**　[第 7.3 节](#zones) 统一为头、躯干、左臂、右臂、左腿、右腿六区。左右独立受伤，手脚并入对应侧，胸腹命中仍会通过实际力臂产生不同倒向。武器基础属性、距离衰减、穿透预算、抓咬和连射叠加规则沿用原版。
-* **验证**　当前共通过 215 项自动测试。覆盖实体生命周期、模拟分级、区块加载与卸载、跨格查询、倒影范围、世界状态隔离、活动障碍、寻路缓存、武器实例隔离、攻击快照、空手开门与通行、膝盖与脚尖朝向、落脚间距、短暂腾空和反向摆臂、走跑切换与速度、双人调速、异常保存值与自定义步长、落脚滑移、步态循环首尾衔接、角色面数预算、所有装备的关节活动范围、六类攻击到倒地的首帧衔接、角色转身后命中侧别和四方向玩家受击验证。复测方法见第 14 章。
+* **验证**　当前共通过 224 项自动测试。覆盖平面碰撞、射线、活动障碍分层、动态目标筛选、实体生命周期、模拟分级、区块加载与卸载、跨格查询、倒影范围、世界状态隔离、活动障碍、寻路缓存、武器实例隔离、攻击快照、空手开门与通行、膝盖与脚尖朝向、落脚间距、短暂腾空和反向摆臂、走跑切换与速度、双人调速、异常保存值与自定义步长、落脚滑移、步态循环首尾衔接、角色面数预算、所有装备的关节活动范围、六类攻击到倒地的首帧衔接、角色转身后命中侧别和四方向玩家受击验证。复测方法见第 14 章。
 
 **阅读路径**　初次游玩先看第 1～3 章。找枪和找敌人看第 4、6、9 章。排查瞄准与打击感看第 7、10、11、14 章。制作关卡或替换模型看第 4、5、6、12 章与附录。
 
@@ -1224,6 +1265,7 @@ Web Audio 在用户输入后启动或恢复。使用两秒单声道噪声缓冲�
 | `src/main.js` | URL、事件、暂停、输入、目标指引和主循环 |
 | `src/game.js` | 系统组装、交互、任务倒计时和胜负 |
 | `src/levels/nightService.js` | 默认关卡位置、区域、路标、障碍与网格参数 |
+| `src/modules/collision/` | 静态与活动障碍、空间筛选、移动、射线和三维掩体 |
 | `src/modules/entity/` | 动态实体注册、空间查询、模拟分级和回收 |
 | `src/modules/map/` | 地图查询、区块调度、渲染组构建与卸载 |
 | `src/modules/world/WorldSystem.js`、`src/modules/world/NavigationGrid.js` | 本局世界状态、空间查询、门与寻路缓存 |
@@ -1244,7 +1286,7 @@ Web Audio 在用户输入后启动或恢复。使用两秒单声道噪声缓冲�
 | `src/modules/weapon/rendering/gear.js`、`src/modules/weapon/rendering/sawModel.js` | GLB 加载、模型检查、实例复用与链齿运动 |
 | `src/modules/weapon/firearm/reload.js` | beginReload、advanceReload、reloadFrame 与装填时钟 |
 | `src/modules/combat/targeting.js` | 骨骼捕获、视线、射线胶囊和近战接触 |
-| `src/modules/combat/ballistics.js`、`src/cover.js` | 枪口、射线排序、穿透、分组结算、网格空间树 |
+| `src/modules/combat/ballistics.js`、`src/modules/collision/CoverSystem.js` | 枪口、射线排序、穿透、分组结算、网格空间树 |
 | `src/modules/weapon/melee/swing.js`、`src/modules/weapon/animation/trajectory.js`、`src/modules/weapon/melee/chainsaw.js` | 挥击、连击、双手握棍、电锯持续接触 |
 | `src/modules/zombie/` | 六个类型定义、注册表、感知与记忆、伤势分级、分区避让和测试生成 |
 | `src/modules/zombie/combat/infected.js`、`src/modules/zombie/ai/pursuit.js` | 状态切换、共用攻击时钟、受伤与抓取打断 |

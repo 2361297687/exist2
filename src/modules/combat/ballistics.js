@@ -1,4 +1,5 @@
-import { Box3, Ray, Vector3 } from 'three'
+import { surfaceContacts, breakGlass } from '../collision/SurfaceContacts.js'
+import { Ray, Vector3 } from 'three'
 import { multipliers, targets } from './targeting.js'
 
 export function damageScale(w, distance) {
@@ -9,37 +10,11 @@ export function damageScale(w, distance) {
 // Each penetration spends a finite budget and reduces both damage and
 // impulse. A pellet can cut through glass, but not a door or a torso.
 const resistance = { glass: 0.07, wood: 0.32, door: 0.58, car: 0.79, arm: 0.36, leg: 0.5, trunk: 0.82 }
-const up = new Vector3(0, 1, 0)
-
 function contacts(game, ray, limit) {
   const { origin, direction } = ray
-  const hits =
-    game.cover
-      ?.contacts(ray, limit)
-      .filter(
-        (h) =>
-          h.material !== 'glass' ||
-          !game.brokenGlass.get(h.surface)?.some((p) => p.distanceToSquared(h.point) < 0.15 ** 2),
-      ) ?? []
-  if (!game.cover) {
-    // Headless simulation before the first scene draw.
-    for (const [x, z, X, Z] of game.blocks) {
-      const point = ray.intersectBox(new Box3(new Vector3(x, 0, z), new Vector3(X, 3.6, Z)), new Vector3())
-      if (point && point.distanceTo(origin) <= limit)
-        hits.push({
-          point,
-          depth: point.distanceTo(origin),
-          material: 'concrete',
-          normal: direction.clone().negate(),
-        })
-    }
-  }
-  if (direction.y < 0) {
-    const depth = -origin.y / direction.y
-    if (depth >= 0 && depth <= limit)
-      hits.push({ depth, point: ray.at(depth, new Vector3()), material: 'ground', normal: up })
-  }
-  for (const a of game.enemies) {
+  const hits = surfaceContacts(game, ray, limit)
+  // The broad phase includes leaning limbs and bodies still in flight.
+  for (const a of game.targetQueries?.along(ray, limit) ?? game.enemies) {
     const rig = targets(a)
     if (rig) {
       if (ray.distanceSqToPoint(rig.waist) <= 3) hits.push(...game.character(a).contacts(ray, limit))
@@ -171,12 +146,6 @@ export function traceShot(game, p, attack, first, spread) {
       weapon: attack.weaponId,
     })
   }
-  // Simultaneous pellets see the same intact pane. Later rounds can
-  // pass through the broken patch without losing energy a second time.
-  for (const h of glass) {
-    let holes = game.brokenGlass.get(h.surface)
-    if (!holes) game.brokenGlass.set(h.surface, (holes = []))
-    if (!holes.some((p) => p.distanceToSquared(h.point) < 0.1 ** 2)) holes.push(h.point)
-  }
+  breakGlass(game.brokenGlass, glass)
   for (const [a, hits] of groups) resolve(game, p, w, a, hits)
 }

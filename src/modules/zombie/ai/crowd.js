@@ -1,11 +1,11 @@
 import { distance } from '../../../spatial.js'
 
-export function steer(entities, a, dx, dz, d) {
+export function steer(queries, a, dx, dz, d) {
   const sin = Math.sin(a.angle),
     cos = Math.cos(a.angle)
   let sx = 0,
     sz = 0
-  for (const b of entities.query(a, 1.45, 'zombie')) {
+  for (const b of queries.nearby(a, 1.45, false)) {
     if (b === a || b.hp <= 0 || b.dormant) continue
     const gap = distance(a, b)
     const rx = a.x - b.x,

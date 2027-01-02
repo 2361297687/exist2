@@ -211,6 +211,7 @@ npm run dev
 
 - `src/encounters.js` 管理街道、靶场和增援的生成位置。
 - `src/modules/zombie/types/` 下每类丧尸有独立的 GLB、属性、行为和动画配置，统一在 `src/modules/zombie/registry.js` 注册。
+- [碰撞与空间查询系统](game.md#collision-module) 位于 `src/modules/collision/`，管理墙体、门、动态目标、滑行和三维遮挡。执行 `npm run bench:collision` 对比原街区和一万个矩形障碍下的平面查询。
 - [实体管理系统](game.md#entity-module) 位于 `src/modules/entity/`，统一管理本局玩家和丧尸的实体编号、动态空间索引、休眠唤醒、模拟分级及清理。运行 `npm run bench:entity` 测量双人场景下的调度与范围查询开销。
 - [地图与区块系统](game.md#map-module) 位于 `src/modules/map/`，管理拾取点查询、街区导航、镜头与双人周边的渲染组加载和释放。共享纹理、全图碰撞、子弹遮挡和寻路继续常驻。
 - [世界管理与关卡接入](game.md#world-module) 说明 `src/modules/world/` 如何独立提供时间、事件、碰撞、活动障碍和寻路。默认关卡数据见 `src/levels/nightService.js`。
@@ -218,7 +219,7 @@ npm run dev
 - `src/modules/player/PlayerSystem.js` 管理主角与同伴，单个玩家由 `PlayerController.js` 控制。两份 GLB 在 `src/modules/player/models/`。
 - `src/modules/zombie/ZombieSystem.js` 管理丧尸。游戏通过 `game.character(entity)` 获取对应控制器。
 - [武器模块与接入示例](game.md#weapon-module) 介绍 `src/modules/weapon/WeaponSystem.js` 的独立运行方式。10 种武器各自配置在 `src/modules/weapon/types/` 下，注册和动画映射见 `src/modules/weapon/registry.js`。
-- `src/modules/combat/ballistics.js` 处理弹道、穿透、分部位伤害和多点受力，`src/cover.js` 按场景网格检测三维遮挡。
+- `src/modules/combat/ballistics.js` 处理弹道、穿透、分部位伤害和多点受力，`src/modules/collision/CoverSystem.js` 按场景网格检测三维遮挡。
 - `src/main.js` 处理键鼠、触控、界面和模拟步长。
 - `src/render.js`、`src/levels/nightService/house.js`、`src/levels/nightService/street.js` 和 `src/rain.js` 负责镜头、场景和路面着色。
 - `src/levels/nightService/streetDetails.js` 和 `src/vehicles.js` 构建建筑细节、街边物件、电车和汽车。

@@ -76,7 +76,7 @@ function strike(game, p, w, state, frame, previous) {
   const dir = s.heading,
     sn = Math.sin(dir),
     c = Math.cos(dir)
-  for (const a of game.enemies) {
+  for (const a of game.targetQueries?.nearby(p, w.melee) ?? game.enemies) {
     if (a.hp <= 0 || s.hits.has(a)) continue
     const x = a.x - p.x,
       z = a.z - p.z,

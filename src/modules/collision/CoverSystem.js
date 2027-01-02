@@ -17,7 +17,7 @@ const cast = new Raycaster()
 const corner = new Vector3(),
   normals = new Matrix3()
 
-export class Cover {
+export class CoverSystem {
   items = []
   moving = []
   add(mesh, material, moving = false) {

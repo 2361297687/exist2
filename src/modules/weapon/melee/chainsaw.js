@@ -40,7 +40,7 @@ export function advanceSaw(game, p, w, state, active, dt) {
   let victim,
     hit,
     depth = Infinity
-  for (const a of game.enemies) {
+  for (const a of game.targetQueries?.nearby(p, w.melee) ?? game.enemies) {
     const dx = a.x - p.x,
       dz = a.z - p.z
     if (a.hp <= 0 || Math.hypot(dx, dz) > w.melee || dx * sn + dz * c <= 0 || game.obstructed(p, a)) continue

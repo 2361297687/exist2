@@ -1,3 +1,4 @@
+import { slide } from '../collision/Movement.js'
 import { EntitySystem } from '../entity/EntitySystem.js'
 import { distance } from '../../spatial.js'
 import { PoseSampler } from './animation/poseSampler.js'
@@ -16,23 +17,27 @@ export class PlayerSystem {
 
   constructor({
     entities = new EntitySystem(),
+    collision,
+    targetQueries,
     library,
     movement,
     weaponSettings,
     events = [],
     random = Math.random,
-    solid = () => false,
-    obstructed = () => false,
+    solid = (x, z, r) => collision?.solid(x, z, r) ?? false,
+    obstructed = (a, b, r) => collision?.obstructed(a, b, r) ?? false,
     use = () => {},
-    blocks = () => [],
-    cover = () => undefined,
-    brokenGlass = new WeakMap(),
+    blocks = () => collision?.blocks ?? [],
+    cover = () => collision?.cover,
+    brokenGlass = collision?.brokenGlass ?? new WeakMap(),
     targets = () => [],
     targetBody,
     damage,
     emitNoise = () => {},
   } = {}) {
     this.entities = entities
+    this.collision = collision
+    this.targetQueries = targetQueries
     this.weapons = new WeaponSystem(this, weaponSettings)
     this.movement = movementSettings(movement)
     this.library = library
@@ -112,8 +117,7 @@ export class PlayerSystem {
         dz = 0
       }
     }
-    if (!this.solid(x + dx, z)) a.x += dx
-    if (!this.solid(a.x, z + dz)) a.z += dz
+    slide(a, dx, dz, this.solid)
     this.entities.sync(a)
     this.character(a).moved(a.x - x, a.z - z, dt)
   }

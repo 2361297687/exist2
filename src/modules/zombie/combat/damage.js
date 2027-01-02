@@ -1,6 +1,6 @@
 import { remember, transition } from '../ai/perception.js'
 import { classify } from './injury.js'
-import { distance, angleTo, ray } from '../../../spatial.js'
+import { distance, angleTo } from '../../../spatial.js'
 import { interrupt, wound } from './infected.js'
 import { reaction, transfer, displace, landingTime } from '../../physics/impact.js'
 export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = null, share = 1, attack) {
@@ -23,7 +23,7 @@ export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = 
     range,
     angle,
     offset,
-    (x, z, dir, limit) => ray(x, z, Math.sin(dir), Math.cos(dir), limit, game.blocks, 0.29),
+    (x, z, dir, limit) => game.collision.ray(x, z, Math.sin(dir), Math.cos(dir), limit, 0.29),
     slope,
     share,
     attack?.lethalScale,
@@ -59,7 +59,7 @@ export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = 
   remember(a, p)
   a.fall = angle
   if (hit.lethal) {
-    hit.walls = game.blocks.filter(
+    hit.walls = game.collision.query([a.x - 9, a.z - 9, a.x + 9, a.z + 9]).filter(
       ([x0, z0, x1, z1]) => x0 < a.x + 9 && x1 > a.x - 9 && z0 < a.z + 9 && z1 > a.z - 9,
     )
     if (a.rig) body.knockDown(hit)

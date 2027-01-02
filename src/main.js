@@ -287,7 +287,7 @@ function inputs(p, i) {
     if (pointer.active && !look[0] && !look[1]) {
       sight =
         p.weapon && !weapons[p.weapon].melee
-          ? view.sight(p, reticle(p, pointer, innerHeight), game.enemies)
+          ? view.sight(p, reticle(p, pointer, innerHeight), game.enemyQueries)
           : null
       angle = sight?.angle ?? view.aim(p, pointer)
     }

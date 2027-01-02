@@ -24,15 +24,16 @@ function edges(file) {
 test('role modules never import each other or the game and shared modules only depend on lower layers', () => {
   const allowed = {
     entity: [],
-    world: [],
+    collision: [],
+    world: ['collision'],
     map: [],
     animation: [],
-    combat: [],
+    combat: ['collision'],
     physics: [],
     character: ['combat', 'physics'],
     weapon: ['animation', 'character', 'combat'],
-    player: ['entity', 'weapon', 'combat', 'physics', 'character', 'animation'],
-    zombie: ['entity', 'combat', 'physics', 'character', 'animation'],
+    player: ['collision', 'entity', 'weapon', 'combat', 'physics', 'character', 'animation'],
+    zombie: ['collision', 'entity', 'combat', 'physics', 'character', 'animation'],
   }
   for (const [name, others] of Object.entries(allowed)) {
     const dir = 'modules/' + name
@@ -55,7 +56,8 @@ test('player controller and player animation can load without any zombie module'
   const files = new Set(['modules/player/PlayerSystem.js'])
   for (const file of files) {
     assert.ok(
-      file === 'spatial.js' || /^modules\/(player|entity|weapon|animation|character|combat|physics)\//.test(file),
+      file === 'spatial.js' ||
+        /^modules\/(player|collision|entity|weapon|animation|character|combat|physics)\//.test(file),
       file,
     )
     if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
@@ -277,7 +279,7 @@ test('the shared renderer and skin loader can load without role catalogs or the 
 test('weapon simulation has no dependency on a specific owner, target, DOM or scene', () => {
   const files = new Set(['modules/weapon/WeaponSystem.js'])
   for (const file of files) {
-    assert.match(file, /^modules\/(weapon|character|combat|animation)\//)
+    assert.match(file, /^modules\/(weapon|character|combat|collision|animation)\//)
     assert.doesNotMatch(file, /\/(rendering|effects)\//)
     if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
   }
@@ -293,7 +295,10 @@ test('the world and level data have no transitive game, actor, UI or renderer de
       const code = readFileSync(resolve(root, path), 'utf8')
       assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]/)
       for (const dep of edges(path)) {
-        assert.ok(dep.startsWith('modules/world/') || dep === 'spatial.js', path + ' -> ' + dep)
+        assert.ok(
+          dep.startsWith('modules/world/') || dep.startsWith('modules/collision/') || dep === 'spatial.js',
+          path + ' -> ' + dep,
+        )
         files.add(dep)
       }
     }
@@ -318,5 +323,18 @@ test('the entity system is pure JS and independent of gameplay, rendering and th
     const code = readFileSync(resolve(root, path), 'utf8')
     assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]|\b(?:document|window)\./)
     for (const dep of edges(path)) files.add(dep)
+  }
+})
+
+test('collision queries are standalone, with Three.js restricted to the two 3D adapters', () => {
+  const dir = 'modules/collision'
+  for (const name of readdirSync(resolve(root, dir))) {
+    const file = dir + '/' + name
+    const code = readFileSync(resolve(root, file), 'utf8')
+    assert.doesNotMatch(code, /\b(?:document|window)\./)
+    if (!['CoverSystem.js', 'SurfaceContacts.js'].includes(name)) {
+      assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]/)
+      for (const dep of edges(file)) assert.doesNotMatch(dep, /\/(?:CoverSystem|SurfaceContacts)\.js$/)
+    }
   }
 })
