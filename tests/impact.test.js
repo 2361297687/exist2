@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { Group, Ray, Vector3 } from 'three'
 import { Game, weapons } from '../src/game.js'
 import { damageScale } from '../src/modules/combat/ballistics.js'
-import { capture, sightLine, reticle } from '../src/modules/combat/targeting.js'
+import { capture, sightLine } from '../src/modules/combat/targeting.js'
+import { reticle } from '../src/modules/weapon/firearm/recoil.js'
 import { rigFor } from './rig.js'
 import { startPose } from '../src/modules/player/movement/motion.js'
 import { impactFrame } from '../src/modules/physics/impact.js'
@@ -788,4 +789,28 @@ test('distant pistol and rifle hits visibly displace the hips of an approaching 
     const fall = measureFall(g, a, advance)
     assert.ok(fall.hips > 0.2 && fall.travel > 0.6 && fall.slide > 0.12, name)
   }
+})
+
+test('delayed shotgun hit retains force and pellet share after the attacker equips a bat', () => {
+  function run(swap) {
+    const g = new Game(() => 0.5, { enemyHealth: 1 })
+    const p = g.players[0]
+    Object.assign(p, { weapon: 'Shotgun', x: 19, z: 4, angle: 0 })
+    const victim = g.spawn(19, 8, true, 0, 0, 0)
+    let pending
+    g.playerSystem.damage = (...hit) => {
+      pending = hit
+    }
+    const shot = g.shoot(p, weapons.Shotgun)
+    assert.equal(pending[8], shot)
+    if (swap) {
+      g.character(p).equip('Bat')
+      p.angle = Math.PI
+    }
+    g.damage(...pending)
+    assert.ok(victim.impact.lethal)
+    const { power, angle, travel, range } = victim.impact
+    return { power, angle, travel, range }
+  }
+  assert.deepEqual(run(true), run(false))
 })

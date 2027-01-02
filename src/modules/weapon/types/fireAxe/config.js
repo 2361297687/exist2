@@ -1,0 +1,15 @@
+export default {
+  id: 'Fire axe',
+  shake: 0.072,
+  tool: { scale: 1.32, radius: 0.054, stop: 0.051 },
+  timing: { lock: 0.28, start: 0.285, end: 0.684, unlock: 0.684, release: 0.727 },
+  action: 'swing',
+  clip: 'AxeSwing',
+  swingWindow: [0.285, 0.67],
+  impulse: 0.91,
+  capacity: Infinity,
+  delay: 0.65,
+  spread: 1.04,
+  damage: 210,
+  melee: 2.4,
+}

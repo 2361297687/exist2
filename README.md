@@ -82,6 +82,7 @@ npm run dev
 
 - `npm run bake` 更新玩家及六类丧尸的补充片段和近战碰撞采样。修改前请保存源文件。
 - `npm run check:animations` 检查八份内置 GLB 和近战轨迹。网页和离线版构建均自动执行此检查。
+- `npm run bench:weapons` 测量 10 种武器同时攻击两个固定目标的逻辑耗时，不含渲染、AI 和受击物理。
 - `npm run bench:characters` 测量待机目标的模拟开销，结果不能换算成游戏同屏数量。
 
 ## 丧尸设置与测试
@@ -204,17 +205,18 @@ npm run dev
 - `src/modules/zombie/types/` 下每类丧尸有独立的 GLB、属性、行为和动画配置，统一在 `src/modules/zombie/registry.js` 注册。
 - `src/game.js` 管理世界碰撞、网格寻路、倒计时和通关条件。
 - `src/modules/player/PlayerSystem.js` 管理主角与同伴，单个玩家由 `PlayerController.js` 控制。两份 GLB 在 `src/modules/player/models/`。
-- `src/modules/zombie/ZombieSystem.js` 管理丧尸。游戏通过 `game.character(entity)` 获取对应控制器。武器属性和动画映射见 `src/modules/player/configs/weapons.js`。
+- `src/modules/zombie/ZombieSystem.js` 管理丧尸。游戏通过 `game.character(entity)` 获取对应控制器。
+- [武器模块与接入示例](game.md#weapon-module) 介绍 `src/modules/weapon/WeaponSystem.js` 的独立运行方式。10 种武器各自配置在 `src/modules/weapon/types/` 下，注册和动画映射见 `src/modules/weapon/registry.js`。
 - `src/modules/combat/ballistics.js` 处理弹道、穿透、分部位伤害和多点受力，`src/cover.js` 按场景网格检测三维遮挡。
 - `src/main.js` 处理键鼠、触控、界面和模拟步长。
 - `src/render.js`、`src/house.js`、`src/street.js` 和 `src/rain.js` 负责镜头、场景和路面着色。
 - `src/streetDetails.js` 和 `src/vehicles.js` 构建建筑细节、街边物件、电车和汽车。
-- `src/modules/player/combat/reload.js` 驱动装填时间、支撑手、枪械活动部件和机械声。
+- `src/modules/weapon/firearm/reload.js` 驱动装填时间、支撑手、枪械活动部件和机械声。
 - `src/modules/player/movement/motion.js` 和 `src/modules/player/animation/` 计算步态、瞄准及骨骼姿势。
 - `src/modules/player/rendering/PlayerRenderer.js` 负责玩家装备与枪口，`src/modules/zombie/rendering/ZombieRenderer.js` 负责丧尸分级显示、倒地和回收。两者共用 `src/modules/character/rendering/BaseRenderer.js`。
 - `src/modules/zombie/combat/infected.js` 负责攻击时钟、抓取和伤害规则。
-- `src/modules/combat/targeting.js` 负责骨骼命中、射线和准星后坐力，`src/modules/physics/impact.js` 计算冲击力度，`src/modules/physics/ragdoll.js` 模拟关节运动与落地碰撞。
+- `src/modules/combat/targeting.js` 负责骨骼命中、射线和近战接触，`src/modules/weapon/firearm/recoil.js` 负责散布和准星后坐力，`src/modules/physics/impact.js` 计算冲击力度，`src/modules/physics/ragdoll.js` 模拟关节运动与落地碰撞。
 - `src/characterRegistry.js` 合并两类角色的模型目录和校验规则。`src/modules/character/assets.js`、`src/modules/character/humanoid.js` 负责资源缓存与骨骼校验，`src/modules/animation/index.js`、`src/modules/character/characterBody.js` 和 `src/modules/zombie/rendering/crowd.js` 负责动作混合、角色物理和实例化。
 - `scripts/bakeActions.js` 将新增动作写入玩家 GLB 并同步近战碰撞轨迹。见[角色库](models/README.md)。
-- `src/modules/player/rendering/gear.js` 和 `src/effects.js` 负责武器、粒子和声音。
+- `src/modules/weapon/rendering/` 负责装备模型与机械部件，`src/modules/weapon/effects/` 使用 `src/effects.js` 的粒子池和音频输出处理武器反馈。
 - `src/art.js` 和 `src/surfaces.js` 负责几何体构造、分区合批、程序纹理和光照。

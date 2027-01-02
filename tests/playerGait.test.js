@@ -11,8 +11,8 @@ import {
   authoredGait,
 } from '../src/modules/player/configs/strides.js'
 import { advanceMotion, startPose } from '../src/modules/player/movement/motion.js'
-import { meleeFrame } from '../src/modules/player/combat/melee.js'
-import { sawFrame } from '../src/modules/player/combat/chainsaw.js'
+import { meleeFrame } from '../src/modules/weapon/melee/swing.js'
+import { sawFrame } from '../src/modules/weapon/melee/chainsaw.js'
 
 function fixture(weapon = null) {
   const game = new Game()

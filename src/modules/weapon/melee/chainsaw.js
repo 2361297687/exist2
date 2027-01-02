@@ -1,28 +1,27 @@
-import { weapons } from '../configs/weapons.js'
-import { socketAt, toolDuration } from './toolMotion.js'
+import { attackData } from '../core/attack.js'
+import { weapons } from '../registry.js'
+import { socketAt, toolDuration } from '../animation/trajectory.js'
 import { Vector3 } from 'three'
 import { toolContact } from '../../combat/targeting.js'
 
-// Local +Z runs down the guide bar. Its two sprockets define both the
-// path of the teeth and the limits of the cutting area.
-export const bar = { start: 0.31, end: 1.087, y: -0.046, radius: 0.073 }
-export const handles = [
-  [0, 0, 0],
-  [0.105, 0.161, 0.224],
-]
-
-export function sawFrame(p) {
-  const active = p.saw?.active
-  const clip = active ? weapons[p.weapon].activeClip : weapons[p.weapon].clip
+import { bar, handles } from '../types/chainsaw/geometry.js'
+export function sawFrame(p, state = p) {
+  const active = state.saw?.active
+  const clip = active ? weapons[state.weapon].activeClip : weapons[state.weapon].clip
   const duration = toolDuration(clip)
-  const { base, q, heading } = socketAt(p, clip, ((p.clock ?? 0) % duration) / duration, p.pose.hips)
+  const { base, q, heading } = socketAt(
+    p,
+    clip,
+    ((p.clock ?? 0) % duration) / duration,
+    p.pose?.hips ?? p.angle,
+  )
   const tip = new Vector3(0, bar.y, bar.end).applyQuaternion(q).add(base)
   const root = new Vector3(0, bar.y, bar.start).applyQuaternion(q).add(base)
   return { heading, base, q, root, tip, handles }
 }
 
-export function advanceSaw(game, p, w, active, dt) {
-  const saw = (p.saw ??= { rev: 0, phase: 0, active: false, contact: 0 })
+export function advanceSaw(game, p, w, state, active, dt) {
+  const saw = (state.saw ??= { rev: 0, phase: 0, active: false, contact: 0 })
   if (active && !saw.active) {
     game.emitNoise(p, 14)
   }
@@ -31,11 +30,11 @@ export function advanceSaw(game, p, w, active, dt) {
   if (!active && saw.rev < 0.004) saw.rev = 0
   saw.phase = (saw.phase + dt * saw.rev * 7.3) % 1
   saw.contact = active ? Math.max(0, saw.contact - dt) : 0
-  if (!active || p.cool > 0) return
+  if (!active || state.cool > 0) return
 
   // Limit damage to the moving chain. Stop at the first body in the
   // kerf, allowing a close target in front of a wall to still be cut.
-  const { root, tip, heading } = sawFrame(p)
+  const { root, tip, heading } = sawFrame(p, state)
   const sn = Math.sin(heading),
     c = Math.cos(heading)
   let victim,
@@ -56,8 +55,18 @@ export function advanceSaw(game, p, w, active, dt) {
   if (!victim) return
   const offset = (hit.point.x - victim.x) * c - (hit.point.z - victim.z) * sn
   hit.slope = -0.17
-  game.damage(victim, w.damage, p, heading, offset, depth, hit)
-  p.cool = w.delay
+  game.damage(
+    victim,
+    w.damage,
+    p,
+    heading,
+    offset,
+    depth,
+    hit,
+    1,
+    attackData(p, w, state, root, tip.clone().sub(root).normalize()),
+  )
+  state.cool = w.delay
   saw.contact = w.delay
-  game.events.push({ type: 'clash', weapon: p.weapon, kind: 'body' })
+  game.events.push({ type: 'clash', weapon: state.weapon, kind: 'body' })
 }

@@ -1,7 +1,8 @@
-import { weapons } from '../configs/weapons.js'
-import { socketAt, swingPhase } from './toolMotion.js'
+import { attackData } from '../core/attack.js'
+import { weapons } from '../registry.js'
+import { socketAt, swingPhase } from '../animation/trajectory.js'
 import { Vector3 } from 'three'
-import { wrap } from '../movement/motion.js'
+import { wrap } from '../../character/pose.js'
 import { toolContact } from '../../combat/targeting.js'
 
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
@@ -28,34 +29,35 @@ const batReturn = 0.38
 const batCross = 0.26
 
 // The hit test follows the GLB handle in substeps, even at low frame rates.
-export function meleeFrame(p) {
-  const heading = p.swing?.heading ?? p.pose.hips
-  const { q, base } = socketAt(p, weapons[p.weapon].clip, swingPhase(p), heading)
+export function meleeFrame(p, state = p) {
+  const heading = state.swing?.heading ?? p.pose?.hips ?? p.angle
+  const { q, base } = socketAt(p, weapons[state.weapon].clip, swingPhase(state), heading)
   const axis = new Vector3(0, 1, 0).applyQuaternion(q)
-  const tool = tools[p.weapon]
+  const tool = tools[state.weapon]
   const tip = base.clone().addScaledVector(axis, 0.91 * tool.scale)
-  const edge = weapons[p.weapon].returnToGuard
+  const edge = weapons[state.weapon].returnToGuard
     ? null
-    : new Vector3(0, (p.reverse ? 0.811 : 0.84) * tool.scale, p.reverse ? -0.18 : 0.181)
+    : new Vector3(0, (state.reverse ? 0.811 : 0.84) * tool.scale, state.reverse ? -0.18 : 0.181)
         .applyQuaternion(q)
         .add(base)
   return { base, tip, edge, q, heading }
 }
 
-export function startSwing(p, w, heading = p.pose.moving ? p.pose.aim : p.angle) {
+export function startSwing(p, w, state, heading = p.pose?.moving ? p.pose.aim : p.angle) {
   // Finish the return segment before loading another forehand.
-  const lifting = weapons[p.weapon].returnToGuard && p.reverse && p.chain > 0 && p.chain <= batCross
-  if (lifting) p.reverse = false
-  const kind = p.reverse ? 'backhand' : 'sweep'
-  p.swing = { kind, time: 0, duration: w.delay, heading, hits: new Set(), pause: 0 }
-  if (lifting) p.swing.lift = p.chain
-  p.cool = w.delay
-  p.chain = 0
+  const lifting =
+    weapons[state.weapon].returnToGuard && state.reverse && state.chain > 0 && state.chain <= batCross
+  if (lifting) state.reverse = false
+  const kind = state.reverse ? 'backhand' : 'sweep'
+  state.swing = { kind, time: 0, duration: w.delay, heading, hits: new Set(), pause: 0 }
+  if (lifting) state.swing.lift = state.chain
+  state.cool = w.delay
+  state.chain = 0
 }
 
-function strike(game, p, w, frame, previous) {
-  const s = p.swing,
-    tool = tools[p.weapon]
+function strike(game, p, w, state, frame, previous) {
+  const s = state.swing,
+    tool = tools[state.weapon]
   const t = s.time / s.duration
   if (
     game.obstructed(p, frame.base) ||
@@ -65,7 +67,7 @@ function strike(game, p, w, frame, previous) {
     s.wall = { t, age: 0 }
     s.pause = tool.stop
     s.queued = false
-    game.events.push({ type: 'clash', weapon: p.weapon, kind: 'wall' })
+    game.events.push({ type: 'clash', weapon: state.weapon, kind: 'wall' })
     return
   }
   const dir = s.heading,
@@ -94,31 +96,41 @@ function strike(game, p, w, frame, previous) {
     const angle = dir + Math.atan2(side, forward)
     contact.slope = clamp(velocity.y / Math.hypot(side, forward), -0.83, 0.45)
     const offset = (contact.point.x - a.x) * Math.cos(angle) - (contact.point.z - a.z) * Math.sin(angle)
-    game.damage(a, w.damage, p, angle, offset, depth, contact)
+    game.damage(
+      a,
+      w.damage,
+      p,
+      angle,
+      offset,
+      depth,
+      contact,
+      1,
+      attackData(p, w, state, frame.base, velocity),
+    )
     if (!s.hits.size) {
       s.pause = tool.stop
-      game.events.push({ type: 'clash', weapon: p.weapon, kind: 'body' })
+      game.events.push({ type: 'clash', weapon: state.weapon, kind: 'body' })
     }
     s.hits.add(a)
   }
 }
 
-export function advanceMelee(game, p, w, pressed, dt) {
-  const bat = weapons[p.weapon].returnToGuard
-  p.chain = Math.max(0, (p.chain ?? 0) - dt)
-  if (bat && !p.swing && !p.chain) p.reverse = false
-  let s = p.swing
+export function advanceMelee(game, p, w, state, pressed, dt) {
+  const bat = weapons[state.weapon].returnToGuard
+  state.chain = Math.max(0, (state.chain ?? 0) - dt)
+  if (bat && !state.swing && !state.chain) state.reverse = false
+  let s = state.swing
   if (s?.lift) {
     const elapsed = Math.min(dt, s.lift)
     s.lift -= elapsed
     dt -= elapsed
   }
   if (pressed) {
-    if (!p.swing && !p.cool) startSwing(p, w)
-    else if (p.swing && !p.swing.wall && (bat || p.swing.time >= 0.32 * p.swing.duration))
-      p.swing.queued = true
+    if (!state.swing && !state.cool) startSwing(p, w, state)
+    else if (state.swing && !state.swing.wall && (bat || state.swing.time >= 0.32 * state.swing.duration))
+      state.swing.queued = true
   }
-  s = p.swing
+  s = state.swing
   if (!s || s.lift) return
   const { lock, start, end, unlock, release } = w.timing
   // Keep the tip samples about 6 cm apart at peak speed, even if
@@ -134,16 +146,16 @@ export function advanceMelee(game, p, w, pressed, dt) {
     if (s.wall) {
       s.wall.age += dt
       if (s.wall.age >= 0.264) {
-        if (bat && p.reverse) p.chain = batReturn
-        p.swing = null
-        p.cool = 0
+        if (bat && state.reverse) state.chain = batReturn
+        state.swing = null
+        state.cool = 0
       }
       return
     }
-    const step = Math.min(dt, bat && !p.reverse ? 1 / 720 : 1 / 480)
+    const step = Math.min(dt, bat && !state.reverse ? 1 / 720 : 1 / 480)
     const progress = (s.time + step) / s.duration
     const active = progress >= start && progress <= end
-    if (active && !previous) previous = meleeFrame(p)
+    if (active && !previous) previous = meleeFrame(p, state)
     s.time += step
     dt -= step
     if (progress < lock || progress > unlock) {
@@ -158,25 +170,25 @@ export function advanceMelee(game, p, w, pressed, dt) {
     if (active) {
       if (!s.started) {
         s.started = true
-        game.events.push({ type: 'shot', weapon: p.weapon, x: p.x, z: p.z, angle: s.heading })
+        game.events.push({ type: 'shot', weapon: state.weapon, x: p.x, z: p.z, angle: s.heading })
         game.emitNoise(p, 6)
       }
-      const frame = meleeFrame(p)
-      strike(game, p, w, frame, previous)
+      const frame = meleeFrame(p, state)
+      strike(game, p, w, state, frame, previous)
       previous = frame
     }
     if ((s.queued && progress >= release) || progress >= 1) {
       // A buffered return starts at the exact finishing pose, without
       // going through the idle shoulder reset.
 
-      p.reverse = !p.reverse
-      p.swing = null
-      p.chain = bat ? batHold + batReturn : 0.39
-      p.cool = 0
+      state.reverse = !state.reverse
+      state.swing = null
+      state.chain = bat ? batHold + batReturn : 0.39
+      state.cool = 0
       if (!s.queued) return
-      startSwing(p, w, s.heading)
+      startSwing(p, w, state, s.heading)
       if (!bat) return
-      s = p.swing
+      s = state.swing
       previous = null
     }
   }

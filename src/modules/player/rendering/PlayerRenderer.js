@@ -3,7 +3,8 @@ import { BaseRenderer } from '../../character/rendering/BaseRenderer.js'
 import { playerModel } from '../configs/models.js'
 import { applyMotion } from '../animation/playerLayers.js'
 import { applyImpact } from '../animation/characterImpact.js'
-import { equip } from './characterEquipment.js'
+import { equip } from '../../weapon/rendering/WeaponRenderer.js'
+import { aimWeapon } from '../animation/aim.js'
 
 export class PlayerRenderer extends BaseRenderer {
   constructor(scene, player, options) {
@@ -28,6 +29,7 @@ export class PlayerRenderer extends BaseRenderer {
   draw(player, time) {
     applyMotion(this, player, time)
     equip(this, player)
+    aimWeapon(this, player)
     applyImpact(this, player)
     this.shadows.castShadow(this, player, Math.min(1, player.dead * 3.5))
   }

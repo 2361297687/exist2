@@ -1,22 +1,19 @@
 import { Vector3 } from 'three'
 import { firearm } from './gear.js'
-import { tools } from '../combat/melee.js'
 import { moveChain } from './sawModel.js'
-import { reloadFrame } from '../combat/reload.js'
-import { aimWeapon } from '../animation/aim.js'
-import { weapons } from '../configs/weapons.js'
+import { reloadFrame } from '../firearm/reload.js'
+import { weapons } from '../registry.js'
 
 export function equip(actor, a) {
   const { grip } = actor
   const config = weapons[a.weapon]
   const saw = config?.action === 'saw',
-    melee = !!tools[a.weapon],
     armed = !!a.weapon
   if (a.weapon !== actor.weapon) {
     actor.chain?.dispose()
     grip.clear()
     const item = armed ? firearm(grip, a.weapon) : null
-    if (melee && !saw) item.scale.y = tools[a.weapon].scale
+    if (config?.tool) item.scale.y = config.tool.scale
     actor.chain = saw ? item.getObjectByName('chain') : null
     actor.feed = item?.getObjectByName('feed')
     actor.muzzle = item?.getObjectByName('muzzle')
@@ -49,5 +46,4 @@ export function equip(actor, a) {
       }
     }
   }
-  aimWeapon(actor, a)
 }

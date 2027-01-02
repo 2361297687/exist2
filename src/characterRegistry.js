@@ -1,5 +1,6 @@
+import { weaponClips } from './modules/weapon/registry.js'
 import { HumanoidAssets } from './modules/character/assets.js'
-import { playerClips, playerSkins, weaponClips } from './modules/player/configs/models.js'
+import { playerClips, playerSkins } from './modules/player/configs/models.js'
 import { requiredClips, zombieSkins } from './modules/zombie/registry.js'
 
 // Only the game and model viewer combine the two model catalogs.

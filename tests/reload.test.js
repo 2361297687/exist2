@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, weapons } from '../src/game.js'
-import { beginReload, reloadFrame } from '../src/modules/player/combat/reload.js'
+import { beginReload, reloadFrame } from '../src/modules/weapon/firearm/reload.js'
 
 test('every gun needs more time for more missing rounds and blocks fire through the latch', () => {
   const g = new Game()

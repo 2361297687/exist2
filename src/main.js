@@ -1,11 +1,12 @@
+import { weapons } from './modules/weapon/registry.js'
 import { loadZombies, zombieMenu } from './modules/zombie/settings/menu.js'
 import { stateLabels } from './modules/zombie/settings/testing.js'
 import { loadMovement, movementMenu } from './modules/player/settings/movementMenu.js'
-import { Game, weapons, distance, stop } from './game.js'
+import { Game, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
 import { skinNames } from './characterRegistry.js'
 import { Sound } from './effects.js'
-import { reticle, spreadAngle } from './modules/combat/targeting.js'
+import { reticle, spreadAngle } from './modules/weapon/firearm/recoil.js'
 
 const $ = (id) => document.getElementById(id)
 const audio = new Sound()
@@ -316,7 +317,7 @@ function ammo(el, p) {
     pad(p.ammo) +
     '</span><span class="rounds ' +
     (n > 8 ? 'many' : '') +
-    (p.weapon === 'Shotgun' ? ' shotgun' : '') +
+    (w.feed === 'shell' ? ' shotgun' : '') +
     '">' +
     Array.from(
       { length: n },
@@ -371,7 +372,7 @@ function hud() {
   if (game.rangeTest)
     $('task').textContent =
       game.holdTargets && game.enemies.some((a) => a.hp > 0) ? 'G 开始追击   ·   T 重置靶场' : 'T 重置靶场'
-  if (game.rangeTest && p.weapon === 'Chainsaw')
+  if (game.rangeTest && weapons[p.weapon]?.action === 'saw')
     $('task').textContent = '按住攻击键切割   ·   ' + $('task').textContent
   if (p.grabbedBy || q?.grabbedBy) $('task').textContent = '拉开距离或攻击丧尸来挣脱'
   $('clock').hidden = !game.started || game.rangeTest

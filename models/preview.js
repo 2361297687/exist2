@@ -1,12 +1,12 @@
 import { clipLabels } from '../src/modules/zombie/registry.js'
 import * as T from 'three'
 import { CharacterAssets, skinNames } from '../src/characterRegistry.js'
-import { clipWeapons } from '../src/modules/player/configs/models.js'
+import { clipWeapons } from '../src/modules/weapon/registry.js'
 import { rigParts } from '../src/modules/character/humanoid.js'
 import { capture, bodyContacts, multipliers } from '../src/modules/combat/targeting.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { tools } from '../src/modules/player/combat/melee.js'
-import { firearm } from '../src/modules/player/rendering/gear.js'
+import { tools } from '../src/modules/weapon/melee/swing.js'
+import { firearm } from '../src/modules/weapon/rendering/gear.js'
 const canvas = document.querySelector('canvas')
 const skin = document.querySelector('#skin'),
   motion = document.querySelector('#motion')

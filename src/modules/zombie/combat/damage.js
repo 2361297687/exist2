@@ -3,31 +3,30 @@ import { classify } from './injury.js'
 import { distance, angleTo, ray } from '../../../spatial.js'
 import { interrupt, wound } from './infected.js'
 import { reaction, transfer, displace, landingTime } from '../../physics/impact.js'
-export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = null, share = 1) {
+export function takeDamage(body, amount, p, angle, offset = 0, depth, contact = null, share = 1, attack) {
   const { entity: a, game } = body
   angle ??= angleTo(p, a)
   depth ??= distance(p, a)
   const followup = a.hp <= 0
-  const weapon = game.weapon(p.weapon)
-  if (followup && (!a.ragdoll?.falling || weapon?.melee)) return
+  if (followup && (!a.ragdoll?.falling || attack?.melee)) return
   if (!followup) a.hp -= amount
   // Ballistic contacts already measure 3D travel from the actual muzzle.
   const slope = contact?.slope ?? 0
   const range =
     contact?.range ??
-    (weapon?.muzzle == null
+    (attack?.muzzle == null
       ? null
-      : Math.max(0, depth - weapon.muzzle * Math.cos(angle - (p.angle ?? angle))) * Math.hypot(1, slope))
+      : Math.max(0, depth - attack.muzzle * Math.cos(angle - (attack.heading ?? angle))) * Math.hypot(1, slope))
   const hit = reaction(
     a,
-    weapon?.impulse ?? 0.74,
+    attack?.impulse ?? 0.74,
     range,
     angle,
     offset,
     (x, z, dir, limit) => ray(x, z, Math.sin(dir), Math.cos(dir), limit, game.blocks, 0.29),
     slope,
     share,
-    weapon?.lethalScale,
+    attack?.lethalScale,
     a.tuning,
   )
   hit.part = contact?.part ?? 'chest'

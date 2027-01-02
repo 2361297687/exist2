@@ -13,8 +13,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Quaternion, Vector3, Matrix4, MathUtils, Euler } from 'three'
 import { boneNames, rigParts, joints } from '../src/modules/character/humanoid.js'
-import { weapons } from '../src/modules/player/configs/weapons.js'
-import { reloadFrame } from '../src/modules/player/combat/reload.js'
+import { weapons, clipWeapons } from '../src/modules/weapon/registry.js'
+import { reloadFrame } from '../src/modules/weapon/firearm/reload.js'
 const checking = process.argv.includes('--check')
 async function output(path, bytes) {
   if (!checking) return writeFile(path, bytes)
@@ -285,13 +285,8 @@ function frame(rig, name, t, duration, source) {
     socket.quaternion.copy(rot(0.254 * (1 - cut), 0.42 * (1 - cut), -0.035))
   } else if (!axe) {
     const individual = name.endsWith('Load')
-    const weapon = {
-      ShellLoad: 'Shotgun',
-      RoundLoad: 'Revolver',
-      PistolReload: 'Pistol',
-      RifleReload: 'Rifle',
-    }[name]
-    if (weapon)
+    const weapon = clipWeapons[name]
+    if (weapons[weapon]?.reloadClip === name)
       frame = reloadFrame({
         weapon,
         refill: { individual, total: duration, open: 0.31, interval: duration - 0.62, missing: 1 },
@@ -556,4 +551,4 @@ async function collisionPaths(id) {
 }
 const reference = await collisionPaths('survivor')
 if (reference !== (await collisionPaths('partner'))) throw Error('Player melee tracks diverge')
-await output('src/modules/player/combat/weaponPaths.json', reference)
+await output('src/modules/weapon/animation/weaponPaths.json', reference)

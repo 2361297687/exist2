@@ -3,7 +3,7 @@ import { bindBones } from '../../character/humanoid.js'
 import { applyMotion } from './playerLayers.js'
 import { applyImpact } from './characterImpact.js'
 import { aimWeapon } from './aim.js'
-import { weapons } from '../configs/weapons.js'
+import { weapons } from '../../weapon/registry.js'
 
 // A single scratch hierarchy per simulation. Only snapshots escape the
 // sampler. No mesh, canvas, renderer, skin or camera is needed.

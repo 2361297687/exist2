@@ -1,5 +1,4 @@
-import { weapons } from '../configs/weapons.js'
-import { playerGait } from '../animation/playerGait.js'
+import { weapons } from '../registry.js'
 import { Quaternion, Vector3, MathUtils } from 'three'
 import paths from './weaponPaths.json' with { type: 'json' }
 
@@ -54,10 +53,10 @@ export function socketAt(p, name, phase, heading) {
     .slerp(new Quaternion().fromArray(quaternion, 4 * j), at - i)
   const base = new Vector3().fromArray(position, 3 * i).lerp(new Vector3().fromArray(position, 3 * j), at - i)
   const turn = new Quaternion().setFromAxisAngle(up, heading)
-  if (p.pose.moving) {
+  if (p.pose?.moving && p.sampleGait) {
     // Same chest-relative transform as movingCarry, even between draw calls.
     pivot.set(0, 0, 0)
-    playerGait(p.pose, (clip, u, w) => pivot.lerp(anchor(clip, u), w))
+    p.sampleGait(p.pose, (clip, u, w) => pivot.lerp(anchor(clip, u), w))
     base.sub(anchor(name, phase)).applyQuaternion(turn).add(pivot.applyAxisAngle(up, p.pose.hips))
   } else base.applyQuaternion(turn)
   base.add(new Vector3(p.x, 0, p.z))

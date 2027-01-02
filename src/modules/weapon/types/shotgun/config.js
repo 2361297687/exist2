@@ -1,0 +1,21 @@
+import { rifle } from '../../core/presets.js'
+export default {
+  id: 'Shotgun',
+  shake: 0.121,
+  ...rifle,
+  tip: [0, 0.064, 0.735],
+  reloadClip: 'ShellLoad',
+  feed: 'shell',
+  effective: 6,
+  range: 24,
+  remaining: 0.25,
+  penetration: 0.28,
+  muzzle: 1.26,
+  impulse: 1.18,
+  capacity: 6,
+  delay: 0.59,
+  spread: 0.17,
+  damage: 39,
+  reload: 3.08,
+  pellets: 9,
+}

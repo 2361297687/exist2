@@ -1,5 +1,5 @@
 import { Box3, Ray, Vector3 } from 'three'
-import { multipliers, spreadAngle, targets } from './targeting.js'
+import { multipliers, targets } from './targeting.js'
 
 export function damageScale(w, distance) {
   const u = Math.min(1, Math.max(0, (distance - w.effective) / (w.range - w.effective)))
@@ -59,21 +59,13 @@ function contacts(game, ray, limit) {
 
 // Clamp the muzzle to the first contact if a long barrel would poke
 // through a wall or a grappling enemy. No backwards rays at point blank.
-function barrel(game, p, w, sight) {
-  const model = game.character(p).barrel()
-  const yaw = p.angle + (sight ? 0 : p.drift * 0.68)
-  const slope = sight?.slope ?? (sight ? 0 : p.climb * 0.92)
-  const direction = model?.direction ?? new Vector3(Math.sin(yaw), slope, Math.cos(yaw)).normalize()
-  const shoulder = new Vector3(p.x, 1.38, p.z)
-  const origin =
-    model?.origin ??
-    shoulder.clone().addScaledVector(direction, w.muzzle / Math.hypot(direction.x, direction.z))
+export function guardMuzzle(game, shoulder, origin) {
   const toTip = origin.clone().sub(shoulder)
   const length = toTip.length()
   const guard = new Ray(shoulder, toTip.normalize())
   const first = contacts(game, guard, length)[0]
   if (first) guard.at(Math.max(0, first.depth), origin)
-  return { origin, direction, first }
+  return first
 }
 
 function resolve(game, p, w, a, hits) {
@@ -98,18 +90,17 @@ function resolve(game, p, w, a, hits) {
   const angle = Math.atan2(direction.x, direction.z)
   const slope = direction.y / Math.hypot(direction.x, direction.z)
   const offset = (a.x - main.point.x) * Math.cos(angle) - (a.z - main.point.z) * Math.sin(angle)
-  game.damage(a, damage, p, angle, offset, range, { ...main, slope, range, hits }, share)
+  game.damage(a, damage, p, angle, offset, range, { ...main, slope, range, hits }, share, w)
   for (const h of hits)
     if (h !== main) game.events.push({ type: 'spray', point: h.point, angle: h.angle, slope: h.slope })
 }
 
-export function fire(game, p, w, sight) {
-  const { origin, direction, first } = barrel(game, p, w, sight)
+export function traceShot(game, p, attack, first, spread) {
+  const w = attack
+  const origin = new Vector3().copy(attack.origin)
+  const { direction } = attack
   const yaw = Math.atan2(direction.x, direction.z)
   const pitch = Math.asin(direction.y)
-  game.events.push({ type: 'shot', ...origin, angle: yaw, weapon: p.weapon, slope: Math.tan(pitch) })
-  game.emitNoise(p, 26)
-  const spread = spreadAngle(p, w)
   const groups = new Map()
   const glass = []
   for (let i = 0; i < (w.pellets || 1); i++) {
@@ -177,7 +168,7 @@ export function fire(game, p, w, sight) {
       dz,
       slope,
       reach: reach / Math.hypot(1, slope),
-      weapon: p.weapon,
+      weapon: attack.weaponId,
     })
   }
   // Simultaneous pellets see the same intact pane. Later rounds can

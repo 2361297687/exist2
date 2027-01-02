@@ -1,3 +1,4 @@
+import { weaponClips } from '../src/modules/weapon/registry.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -7,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HumanoidAssets } from '../src/modules/character/assets.js'
 import { PlayerView } from '../src/modules/player/rendering/PlayerView.js'
 import { PlayerSystem } from '../src/modules/player/PlayerSystem.js'
-import { playerClips, playerSkins, weaponClips } from '../src/modules/player/configs/models.js'
+import { playerClips, playerSkins } from '../src/modules/player/configs/models.js'
 import { ZombieSystem } from '../src/modules/zombie/ZombieSystem.js'
 import { behaviours, requiredClips } from '../src/modules/zombie/registry.js'
 import { ZombieView } from '../src/modules/zombie/rendering/ZombieView.js'
@@ -26,7 +27,8 @@ test('role modules never import each other or the game and shared modules only d
     combat: [],
     physics: [],
     character: ['combat', 'physics'],
-    player: ['combat', 'physics', 'character', 'animation'],
+    weapon: ['animation', 'character', 'combat'],
+    player: ['weapon', 'combat', 'physics', 'character', 'animation'],
     zombie: ['combat', 'physics', 'character', 'animation'],
   }
   for (const [name, others] of Object.entries(allowed)) {
@@ -36,7 +38,8 @@ test('role modules never import each other or the game and shared modules only d
       const file = dir + '/' + path
       for (const dep of edges(file)) {
         if (['player', 'zombie'].includes(name) && dep === 'spatial.js') continue
-        if (file.startsWith('modules/player/rendering/') && ['art.js', 'surfaces.js'].includes(dep)) continue
+        if (/^modules\/weapon\/(rendering|effects)\//.test(file) && ['art.js', 'surfaces.js'].includes(dep))
+          continue
         assert.ok(
           [name, ...others].some((layer) => dep.startsWith('modules/' + layer + '/')),
           file + ' -> ' + dep,
@@ -49,7 +52,7 @@ test('player controller and player animation can load without any zombie module'
   const files = new Set(['modules/player/PlayerSystem.js'])
   for (const file of files) {
     assert.ok(
-      file === 'spatial.js' || /^modules\/(player|animation|character|combat|physics)\//.test(file),
+      file === 'spatial.js' || /^modules\/(player|weapon|animation|character|combat|physics)\//.test(file),
       file,
     )
     if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
@@ -243,6 +246,7 @@ test('each renderer depends only on its own role, shared layers and rendering ut
     for (const file of files) {
       assert.ok(
         file.startsWith('modules/' + role + '/') ||
+          (role === 'player' && file.startsWith('modules/weapon/')) ||
           /^modules\/(animation|character|combat|physics)\//.test(file) ||
           ['art.js', 'surfaces.js', 'spatial.js'].includes(file),
         name + ' -> ' + file,
@@ -265,4 +269,15 @@ test('the shared renderer and skin loader can load without role catalogs or the 
     for (const dep of edges(file)) files.add(dep)
   }
   assert.ok(!readdirSync(root).includes('characters'))
+})
+
+test('weapon simulation has no dependency on a specific owner, target, DOM or scene', () => {
+  const files = new Set(['modules/weapon/WeaponSystem.js'])
+  for (const file of files) {
+    assert.match(file, /^modules\/(weapon|character|combat|animation)\//)
+    assert.doesNotMatch(file, /\/(rendering|effects)\//)
+    if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
+  }
+  assert.ok(files.has('modules/combat/ballistics.js'))
+  assert.ok(files.has('modules/weapon/animation/weaponPaths.json'))
 })

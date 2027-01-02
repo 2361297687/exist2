@@ -1,4 +1,4 @@
-import { weapons } from '../configs/weapons.js'
+import { weapons } from '../registry.js'
 // One clock for the trigger lock, HUD, left-hand IK and mechanical sounds.
 // The setup includes shouldering the gun again after the last round seats.
 const smooth = (x) => {

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { box, cyl, rod, batch, group, PI } from '../../../art.js'
 import { finish } from '../../../surfaces.js'
-import { bar, handles } from '../combat/chainsaw.js'
+import { bar, handles } from '../types/chainsaw/geometry.js'
 
 const orange = finish('enamel', 0xed5516)
 const safety = finish('plastic', 0xffad26)

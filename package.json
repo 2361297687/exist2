@@ -6,6 +6,7 @@
   "scripts": {
     "bake": "node scripts/bakeActions.js",
     "bench:characters": "node scripts/benchmarkCharacters.js",
+    "bench:weapons": "node scripts/benchmarkWeapons.js",
     "check:animations": "node scripts/bakeActions.js --check",
     "prebuild": "npm run check:animations",
     "prestandalone": "npm run check:animations",

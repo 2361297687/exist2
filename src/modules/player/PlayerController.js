@@ -1,7 +1,7 @@
 import { playerModel } from './configs/models.js'
 import { CharacterBody } from '../character/characterBody.js'
-import { equipWeapon, revive } from './playerState.js'
-import { shoot, updatePlayer } from './combat/playerActions.js'
+import { revive } from './playerState.js'
+import { updatePlayer } from './combat/playerActions.js'
 import { advanceMotion } from './movement/motion.js'
 
 export class PlayerController extends CharacterBody {
@@ -17,8 +17,7 @@ export class PlayerController extends CharacterBody {
     return this.system.poses?.barrel(this)
   }
   equip(name) {
-    equipWeapon(this.entity, name)
-    this.system.events.push({ type: 'equip' })
+    this.system.weapons.equip(this.entity, name)
   }
   revive() {
     revive(this.entity)
@@ -29,7 +28,7 @@ export class PlayerController extends CharacterBody {
     advanceMotion(a, dx, dz, dt, this.system.movement)
   }
   shoot(w, sight) {
-    shoot(this.system, this.entity, w, sight)
+    return this.system.weapons.shoot(this.entity, w, sight)
   }
   updatePlayer(input, dt) {
     updatePlayer(this.system, this.entity, input, dt)

@@ -15,18 +15,19 @@
 | 目录 | 负责的内容 | 运行条件和依赖 |
 | --- | --- | --- |
 | `src/modules/animation/` | 读取 GLB 动画轨道，按相位采样、循环、镜像、混合和重置 | Three.js、符合命名约定的骨骼节点和片段。玩家的换弹、挥棍和丧尸的扑咬各自选取片段 |
-| `src/modules/combat/` | 六区命中、射线、散布、后坐、穿透和伤害汇总 | 依赖 Three.js。完整射击需要调用方提供目标列表、枪口与碰撞查询、遮挡与玻璃状态、随机数、事件、声音和伤害回调 |
+| `src/modules/combat/` | 六区命中、射线、穿透、近战接触和伤害汇总 | 依赖 Three.js。完整射击需要调用方提供目标列表、枪口与碰撞查询、遮挡与玻璃状态、随机数、事件、声音和伤害回调 |
 | `src/modules/physics/` | 冲量、关节约束、倒地和滑行 | 依赖 Three.js。调用方提供姿势、命中和场景碰撞数据 |
 | `src/modules/character/` | 加载与复用资源、校验 18 关节骨架、测量姿势、封装身体判定、挂载皮肤与绘制投影 | 资源处理使用 Three.js 和 meshoptimizer。身体组件调用公共战斗和物理模块 |
-| `src/modules/zombie/` | 实例生命周期、感知、追击、攻击、受伤、动作、换肤、分级渲染和测试设置 | 使用上述公共层和 `src/spatial.js`。关卡注入目标、障碍、寻路、武器查询和事件队列 |
-| `src/modules/player/` | 主角与同伴的状态、控制器、模型、动画、移动、装备、换肤与显示对象管理 | 使用公共层和 `src/spatial.js`。武器绘制还使用 `src/art.js` 和 `src/surfaces.js` |
+| `src/modules/zombie/` | 实例生命周期、感知、追击、攻击、受伤、动作、换肤、分级渲染和测试设置 | 使用上述公共层和 `src/spatial.js`。关卡注入目标、障碍、寻路和事件队列，受击时传入攻击快照 |
+| `src/modules/weapon/` | [武器实例、攻击、动作、模型和声音](#weapon-module) | 模拟依赖公共层，绘制另需 `src/art.js` 和 `src/surfaces.js`。不导入玩家、丧尸或关卡 |
+| `src/modules/player/` | 主角与同伴的状态、控制器、模型、动画、移动、装备、换肤与显示对象管理 | 使用公共层、武器模块和 `src/spatial.js` |
 | `src/characterRegistry.js` | 汇总角色名称，按模型编号选取必需动作和校验规则 | 游戏、预览页和性能测试使用同一份注册表。公共模块不导入该表 |
 
 **模型注册与绘制**　原有五个接入文件已拆分，旧目录已移除。外部工具可从 `src/characterRegistry.js` 导入 `CharacterAssets` 和 `skinNames`。丧尸编号列表 `infectedSkins` 和攻击动作映射 `attackClip` 由 `src/modules/zombie/registry.js` 提供。玩家模型和动作要求由 `src/modules/player/configs/models.js` 提供。两类角色的内置编号不能重名。
 
 游戏在 `src/render.js` 创建两种渲染器。两者都继承 `BaseRenderer`，共用骨架绑定、换肤、姿势版本号和资源释放逻辑。场景提供灯光位置与绘图工具，公共投影模块根据角色朝向和倒地程度调整方向与透明度。
 
-* `PlayerRenderer` 根据玩家席位选择动作模型，管理武器挂点、枪口和电锯链条。切换外观时保留原有装备及换弹进度。
+* `PlayerRenderer` 根据玩家席位选择动作模型，提供武器挂点，调用 `WeaponRenderer` 更新装备、枪口和电锯链条。切换外观时保留原有装备及换弹进度。
 * `ZombieRenderer` 根据丧尸类型选择动作，处理远景降频、倒地和显示对象复用。回收时会使未完成的换肤请求失效。换成玩家外观的丧尸仍然使用丧尸动作。
 * 首次显示时若已选择自定义皮肤，角色使用原动作模型的骨架绑定皮肤网格。动作模型加载期间，玩家使用主角的基准骨架，丧尸使用撕咬型的基准骨架。导入的皮肤仍须通过骨架兼容性校验。
 
@@ -71,6 +72,40 @@ if (actor) {
 
 **检查边界**　执行 `node --test tests/moduleBoundaries.test.js tests/glbRuntime.test.js` 检查渲染器的直接与间接依赖、首次显示自定义皮肤、投影淡出、双人独立模拟、目标受击、两类角色各自的模型加载和换肤、枪口与命中采样、跨局显示对象清理与复用。执行 `npm test` 检查整套玩法。模块在同一仓库内维护，使用时需携带对应依赖。
 
+<a id="weapon-module"></a>
+
+### 武器模块与接入示例
+
+游戏通过 `game.playerSystem.weapons` 访问本局武器系统。单独测试时，在仓库根目录使用 Node.js 的 ES 模块模式运行下列代码即可。默认场景没有目标和障碍。
+
+```js
+import { WeaponSystem } from './src/modules/weapon/WeaponSystem.js'
+
+const system = new WeaponSystem()
+const actor = { id: 1, x: 0, z: 0, angle: 0, hp: 100 }
+const gun = system.equip(actor, 'Shotgun', { initial: true })
+const shot = system.update(actor, { pressed: true }, 1 / 120)
+console.log(gun.ammo, shot.pellets) // 5 9
+system.remove(actor)
+```
+
+| 阶段 | 入口（相对 `src/modules/weapon/`） | 使用规则 |
+| --- | --- | --- |
+| 1. 注册和系统入口 | `registry.js`、`WeaponSystem.js` | 注册时检查编号重复、数值、装填和挥击配置，冻结定义。模型预览、动画烘焙与游戏共用动作映射。 |
+| 2. 独立配置 | `types/<类型>/config.js`、`core/presets.js` | 7 把枪、棒球棍、消防斧和电锯各自维护参数。电锯的导板与握把尺寸同时供模型和判定使用。 |
+| 3. 实例管理 | `WeaponFactory.js`、`WeaponManager.js` | 每名持有者保留一个当前实例。换武器会移除旧实例并重置状态。正常装备有 0.17 秒冷却，初始装备免除。两人拿同型号时只共享定义。 |
+| 4. 行为 | `WeaponController.js`、`firearm/`、`melee/` | 分别处理击发、散布、后坐、换弹、挥击和链锯。游戏先调用 `beginStep` 恢复冷却和后坐，移动后调用 `act` 采样枪口或工具位置。独立运行直接调用 `update`，同一步只用一种调用方式。 |
+| 5. 攻击结算 | `core/attack.js` | 记录持有者、实例和武器编号，冻结起点、方向、伤害、冲量与射程等数据。公共战斗模块处理六区命中、穿透和霰弹汇总。换枪后结算先前一击仍使用原攻击参数。 |
+| 6. 动作同步 | `animation/timeline.js`、`animation/trajectory.js` | 持械、装填、挥击和电锯动作读取实例进度。近战使用烘焙挂点轨迹，移动时由持有者提供步态采样。角色负责身体姿势和腿部混合。 |
+| 7. 模型和反馈 | `rendering/`、`effects/` | 复用程序化模型，驱动弹匣、转轮、霰弹、链条、枪口火光、弹道、命中特效与音效。场景提供粒子池和声音输出。 |
+| 8. 独立验证 | `tests/weapon.test.js`、`tests/moduleBoundaries.test.js`（仓库根目录下） | 检查无画面运行、双人隔离、换弹锁定、动作时钟和依赖方向。`tests/impact.test.js` 覆盖击发后换武器再结算的情况。 |
+
+**接入世界**　`new WeaponSystem(world)` 接收目标列表 `enemies`、障碍 `blocks`、玻璃状态 `brokenGlass`、遮挡查询 `obstructed`、随机数 `random`、事件队列 `events` 和噪声回调 `emitNoise`。有目标时提供 `damage(target, amount, source, angle, offset, depth, contact, share, attack)`，最后一个参数是攻击快照。可通过 `character(entity)` 取得角色枪口和身体判定，并提供场景遮挡网格 `cover`。枪械仍按击发瞬间的射线结算。旧脚本直接调用 `Game.damage` 且未传快照时，游戏层会在调用时补齐武器参数。
+
+**接入持有者**　`pressed` 表示本步新按下，`fire` 表示持续按住，`reload` 请求装填。使用 `system.current(actor)` 读取实例。为了兼容界面和动作采样，玩家的 `ammo`、`loading`、`kick`、`swing` 等字段仍可访问，实际读写同一份实例状态。直接设置 `player.weapon` 用于脚本初始化，正常换装使用控制器的 `equip`。
+
+**修改武器**　调整单把枪的数值可直接修改对应配置，例如 `types/shotgun/config.js`。增加型号还需在注册表导入并列入 `catalog`，根据需要补充几何和动作，在关卡设置拾取点。修改动作源后执行 `npm run bake`，再用 `npm run check:animations` 检查角色 GLB 和近战轨迹。执行 `npm run bench:weapons` 可测量全部武器同时攻击两个固定目标的模拟耗时，不包含绘制、AI 和目标受击物理。
+
 ### 丧尸行为与测试
 
 按 **Esc → 丧尸设置**，选择撕咬、冲锋、跛行、跃扑、重击或变向型。每类可单独调整战斗、感知和受击参数。打开「显示状态和血量」可查看附近个体的行为、距离和生命值。选择「生成 1 只」「生成 5 只」或「六类各 1 只」，再点「继续游戏」。在靶场中按 G 启动追击。测试丧尸可以伤害玩家，击杀不计分。「清除测试丧尸」只移除手动生成的个体，也会解除它们的抓握。
@@ -96,7 +131,7 @@ if (actor) {
 * **模型**　降低头面、衣裤、背包和肢体的截面密度，减少发束。主角和同伴近景由 18,702 面降至 8,832 面，六种感染者近景由 13,326～16,510 面降至 6,332～7,956 面。保留轮廓、服饰纹理和原有六种外观。面数只反映几何量，不能直接换算成帧率。
 * **动作**　保留空手行走和奔跑、急转急停、持枪瞄准与装弹、斜向挥棍和反扫、消防斧横挥、电锯持续切割。丧尸保留六种追击和攻击动作。收紧膝肘、手腕和颈部活动，减弱多余的扭腰与受击甩臂，落地时保留整体惯性。
 * **判定**　[第 7.3 节](#zones) 统一为头、躯干、左臂、右臂、左腿、右腿六区。左右独立受伤，手脚并入对应侧，胸腹命中仍会通过实际力臂产生不同倒向。武器基础属性、距离衰减、穿透预算、抓咬和连射叠加规则沿用原版。
-* **验证**　当前共通过 174 项自动测试。覆盖空手开门与通行、膝盖与脚尖朝向、落脚间距、短暂腾空和反向摆臂、走跑切换与速度、双人调速、异常保存值与自定义步长、落脚滑移、步态循环首尾衔接、角色面数预算、所有装备的关节活动范围、六类攻击到倒地的首帧衔接、角色转身后命中侧别和四方向玩家受击验证。复测方法见第 14 章。
+* **验证**　当前共通过 181 项自动测试。覆盖武器实例隔离、攻击快照、空手开门与通行、膝盖与脚尖朝向、落脚间距、短暂腾空和反向摆臂、走跑切换与速度、双人调速、异常保存值与自定义步长、落脚滑移、步态循环首尾衔接、角色面数预算、所有装备的关节活动范围、六类攻击到倒地的首帧衔接、角色转身后命中侧别和四方向玩家受击验证。复测方法见第 14 章。
 
 **阅读路径**　初次游玩先看第 1～3 章。找枪和找敌人看第 4、6、9 章。排查瞄准与打击感看第 7、10、11、14 章。制作关卡或替换模型看第 4、5、6、12 章与附录。
 
@@ -581,7 +616,7 @@ if (actor) {
 | 最早衔接下一击 | 100% | 72.7% |
 | 手持模型长轴缩放 | 1.30 | 1.32 |
 
-* 棒球棍在右肩上方起手，预制动作先转髋再带动肩臂和棍头，挥向左下方。消防斧经过正前方时刃口保持水平。武器挂点的位置和旋转分别按原始关键帧采样，缓存为 src/modules/player/combat/weaponPaths.json，供无渲染模拟与碰撞子步使用。
+* 棒球棍在右肩上方起手，预制动作先转髋再带动肩臂和棍头，挥向左下方。消防斧经过正前方时刃口保持水平。武器挂点的位置和旋转分别按原始关键帧采样，缓存为 src/modules/weapon/animation/weaponPaths.json，供无渲染模拟与碰撞子步使用。
 * 连续点击只保存下一次反方向横挥，从前击收势接出，不能叠加即时伤害。停止点击后棒球棍保持约 0.14 秒，再用约 0.38 秒抬回右侧。抬回不产生额外一击。斧头按上次挥完的侧向交替。
 * 挥击前和解锁后才能逐步修正方向。正向棍击按最多 1/720 秒的步长采样，其余按最多 1/480 秒。碰撞停顿暂停动作进度，故手感上的起止时刻可能晚于表内时间。
 
@@ -1038,23 +1073,24 @@ Web Audio 在用户输入后启动或恢复。使用两秒单声道噪声缓冲�
 | `src/modules/player/settings/movementMenu.js` | 移动设置界面及本地存储 |
 | `src/modules/player/movement/motion.js` | 移动加速度、转向、步伐相位 |
 | `src/modules/player/PlayerController.js`、`playerState.js` | 玩家接口、创建状态、换武器和复活 |
-| `src/modules/player/configs/weapons.js` | 武器属性、动作、装填、挂点和近战时机 |
+| `src/modules/weapon/registry.js`、`src/modules/weapon/types/` | 武器属性、动作、装填、挂点和近战时机 |
+| `src/modules/weapon/firearm/fire.js`、`src/modules/weapon/firearm/recoil.js` | 击发、散布、准星和后坐恢复 |
 | `src/modules/player/animation/playerState.js`、`playerLayers.js`、`playerGait.js` | 动作状态、全身与上半身分层、八向混合 |
 | `src/modules/player/animation/poseSampler.js`、`aim.js` | 玩家模拟骨骼和枪口姿势 |
 | `src/modules/player/combat/playerActions.js`、`src/modules/zombie/ai/pursuit.js`、`src/modules/zombie/combat/damage.js` | 玩家输入、丧尸移动与攻击、受击和倒地推进 |
-| `scripts/bakeActions.js`、`src/modules/player/combat/weaponPaths.json` | 烘焙玩家补充动画和近战挂点采样 |
+| `scripts/bakeActions.js`、`src/modules/weapon/animation/weaponPaths.json` | 烘焙玩家补充动画和近战挂点采样 |
 | `src/modules/character/assets.js`、`src/modules/character/humanoid.js`、`src/characterRegistry.js` | GLB 加载、校验、缓存、骨骼与外观表 |
 | `src/modules/player/rendering/PlayerRenderer.js`、`src/modules/zombie/rendering/ZombieRenderer.js` | 玩家装备与枪口，丧尸分级显示、倒地和回收 |
 | `src/modules/character/rendering/BaseRenderer.js`、`src/modules/character/characterBody.js`、`src/modules/animation/index.js`、`src/modules/zombie/rendering/crowd.js` | 模型绘制、身体判定、动画混合、远景实例化 |
-| `src/modules/player/rendering/gear.js`、`src/modules/player/rendering/sawModel.js` | 枪、棍、斧、电锯和活动部件的几何 |
-| `src/modules/player/combat/reload.js` | beginReload、advanceReload、reloadFrame 与装填时钟 |
-| `src/modules/combat/targeting.js` | 骨骼捕获、视线、射线胶囊、散布、后坐和近战接触 |
+| `src/modules/weapon/rendering/gear.js`、`src/modules/weapon/rendering/sawModel.js` | 枪、棍、斧、电锯和活动部件的几何 |
+| `src/modules/weapon/firearm/reload.js` | beginReload、advanceReload、reloadFrame 与装填时钟 |
+| `src/modules/combat/targeting.js` | 骨骼捕获、视线、射线胶囊和近战接触 |
 | `src/modules/combat/ballistics.js`、`src/cover.js` | 枪口、射线排序、穿透、分组结算、网格空间树 |
-| `src/modules/player/combat/melee.js`、`src/modules/player/combat/toolMotion.js`、`src/modules/player/combat/chainsaw.js` | 挥击、连击、双手握棍、电锯持续接触 |
+| `src/modules/weapon/melee/swing.js`、`src/modules/weapon/animation/trajectory.js`、`src/modules/weapon/melee/chainsaw.js` | 挥击、连击、双手握棍、电锯持续接触 |
 | `src/modules/zombie/` | 六个类型定义、注册表、感知与记忆、伤势分级、分区避让和测试生成 |
 | `src/modules/zombie/combat/infected.js`、`src/modules/zombie/ai/pursuit.js` | 状态切换、共用攻击时钟、受伤与抓取打断 |
 | `src/modules/zombie/settings/menu.js`、`scripts/zombieActions.js` | 分类型设置界面与补充动作生成 |
-| `src/modules/player/rendering/characterEquipment.js`、`src/modules/player/animation/characterImpact.js`、`src/modules/character/skin.js`、`src/modules/character/rendering/shadow.js` | 装备、受击、换肤和投影 |
+| `src/modules/weapon/rendering/WeaponRenderer.js`、`src/modules/player/animation/characterImpact.js`、`src/modules/character/skin.js`、`src/modules/character/rendering/shadow.js` | 装备、受击、换肤和投影 |
 | `src/modules/physics/impact.js` | reaction、transfer、impactFrame、displace 与距离衰减 |
 | `src/modules/physics/ragdoll.js` | 质量、受力、关节、墙地碰撞、补枪、姿势回写 |
 | `src/render.js`、`src/house.js` | 资源加载、相机、场景调度、安全屋投影、显示与门动画 |

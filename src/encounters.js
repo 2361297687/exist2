@@ -1,3 +1,4 @@
+import { weapons } from './modules/weapon/registry.js'
 // Level placement and wave policy are separate from the simulation.
 import { behaviours } from './modules/zombie/registry.js'
 import { distance, angleTo } from './spatial.js'
@@ -90,7 +91,7 @@ export class Encounters {
     // Separate the four lines of fire and leave room to slide past
     // each target without hitting furniture or the far wall.
     const lanes = [
-      [weapon === 'Chainsaw' ? 1.18 : 2, 8],
+      [weapons[weapon]?.action === 'saw' ? 1.18 : 2, 8],
       [6, -14],
       [12, 48],
       [18, 60],

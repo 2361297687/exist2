@@ -4,7 +4,8 @@ import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Ray, Vector3 } from 'three
 import { Game, weapons } from '../src/game.js'
 import { damageScale } from '../src/modules/combat/ballistics.js'
 import { Cover } from '../src/cover.js'
-import { bodyContacts, capture, spreadAngle } from '../src/modules/combat/targeting.js'
+import { bodyContacts, capture } from '../src/modules/combat/targeting.js'
+import { spreadAngle } from '../src/modules/weapon/firearm/recoil.js'
 import { rigFor } from './rig.js'
 import { startAttack } from '../src/modules/zombie/combat/infected.js'
 

@@ -1,9 +1,10 @@
 import { distance } from '../../spatial.js'
 import { PoseSampler } from './animation/poseSampler.js'
 import { movementSettings } from './configs/movement.js'
-import { weapons } from './configs/weapons.js'
+import { weapons } from '../weapon/registry.js'
 import { PlayerController } from './PlayerController.js'
-import { person } from './playerState.js'
+import { WeaponSystem } from '../weapon/WeaponSystem.js'
+import { person, bindEquipment } from './playerState.js'
 
 // The host owns level geometry, interactions and targets. An empty world
 // still supports local movement, equipment, shooting and two-player input.
@@ -28,6 +29,7 @@ export class PlayerSystem {
     damage,
     emitNoise = () => {},
   } = {}) {
+    this.weapons = new WeaponSystem(this)
     this.movement = movementSettings(movement)
     this.library = library
     this.poses = library ? new PoseSampler(library) : null
@@ -59,7 +61,9 @@ export class PlayerSystem {
     if (![x, z].every(Number.isFinite)) throw new TypeError('无效的玩家位置')
     if (weapon !== null && !Object.hasOwn(weapons, weapon)) throw new RangeError('未知武器 ' + weapon)
     if (this.players.length >= 2 || this.solid(x, z)) return
-    const player = person(x, z, angle, weapon)
+    const player = person(x, z, angle)
+    bindEquipment(player, this.weapons, weapon)
+    player.id = this.players.length + 1
     this.players.push(player)
     this.controllers.set(player, new PlayerController(this, player))
     return player

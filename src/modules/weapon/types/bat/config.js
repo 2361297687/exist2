@@ -1,0 +1,17 @@
+export default {
+  id: 'Bat',
+  shake: 0.069,
+  blunt: true,
+  tool: { scale: 1.3, radius: 0.064, stop: 0.05 },
+  timing: { lock: 0.18, start: 0.245, end: 0.486, unlock: 0.66, release: 1 },
+  action: 'swing',
+  clip: 'BatSwing',
+  returnToGuard: true,
+  swingWindow: [0.255, 0.483],
+  impulse: 0.73,
+  capacity: Infinity,
+  delay: 0.74,
+  spread: 0.86,
+  damage: 115,
+  melee: 2.15,
+}

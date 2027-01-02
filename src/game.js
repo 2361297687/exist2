@@ -1,11 +1,12 @@
 import { ZombieSystem } from './modules/zombie/ZombieSystem.js'
 import { Encounters } from './encounters.js'
 import { PlayerSystem } from './modules/player/PlayerSystem.js'
-import { weapons } from './modules/player/configs/weapons.js'
+import { weapons, shotRange } from './modules/weapon/registry.js'
+import { attackData } from './modules/weapon/core/attack.js'
 import { distance, ray } from './spatial.js'
 export { weapons, distance }
 // World coordinates are metres. The camera looks toward +X and -Z.
-export const shotRange = Math.max(...Object.values(weapons).map((w) => w.range || 0))
+export { shotRange }
 export const door = { x: 13.65, z: 4.25 }
 export const stop = { x: 66.2, z: -20 }
 export const sawBench = { x: 11.11, z: 0.934, width: 2.02, depth: 1.17 }
@@ -146,7 +147,6 @@ export class Game {
       solid: (...args) => this.solid(...args),
       blocks: () => this.blocks,
       navigation: (a, p) => this.navigation(a, p),
-      weapon: (name) => weapons[name],
     })
     this.zombies.holdTargets = rangeTest
     this.encounters = new Encounters(this.zombies, door)
@@ -315,10 +315,12 @@ export class Game {
     this.character(p).updatePlayer(input, dt)
   }
   shoot(p, w, sight) {
-    this.character(p).shoot(w, sight)
+    return this.character(p).shoot(w, sight)
   }
-  damage(a, amount, source, angle, offset, depth, contact, share) {
-    return this.zombies.applyHit(a, { amount, source, angle, offset, depth, contact, share })
+  damage(a, amount, source, angle, offset, depth, contact, share, attack) {
+    // Direct scripted damage has no projectile. Capture its parameters here.
+    attack ??= attackData(source, weapons[source.weapon])
+    return this.zombies.applyHit(a, { amount, source, angle, offset, depth, contact, share, attack })
   }
   pursue(a, alive, dt) {
     this.zombies.pursue(a, alive, dt)

@@ -1,7 +1,7 @@
 import { group, box, cyl, rod, loft, ring, batch, PI } from '../../../art.js'
 import { finish } from '../../../surfaces.js'
 import { sawModel } from './sawModel.js'
-import { weapons } from '../configs/weapons.js'
+import { weapons } from '../registry.js'
 
 const steel = finish('steel', 0x424650),
   iron = finish('steel', 0x232532),
@@ -77,10 +77,10 @@ function sidearm(g, name, feed) {
   ring(g, edge, 0, 0.052, length, 0.018, 0.005, 12)
 }
 function longGun(g, name, feed) {
-  const shotgun = name === 'Shotgun',
-    smg = name === 'SMG',
-    scope = name === 'Carbine',
-    heavy = name === 'LMG'
+  const shotgun = weapons[name].feed === 'shell',
+    smg = weapons[name].compact,
+    scope = weapons[name].scope,
+    heavy = weapons[name].heavy
   const length = weapons[name].tip[2]
   const stock = shotgun || scope ? wood : rubber
   box(g, rubber, 0, -0.067, -0.009, 0.053, 0.176, 0.068, 0.012).rotation.x = 0.25
@@ -142,11 +142,11 @@ export function firearm(parent, name) {
     const g = group(parent)
     const feed = group(g)
     feed.removeFromParent()
-    if (name === 'Chainsaw') sawModel(g)
-    else if (weapons[name].melee) handTool(g, name === 'Bat')
+    if (weapons[name].action === 'saw') sawModel(g)
+    else if (weapons[name].melee) handTool(g, weapons[name].blunt)
     else if (weapons[name].grip === 'pistol') sidearm(g, name, feed)
     else longGun(g, name, feed)
-    if (name !== 'Chainsaw') batch(g)
+    if (weapons[name].action !== 'saw') batch(g)
     if (feed.children.length) {
       feed.name = 'feed'
       batch(feed)

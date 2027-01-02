@@ -23,7 +23,6 @@ export class ZombieSystem {
     solid,
     blocks = () => [],
     navigation,
-    weapon = () => undefined,
     config,
     health,
   } = {}) {
@@ -39,7 +38,6 @@ export class ZombieSystem {
         this.blocks.some(([l, t, h, b]) => x > l - r && x < h + r && z > t - r && z < b + r))
     this.navigation =
       navigation ?? ((a, target) => (this.obstructed(a, target) ? null : { target, clear: true }))
-    this.weapon = weapon
     this.zombieSettings = settings(config, health)
   }
   get blocks() {
@@ -91,12 +89,12 @@ export class ZombieSystem {
   emitNoise(source, radius) {
     noise(this, source, radius)
   }
-  applyHit(ref, { amount, source, angle, offset, depth, contact, share }) {
+  applyHit(ref, { amount, source, angle, offset, depth, contact, share, attack }) {
     const c = this.character(ref)
     if (!c) return false
     if (!source || ![source.x, source.z, amount].every(Number.isFinite) || amount < 0)
       throw new TypeError('无效的受击参数')
-    c.takeDamage(amount, source, angle, offset, depth, contact, share)
+    c.takeDamage(amount, source, angle, offset, depth, contact, share, attack)
     return true
   }
   async changeSkin(ref, id) {
