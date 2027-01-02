@@ -1,3 +1,5 @@
+import { files, loader } from './weaponFiles.js'
+import { loadWeaponModels } from '../src/modules/weapon/rendering/gear.js'
 import { createShadows } from '../src/modules/character/rendering/shadow.js'
 import { ZombieRenderer } from '../src/modules/zombie/rendering/ZombieRenderer.js'
 
@@ -13,6 +15,7 @@ export function testShadows(options) {
 }
 
 delete globalThis.document
+await loadWeaponModels(files, loader)
 
 export function makeRenderer(scene, entity, library, options = {}) {
   const Renderer = entity.monster ? ZombieRenderer : PlayerRenderer

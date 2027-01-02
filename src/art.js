@@ -146,6 +146,7 @@ export function sign(
   return panel(g, new T.MeshBasicMaterial({ map }), x, y, z, width, h)
 }
 export function gradient(stops) {
+  if (typeof document === 'undefined') return null // Offline geometry baking has no sprite canvas.
   return canvasMap(128, 128, (ctx) => {
     const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
     for (const [t, v] of stops) grad.addColorStop(t, 'rgba(255,255,255,' + v + ')')

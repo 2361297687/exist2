@@ -119,6 +119,7 @@ export class Game {
     this.setDoor(rangeTest)
     this.playerSystem = new PlayerSystem({
       movement: options.movement,
+      weaponSettings: options.weaponSettings,
       library: options.library,
       random: () => this.random(),
       solid: (x, z) => this.solid(x, z),
@@ -319,7 +320,7 @@ export class Game {
   }
   damage(a, amount, source, angle, offset, depth, contact, share, attack) {
     // Direct scripted damage has no projectile. Capture its parameters here.
-    attack ??= attackData(source, weapons[source.weapon])
+    attack ??= attackData(source, this.playerSystem.weapons.specs[source.weapon])
     return this.zombies.applyHit(a, { amount, source, angle, offset, depth, contact, share, attack })
   }
   pursue(a, alive, dt) {

@@ -6,7 +6,7 @@ import { rigParts } from '../src/modules/character/humanoid.js'
 import { capture, bodyContacts, multipliers } from '../src/modules/combat/targeting.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { tools } from '../src/modules/weapon/melee/swing.js'
-import { firearm } from '../src/modules/weapon/rendering/gear.js'
+import { firearm, loadWeaponModels } from '../src/modules/weapon/rendering/gear.js'
 const canvas = document.querySelector('canvas')
 const skin = document.querySelector('#skin'),
   motion = document.querySelector('#motion')
@@ -87,7 +87,10 @@ const library = new CharacterAssets(
     import: 'default',
   }),
 )
-const assets = await Promise.all(Object.keys(skinNames).map((id) => library.load(id)))
+const [assets] = await Promise.all([
+  Promise.all(Object.keys(skinNames).map((id) => library.load(id))),
+  loadWeaponModels(),
+])
 const models = ['survivor', 'biter'].map((id) => library.get(id).gltf)
 const result = document.querySelector('#result')
 const marker = new T.Mesh(

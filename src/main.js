@@ -1,3 +1,4 @@
+import { loadWeapons, weaponMenu } from './modules/weapon/settings/menu.js'
 import { weapons } from './modules/weapon/registry.js'
 import { loadZombies, zombieMenu } from './modules/zombie/settings/menu.js'
 import { stateLabels } from './modules/zombie/settings/testing.js'
@@ -31,6 +32,11 @@ const closeZombies = zombieMenu(
     showOverlay(true)
   },
 )
+const closeWeapons = weaponMenu(
+  () => game.playerSystem.weapons,
+  () => showOverlay(false),
+  (name) => restart(true, name),
+)
 const closeMovement = movementMenu(
   () => game.playerSystem,
   () => showOverlay(false),
@@ -47,11 +53,14 @@ function resetInputs() {
 function showOverlay(value) {
   paused = value
   resetInputs()
+  closeWeapons()
   closeMovement()
   closeZombies()
   $('overlay').hidden = !value
   const end = game.end
   $('openZombies').hidden = !!end
+  $('openWeapons').hidden = !!end
+  $('wTrial').hidden = !game.rangeTest
   $('openMovement').hidden = !!end
   $('wardrobe').hidden = !!end
   if (value && !end) populateCharacters()
@@ -74,11 +83,12 @@ function showOverlay(value) {
   audio.update(muted || paused, game.started)
   document.body.style.cursor = value ? 'auto' : 'none'
 }
-function restart(rangeTest = game.rangeTest) {
+function restart(rangeTest = game.rangeTest, weapon = game.players[0].weapon) {
   game = new Game(Math.random, {
     rangeTest,
-    rangeWeapon: game.players[0].weapon,
+    rangeWeapon: weapon,
     movement: game.movement,
+    weaponSettings: game.playerSystem.weapons.settings(),
     zombies: game.zombieSettings,
     library: view.library,
     cover: view.cover,
@@ -301,13 +311,13 @@ function inputs(p, i) {
 const pad = (n) => String(n).padStart(2, '0')
 const timer = (s) => pad(Math.floor(Math.ceil(s) / 60)) + ':' + pad(Math.ceil(s) % 60)
 function ammo(el, p) {
-  const w = weapons[p?.weapon]
+  const w = game.playerSystem.weapons.specs[p?.weapon]
   el.hidden = !w || !!w.melee
   if (el.hidden) return
   const countdown = p.loading ? (Math.ceil(p.loading * 10) / 10).toFixed(1) : ''
   el.classList.toggle('refilling', !!p.loading)
   if (p.loading) el.style.setProperty('--loaded', (1 - p.loading / p.refill.total) * 100 + '%')
-  const id = p.weapon + ':' + p.ammo + ':' + countdown
+  const id = p.weapon + ':' + w.capacity + ':' + p.ammo + ':' + countdown
   if (el.dataset.state === id) return
   el.dataset.state = id
   const n = Math.min(16, w.capacity)
@@ -380,7 +390,7 @@ function hud() {
   $('district').textContent = game.rangeTest ? '靶场' : district
   $('reticle').hidden = !pointer.active || !p.weapon
   const cross = reticle(p, pointer, innerHeight)
-  const spread = spreadAngle(p, weapons[p.weapon])
+  const spread = spreadAngle(p, game.playerSystem.weapons.specs[p.weapon])
   $('reticle').style.setProperty('--gap', Math.min(62, 94 * Math.sqrt(spread)) + 'px')
   $('reticle').style.left = cross.x + 'px'
   $('reticle').style.top = cross.y + 'px'
@@ -437,6 +447,7 @@ try {
   game = new Game(Math.random, {
     rangeTest: rangeWeapon !== null,
     movement: loadMovement(),
+    weaponSettings: loadWeapons(),
     zombies: loadZombies(),
     rangeWeapon,
     library: view.library,

@@ -29,7 +29,7 @@ export function fire(game, p, w, state, sight) {
   game.emitNoise(p, 26)
 
   traceShot(game, p, attack, first, spread)
-  state.kick = Math.min(1.18, 0.43 + w.impulse * 0.69)
+  state.kick = Math.min(1.18, (0.43 + w.impulse * 0.69) * (w.recoil ?? 1))
   kick(state, w)
   return attack
 }

@@ -15,7 +15,7 @@ export function reticle(p, pointer, height) {
   return { x: pointer.x + height * p.drift, y: pointer.y - height * p.climb }
 }
 export function kick(p, w) {
-  const amount = 0.009 + 0.016 * w.impulse
+  const amount = (0.009 + 0.016 * w.impulse) * (w.recoil ?? 1)
   p.climb = Math.min(0.067, p.climb + amount)
   p.drift = Math.max(-0.024, Math.min(0.024, p.drift + amount * (0.31 * Math.sin(p.ammo * 1.81) + 0.13)))
 }

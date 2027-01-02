@@ -1,3 +1,4 @@
+import { loadWeaponModels } from './modules/weapon/rendering/gear.js'
 import { PlayerView } from './modules/player/rendering/PlayerView.js'
 import { ZombieView } from './modules/zombie/rendering/ZombieView.js'
 import { CharacterAssets } from './characterRegistry.js'
@@ -11,7 +12,7 @@ import { house, setLens, frameCamera } from './house.js'
 import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
-import { distance, shotRange } from './game.js'
+import { distance } from './game.js'
 import { Cover } from './cover.js'
 import { sightLine } from './modules/combat/targeting.js'
 
@@ -43,6 +44,7 @@ export async function loadAssets() {
       }),
     ),
     library.load('survivor'),
+    loadWeaponModels(),
     library.load('biter'),
   ])
   return { ...Object.fromEntries(textures), library }
@@ -154,7 +156,7 @@ export class View {
       }
     } else if (dt < 0.029) this.slowFrames = Math.max(0, this.slowFrames - 2)
     this.playerView.sync(game.playerSystem, actors)
-    this.zombieView.sync(game.zombies, actors, game.elapsed, shotRange + 4)
+    this.zombieView.sync(game.zombies, actors, game.elapsed, game.playerSystem.weapons.shotRange + 4)
     this.house(game, dt)
     this.fx.update(dt)
     for (const e of events) this.fx.event(e)

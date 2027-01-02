@@ -1,4 +1,3 @@
-import { weapons } from './registry.js'
 import { fire } from './firearm/fire.js'
 import { recover } from './firearm/recoil.js'
 import { beginReload, advanceReload } from './firearm/reload.js'
@@ -35,7 +34,7 @@ export class WeaponController {
   act(input, dt) {
     const { instance: s, world, owner } = this
     if (owner.hp <= 0) return
-    const w = weapons[s.weapon]
+    const w = s.spec
     if (!w) return
     if (w.action === 'saw') return advanceSaw(world, owner, w, s, !!(input.pressed || input.fire), dt)
     if (w.melee) return advanceMelee(world, owner, w, s, input.pressed, dt)

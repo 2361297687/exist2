@@ -5,8 +5,8 @@ export class WeaponManager {
   instances = new Map()
   owners = new WeakMap()
 
-  equip(owner, name, delay) {
-    const instance = createWeapon(this.nextId++, name, delay)
+  equip(owner, name, delay, spec) {
+    const instance = createWeapon(this.nextId++, name, delay, spec)
     this.remove(owner)
     this.owners.set(owner, instance.instanceId)
     this.instances.set(instance.instanceId, instance)

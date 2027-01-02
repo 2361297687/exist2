@@ -425,14 +425,14 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-:is(#openMovement, #openZombies) {
+:is(#openMovement, #openZombies, #openWeapons) {
   color: #edc794;
 }
-:is(#openMovement, #openZombies):hover,
-:is(#openMovement, #openZombies):focus-visible {
+:is(#openMovement, #openZombies, #openWeapons):hover,
+:is(#openMovement, #openZombies, #openWeapons):focus-visible {
   color: #19161b;
 }
-:is(#movement, #zombies) {
+:is(#movement, #zombies, #weapons) {
   width: min(680px, 100%);
   padding: clamp(14px, 3vw, 26px);
   background: linear-gradient(145deg, #211e20f7, #100f14fa);
@@ -441,13 +441,13 @@ button:focus-visible {
   font-family: system-ui, sans-serif;
   font-size: 15px;
 }
-:is(#movement, #zombies) header,
-:is(#movement, #zombies) footer {
+:is(#movement, #zombies, #weapons) header,
+:is(#movement, #zombies, #weapons) footer {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-:is(#movement, #zombies) h2 {
+:is(#movement, #zombies, #weapons) h2 {
   flex: 1;
   margin: 0;
   font:
@@ -455,16 +455,16 @@ button:focus-visible {
     serif;
   letter-spacing: 0.1em;
 }
-:is(#movement, #zombies) button {
+:is(#movement, #zombies, #weapons) button {
   font-size: 14px;
   padding: 0.55em 1em;
 }
-:is(#movementResume, #zResume) {
+:is(#movementResume, #zResume, #wResume) {
   background: #e5c695;
   color: #211915;
 }
-:is(#movementResume, #zResume):hover,
-:is(#movementResume, #zResume):focus-visible {
+:is(#movementResume, #zResume, #wResume):hover,
+:is(#movementResume, #zResume, #wResume):focus-visible {
   background: #ffe7bc;
 }
 .movementGroups {
@@ -473,7 +473,7 @@ button:focus-visible {
   gap: 16px;
   margin-top: 18px;
 }
-:is(#movement, #zombies) fieldset {
+:is(#movement, #zombies, #weapons) fieldset {
   position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
@@ -485,13 +485,13 @@ button:focus-visible {
   background: #0c0c116b;
   font-variant-numeric: tabular-nums;
 }
-:is(#movement, #zombies) legend {
+:is(#movement, #zombies, #weapons) legend {
   padding: 0 6px;
   margin-left: -6px;
   color: #ffd294;
   font-size: 18px;
 }
-:is(#movement, #zombies) fieldset span {
+:is(#movement, #zombies, #weapons) fieldset span {
   position: absolute;
   right: 14px;
   top: -1.65em;
@@ -500,11 +500,11 @@ button:focus-visible {
   font-size: 13px;
   color: #dbc8ab;
 }
-:is(#movement, #zombies) output {
+:is(#movement, #zombies, #weapons) output {
   color: #efca92;
   text-align: right;
 }
-:is(#movement, #zombies) input[type='range'] {
+:is(#movement, #zombies, #weapons) input[type='range'] {
   grid-column: 1 / -1;
   width: 100%;
   height: 26px;
@@ -513,44 +513,44 @@ button:focus-visible {
   cursor: pointer;
   touch-action: pan-y;
 }
-:is(#movement, #zombies) p,
-:is(#movementStatus, #zStatus) {
+:is(#movement, #zombies, #weapons) p,
+:is(#movementStatus, #zStatus, #wStatus) {
   color: #c5b9a9;
   font-size: 13px;
 }
-:is(#movementStatus, #zStatus) {
+:is(#movementStatus, #zStatus, #wStatus) {
   flex: 1;
 }
 @media (max-width: 540px) {
   .movementGroups {
     grid-template-columns: 1fr;
   }
-  :is(#movement, #zombies) footer {
+  :is(#movement, #zombies, #weapons) footer {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  :is(#movementStatus, #zStatus):not(:empty) {
+  :is(#movementStatus, #zStatus, #wStatus):not(:empty) {
     flex-basis: 100%;
   }
 }
 
 @media (max-height: 520px), (max-width: 540px) {
-  :is(#movement, #zombies) {
+  :is(#movement, #zombies, #weapons) {
     padding: 12px;
     font-size: 14px;
   }
-  :is(#movement, #zombies) fieldset {
+  :is(#movement, #zombies, #weapons) fieldset {
     padding: 6px 12px 3px;
   }
   .movementGroups {
     gap: 10px;
     margin-top: 8px;
   }
-  :is(#movement, #zombies) input[type='range'] {
+  :is(#movement, #zombies, #weapons) input[type='range'] {
     height: 24px;
     margin: 0 0 3px;
   }
-  :is(#movement, #zombies) p {
+  :is(#movement, #zombies, #weapons) p {
     margin: 6px 0;
   }
 }
@@ -561,6 +561,7 @@ button:focus-visible {
 #zombies .movementGroups {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+#wType,
 #zType {
   color: #ffdbab;
   background: #17151a;
@@ -601,4 +602,27 @@ button:focus-visible {
   #zStatus:not(:empty) {
     flex-basis: 100%;
   }
+}
+
+#weapons {
+  width: min(940px, 100%);
+}
+#weapons header, #weapons footer {
+  flex-wrap: wrap;
+}
+#weapons h2 {
+  min-width: 6em;
+}
+#weapons .movementGroups {
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  align-items: start;
+}
+#weapons fieldset {
+  grid-template-columns: 1fr auto;
+  font-size: 14px;
+}
+#weapons #wStats {
+  color: #ffd294;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }

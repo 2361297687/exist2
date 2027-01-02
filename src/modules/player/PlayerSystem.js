@@ -16,6 +16,7 @@ export class PlayerSystem {
   constructor({
     library,
     movement,
+    weaponSettings,
     events = [],
     random = Math.random,
     solid = () => false,
@@ -29,7 +30,7 @@ export class PlayerSystem {
     damage,
     emitNoise = () => {},
   } = {}) {
-    this.weapons = new WeaponSystem(this)
+    this.weapons = new WeaponSystem(this, weaponSettings)
     this.movement = movementSettings(movement)
     this.library = library
     this.poses = library ? new PoseSampler(library) : null

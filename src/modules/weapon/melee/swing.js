@@ -1,3 +1,4 @@
+import * as sockets from './sockets.js'
 import { attackData } from '../core/attack.js'
 import { weapons } from '../registry.js'
 import { socketAt, swingPhase } from '../animation/trajectory.js'
@@ -34,10 +35,12 @@ export function meleeFrame(p, state = p) {
   const { q, base } = socketAt(p, weapons[state.weapon].clip, swingPhase(state), heading)
   const axis = new Vector3(0, 1, 0).applyQuaternion(q)
   const tool = tools[state.weapon]
-  const tip = base.clone().addScaledVector(axis, 0.91 * tool.scale)
+  const tip = base.clone().addScaledVector(axis, sockets.tip[1] * tool.scale)
   const edge = weapons[state.weapon].returnToGuard
     ? null
-    : new Vector3(0, (state.reverse ? 0.811 : 0.84) * tool.scale, state.reverse ? -0.18 : 0.181)
+    : new Vector3()
+        .fromArray(state.reverse ? sockets.pick : sockets.edge)
+        .multiply({ x: 1, y: tool.scale, z: 1 })
         .applyQuaternion(q)
         .add(base)
   return { base, tip, edge, q, heading }
