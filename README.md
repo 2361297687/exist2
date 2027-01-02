@@ -82,6 +82,7 @@ npm run dev
 
 - `npm run bake` 更新玩家及六类丧尸的补充片段和近战碰撞采样。修改前请保存源文件。
 - `npm run check:animations` 检查八份内置 GLB 和近战轨迹。网页和离线版构建均自动执行此检查。
+- `npm run bench:world` 测量安全屋开关门后首次绕行与复用路径的耗时。
 - `npm run bench:weapons` 测量 10 种武器同时攻击两个固定目标的逻辑耗时，不含渲染、AI 和受击物理。
 - `npm run bench:characters` 测量待机目标的模拟开销，结果不能换算成游戏同屏数量。
 
@@ -209,7 +210,8 @@ npm run dev
 
 - `src/encounters.js` 管理街道、靶场和增援的生成位置。
 - `src/modules/zombie/types/` 下每类丧尸有独立的 GLB、属性、行为和动画配置，统一在 `src/modules/zombie/registry.js` 注册。
-- `src/game.js` 管理世界碰撞、网格寻路、倒计时和通关条件。
+- [世界管理与关卡接入](game.md#world-module) 说明 `src/modules/world/` 如何独立提供时间、事件、碰撞、活动障碍和寻路。默认关卡数据见 `src/levels/nightService.js`。
+- `src/game.js` 组装各系统，处理交互、任务倒计时和通关条件。
 - `src/modules/player/PlayerSystem.js` 管理主角与同伴，单个玩家由 `PlayerController.js` 控制。两份 GLB 在 `src/modules/player/models/`。
 - `src/modules/zombie/ZombieSystem.js` 管理丧尸。游戏通过 `game.character(entity)` 获取对应控制器。
 - [武器模块与接入示例](game.md#weapon-module) 介绍 `src/modules/weapon/WeaponSystem.js` 的独立运行方式。10 种武器各自配置在 `src/modules/weapon/types/` 下，注册和动画映射见 `src/modules/weapon/registry.js`。

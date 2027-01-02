@@ -3,7 +3,9 @@ import { weapons } from './modules/weapon/registry.js'
 import { loadZombies, zombieMenu } from './modules/zombie/settings/menu.js'
 import { stateLabels } from './modules/zombie/settings/testing.js'
 import { loadMovement, movementMenu } from './modules/player/settings/movementMenu.js'
-import { Game, distance, stop } from './game.js'
+import { Game } from './game.js'
+import { stop } from './levels/nightService.js'
+import { distance } from './spatial.js'
 import { View, loadAssets } from './render.js'
 import { skinNames } from './characterRegistry.js'
 import { Sound } from './effects.js'
@@ -432,7 +434,7 @@ function loop(now) {
       game.tick(dt / steps, game.players.map(inputs))
       pressed.clear()
     }
-    const events = game.events.splice(0)
+    const events = game.world.drainEvents()
     audio.update(muted, game.started, game.players)
     events.forEach((e) => audio.play(e))
     view.draw(game, dt, events)

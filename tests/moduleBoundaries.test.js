@@ -23,6 +23,7 @@ function edges(file) {
 
 test('role modules never import each other or the game and shared modules only depend on lower layers', () => {
   const allowed = {
+    world: [],
     animation: [],
     combat: [],
     physics: [],
@@ -37,7 +38,7 @@ test('role modules never import each other or the game and shared modules only d
       if (!path.endsWith('.js')) continue
       const file = dir + '/' + path
       for (const dep of edges(file)) {
-        if (['player', 'zombie'].includes(name) && dep === 'spatial.js') continue
+        if (['player', 'zombie', 'world'].includes(name) && dep === 'spatial.js') continue
         if (/^modules\/weapon\/(rendering|effects)\//.test(file) && ['art.js', 'surfaces.js'].includes(dep))
           continue
         assert.ok(
@@ -280,4 +281,19 @@ test('weapon simulation has no dependency on a specific owner, target, DOM or sc
   }
   assert.ok(files.has('modules/combat/ballistics.js'))
   assert.ok(files.has('modules/weapon/animation/weaponPaths.json'))
+})
+
+test('the world and level data have no transitive game, actor, UI or renderer dependencies', () => {
+  const entries = ['modules/world/WorldSystem.js', 'levels/nightService.js']
+  for (const entry of entries) {
+    const files = new Set([entry])
+    for (const path of files) {
+      const code = readFileSync(resolve(root, path), 'utf8')
+      assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]/)
+      for (const dep of edges(path)) {
+        assert.ok(dep.startsWith('modules/world/') || dep === 'spatial.js', path + ' -> ' + dep)
+        files.add(dep)
+      }
+    }
+  }
 })

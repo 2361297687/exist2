@@ -21,6 +21,7 @@ export class ZombieSystem {
     random = Math.random,
     library,
     solid,
+    obstructed,
     blocks = () => [],
     navigation,
     config,
@@ -36,6 +37,7 @@ export class ZombieSystem {
       solid ??
       ((x, z, r = 0.29) =>
         this.blocks.some(([l, t, h, b]) => x > l - r && x < h + r && z > t - r && z < b + r))
+    this.obstructed = obstructed ?? ((a, p) => ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks, 0.044) < 1)
     this.navigation =
       navigation ?? ((a, target) => (this.obstructed(a, target) ? null : { target, clear: true }))
     this.zombieSettings = settings(config, health)
@@ -82,9 +84,6 @@ export class ZombieSystem {
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
     this.character(a).moved(a.x - x, a.z - z, dt)
-  }
-  obstructed(a, p) {
-    return ray(a.x, a.z, p.x - a.x, p.z - a.z, 1, this.blocks, 0.044) < 1
   }
   emitNoise(source, radius) {
     noise(this, source, radius)

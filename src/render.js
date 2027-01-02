@@ -12,7 +12,7 @@ import { house, setLens, frameCamera } from './house.js'
 import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
-import { distance } from './game.js'
+import { distance } from './spatial.js'
 import { Cover } from './cover.js'
 import { sightLine } from './modules/combat/targeting.js'
 
