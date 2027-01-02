@@ -25,7 +25,8 @@ test('role modules never import each other or the game and shared modules only d
   const allowed = {
     entity: [],
     collision: [],
-    world: ['collision'],
+    navigation: [],
+    world: ['collision', 'navigation'],
     map: [],
     animation: [],
     combat: ['collision'],
@@ -33,7 +34,7 @@ test('role modules never import each other or the game and shared modules only d
     character: ['combat', 'physics'],
     weapon: ['animation', 'character', 'combat'],
     player: ['collision', 'entity', 'weapon', 'combat', 'physics', 'character', 'animation'],
-    zombie: ['collision', 'entity', 'combat', 'physics', 'character', 'animation'],
+    zombie: ['navigation', 'collision', 'entity', 'combat', 'physics', 'character', 'animation'],
   }
   for (const [name, others] of Object.entries(allowed)) {
     const dir = 'modules/' + name
@@ -296,7 +297,10 @@ test('the world and level data have no transitive game, actor, UI or renderer de
       assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]/)
       for (const dep of edges(path)) {
         assert.ok(
-          dep.startsWith('modules/world/') || dep.startsWith('modules/collision/') || dep === 'spatial.js',
+          dep.startsWith('modules/world/') ||
+            dep.startsWith('modules/navigation/') ||
+            dep.startsWith('modules/collision/') ||
+            dep === 'spatial.js',
           path + ' -> ' + dep,
         )
         files.add(dep)
@@ -336,5 +340,15 @@ test('collision queries are standalone, with Three.js restricted to the two 3D a
       assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]/)
       for (const dep of edges(file)) assert.doesNotMatch(dep, /\/(?:CoverSystem|SurfaceContacts)\.js$/)
     }
+  }
+})
+
+test('navigation and local avoidance use only internal JS modules with no actor, scene or world dependency', () => {
+  const dir = 'modules/navigation'
+  for (const path of readdirSync(resolve(root, dir))) {
+    const file = dir + '/' + path
+    const code = readFileSync(resolve(root, file), 'utf8')
+    assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]|\b(?:document|window)\./)
+    for (const dep of edges(file)) assert.ok(dep.startsWith(dir + '/'), file + ' -> ' + dep)
   }
 })

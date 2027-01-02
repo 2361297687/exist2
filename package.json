@@ -7,6 +7,7 @@
     "bake": "node scripts/bakeActions.js",
     "bake:weapons": "node scripts/weapon/export.js",
     "bench:characters": "node scripts/benchmarkCharacters.js",
+    "bench:navigation": "node scripts/benchmarkNavigation.js",
     "bench:world": "node scripts/benchmarkWorld.js",
     "bench:collision": "node scripts/benchmarkCollision.js",
     "bench:entity": "node scripts/benchmarkEntity.js",

@@ -42,10 +42,10 @@ export class CollisionSystem {
     }
     return this.#snapshot
   }
-  #changed(staticChanged) {
+  #changed(staticChanged, bounds) {
     this.#snapshot = null
     this.revision++
-    this.#invalidate?.(staticChanged)
+    this.#invalidate?.(staticChanged, bounds)
   }
   replaceBlocks(blocks) {
     this.#setStatic(blocks)
@@ -67,7 +67,7 @@ export class CollisionSystem {
     if (item.active === !!active) return false
     if (active && occupants.some((p) => overlap(p.x, p.z, radius, item.bounds))) return false
     item.active = !!active
-    this.#changed(false)
+    this.#changed(false, item.bounds)
     return true
   }
   solid(x, z, radius = settings.body, mask = layers.obstacles) {

@@ -1,4 +1,4 @@
-import { steer } from './crowd.js'
+import { steer } from '../../navigation/LocalAvoidance.js'
 import { attacks, chase, startAttack, advanceAttack, interrupt } from '../combat/infected.js'
 import { distance, angleTo } from '../../../spatial.js'
 import { advanceDeath, advanceHit } from '../combat/damage.js'
@@ -117,6 +117,11 @@ export function pursue(game, a, alive, dt) {
     a,
     a.crawling ? 'crawl' : a.roar ? 'roar' : a.runBlend > 0.55 ? 'charge' : seen ? 'chase' : 'investigate',
   )
-  if (!a.roar) ({ dx, dz } = steer(game.enemyQueries, a, dx, dz, d))
+  if (!a.roar) {
+    const neighbors = game.enemyQueries.nearby(a, 1.45, false).filter((b) => b.hp > 0 && !b.dormant)
+    const adjusted = steer(neighbors, a, dx, dz, d)
+    dx = adjusted.dx
+    dz = adjusted.dz
+  }
   game.move(a, dt * dx, dt * dz, dt)
 }

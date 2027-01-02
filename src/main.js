@@ -421,7 +421,7 @@ function loop(now) {
   if (!paused && dt > 0) {
     const steps = Math.max(1, Math.ceil(dt * 90))
     for (let i = 0; i < steps; i++) {
-      game.tick(dt / steps, game.players.map(inputs))
+      game.tick(dt / steps, game.players.map(inputs), i === 0)
       pressed.clear()
     }
     const events = game.world.drainEvents()

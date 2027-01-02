@@ -29,7 +29,8 @@ export class Game {
     const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
     this.map = new MapSystem(layout)
     const { entry, rangeEntry, door } = this.map.layout
-    this.world = new WorldSystem({ ...level, cover: options.cover, random })
+    this.world = new WorldSystem({ ...level, navigation: options.navigation, cover: options.cover, random })
+    this.navigator = this.world.navigator
     this.collision = this.world.collision
     this.entities = new EntitySystem(options.entities)
     this.enemyQueries = new DynamicCollider(this.entities, 'zombie')
@@ -75,6 +76,7 @@ export class Game {
   }
 
   dispose() {
+    this.navigator.invalidate(true)
     this.entities.clear()
   }
   get players() {
@@ -241,8 +243,8 @@ export class Game {
     this.zombies.pursue(a, alive, dt)
   }
 
-  tick(dt, inputs = []) {
-    if (this.end || !this.world.advance(dt)) return
+  tick(dt, inputs = [], firstStep = true) {
+    if (this.end || !this.world.advance(dt, firstStep)) return
     this.playerSystem.update(dt, inputs)
     if (this.end || (!this.started && !this.zombies.hasTests)) return
     if (this.started && !this.rangeTest) this.time = Math.max(0, this.time - dt)

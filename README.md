@@ -211,10 +211,11 @@ npm run dev
 
 - `src/encounters.js` 管理街道、靶场和增援的生成位置。
 - `src/modules/zombie/types/` 下每类丧尸有独立的 GLB、属性、行为和动画配置，统一在 `src/modules/zombie/registry.js` 注册。
+- [寻路系统](game.md#navigation-module) 位于 `src/modules/navigation/`，管理分区通行格、跨区路线、共享缓存、分帧调度和局部避让。执行 `npm run bench:navigation` 测量 100 个追击者的单目标与双目标查询。
 - [碰撞与空间查询系统](game.md#collision-module) 位于 `src/modules/collision/`，管理墙体、门、动态目标、滑行和三维遮挡。执行 `npm run bench:collision` 对比原街区和一万个矩形障碍下的平面查询。
 - [实体管理系统](game.md#entity-module) 位于 `src/modules/entity/`，统一管理本局玩家和丧尸的实体编号、动态空间索引、休眠唤醒、模拟分级及清理。运行 `npm run bench:entity` 测量双人场景下的调度与范围查询开销。
-- [地图与区块系统](game.md#map-module) 位于 `src/modules/map/`，管理拾取点查询、街区导航、镜头与双人周边的渲染组加载和释放。共享纹理、全图碰撞、子弹遮挡和寻路继续常驻。
-- [世界管理与关卡接入](game.md#world-module) 说明 `src/modules/world/` 如何独立提供时间、事件、碰撞、活动障碍和寻路。默认关卡数据见 `src/levels/nightService.js`。
+- [地图与区块系统](game.md#map-module) 位于 `src/modules/map/`，管理拾取点查询、街区导航、镜头与双人周边的渲染组加载和释放。共享纹理、全图碰撞和子弹遮挡继续常驻，导航区块独立按需构建。
+- [世界管理与关卡接入](game.md#world-module) 说明 `src/modules/world/` 如何管理时间和事件并组装碰撞、活动障碍与寻路服务。默认关卡数据见 `src/levels/nightService.js`。
 - `src/game.js` 组装各系统，处理交互、任务倒计时和通关条件。
 - `src/modules/player/PlayerSystem.js` 管理主角与同伴，单个玩家由 `PlayerController.js` 控制。两份 GLB 在 `src/modules/player/models/`。
 - `src/modules/zombie/ZombieSystem.js` 管理丧尸。游戏通过 `game.character(entity)` 获取对应控制器。

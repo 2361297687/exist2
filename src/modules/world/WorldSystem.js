@@ -1,18 +1,24 @@
 import { CollisionSystem } from '../collision/CollisionSystem.js'
-import { NavigationGrid } from './NavigationGrid.js'
+import { layers } from '../collision/CollisionLayers.js'
+import { NavigationSystem } from '../navigation/NavigationSystem.js'
 
 export class WorldSystem {
   events = []
   elapsed = 0
 
-  constructor({ blocks, barriers, grid, cover, random = Math.random } = {}) {
+  constructor({ blocks, barriers, grid, navigation, cover, random = Math.random } = {}) {
     this.random = random
-    this.grid = grid && new NavigationGrid(grid)
     this.collision = new CollisionSystem({
       blocks,
       barriers,
       cover,
-      invalidate: (staticChanged) => this.grid?.invalidate(staticChanged),
+      invalidate: (staticChanged, bounds) => this.navigator.invalidate(staticChanged, bounds),
+    })
+    this.navigator = new NavigationSystem({
+      grid,
+      options: navigation,
+      query: (bounds, active) => this.collision.query(bounds, active ? layers.barrier : layers.static),
+      obstructed: (a, b, r) => this.obstructed(a, b, r),
     })
   }
 
@@ -47,16 +53,17 @@ export class WorldSystem {
     return this.collision.obstructed(a, b, r)
   }
 
+  // Compatibility for existing tools inspecting readiness and target counts.
+  get grid() {
+    return this.navigator.grid && this.navigator
+  }
   navigation(a, p) {
-    if (!this.obstructed(a, p, 0.28)) return { target: p, clear: true }
-    if (!this.grid) return
-    this.grid.prepare(this.blocks, this.collision.staticCount)
-    const target = this.grid.waypoint(a, p, this.collision)
-    if (target) return { target, clear: false }
+    return this.navigator.route(a, p)
   }
 
-  advance(dt) {
+  advance(dt, firstStep = true) {
     if (!Number.isFinite(dt) || dt <= 0) return false
+    if (firstStep) this.navigator.beginFrame()
     this.elapsed += dt
     return true
   }
@@ -76,7 +83,7 @@ export class WorldSystem {
       blocks: () => this.blocks,
       solid: (x, z, r) => this.solid(x, z, r),
       obstructed: (a, b, r) => this.obstructed(a, b, r),
-      navigation: (a, p) => this.navigation(a, p),
+      navigation: (a, p) => this.navigator.route(a, p, true),
     }
   }
 }
