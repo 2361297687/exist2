@@ -8,6 +8,7 @@
     "bake:weapons": "node scripts/weapon/export.js",
     "bench:characters": "node scripts/benchmarkCharacters.js",
     "bench:world": "node scripts/benchmarkWorld.js",
+    "bench:map": "node scripts/benchmarkMap.js",
     "bench:weapons": "node scripts/benchmarkWeapons.js",
     "check:animations": "node scripts/bakeActions.js --check",
     "check:weapons": "node --test tests/weaponModels.test.js tests/weaponTuning.test.js",

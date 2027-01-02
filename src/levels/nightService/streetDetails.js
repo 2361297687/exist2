@@ -15,8 +15,8 @@ import {
   glow,
   canvasMap,
   PI,
-} from './art.js'
-import { finish } from './surfaces.js'
+} from '../../art.js'
+import { finish } from '../../surfaces.js'
 
 const basalt = finish('masonry', 0x424149),
   stone = finish('masonry', 0x605f60),

@@ -24,6 +24,7 @@ function edges(file) {
 test('role modules never import each other or the game and shared modules only depend on lower layers', () => {
   const allowed = {
     world: [],
+    map: [],
     animation: [],
     combat: [],
     physics: [],
@@ -296,4 +297,15 @@ test('the world and level data have no transitive game, actor, UI or renderer de
       }
     }
   }
+})
+
+test('map queries and chunk lifetimes require no renderer, actors, level or DOM', () => {
+  const files = new Set(['modules/map/MapSystem.js', 'modules/map/ChunkStream.js'])
+  for (const path of files) {
+    assert.match(path, /^modules\/map\/[^/]+\.js$/)
+    const code = readFileSync(resolve(root, path), 'utf8')
+    assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]|\b(?:document|window)\./)
+    for (const dep of edges(path)) files.add(dep)
+  }
+  assert.ok(files.has('modules/map/ChunkIndex.js'))
 })

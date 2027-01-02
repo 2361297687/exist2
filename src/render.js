@@ -8,8 +8,8 @@ import { createShadows } from './modules/character/rendering/shadow.js'
 import { canvasMap, cloud, decal } from './art.js'
 import { lamps } from './surfaces.js'
 import * as T from 'three'
-import { house, setLens, frameCamera } from './house.js'
-import { streets } from './street.js'
+import { house, setLens, frameCamera } from './levels/nightService/house.js'
+import { streets } from './levels/nightService/street.js'
 import { rain, pavement } from './rain.js'
 import { Effects } from './effects.js'
 import { distance } from './spatial.js'
@@ -60,7 +60,7 @@ export class View {
     const ground = (this.ground = pavement(scene, street))
     this.cover = new Cover()
     this.house = house(scene, textures, this.cover)
-    this.loot = streets(street, textures, this.cover)
+    this.mapView = streets(street, textures, this.cover)
     this.rain = rain(scene)
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
@@ -182,10 +182,10 @@ export class View {
     frameCamera(camera, x + k * (Math.random() - 0.5), z + k * (Math.random() - 0.5), this.zoom)
     this.crowd.draw(actors, camera)
     this.hero.position.set(p.x - 0.3, 2.7, p.z - 0.86)
+    if (this.mapView.sync(camera, game.players)) this.reflectionAt = null
     street.visible = outside
     ground.floor.visible = outside
     if (outside) {
-      this.loot(game.players)
       ground.uniforms.time.value = game.elapsed
       if (!this.reflectionAt || this.reflectionAt.distanceTo(camera.position) > 0.017) {
         ground.reflect(renderer, camera)
@@ -196,6 +196,8 @@ export class View {
     renderer.render(scene, camera)
   }
   reset() {
+    this.mapView.clear()
+    this.reflectionAt = null
     this.fx.update(100)
     this.rangeFocus = null
     this.playerZoom = 1

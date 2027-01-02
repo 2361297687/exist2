@@ -1,8 +1,8 @@
 import * as T from 'three'
-import { group, box, glow, mesh, PI, sign, flat, rod, cyl, batch, decal, cloud } from './art.js'
-import { firearm } from './modules/weapon/rendering/gear.js'
-import { finish } from './surfaces.js'
-import { door, sawBench } from './levels/nightService.js'
+import { group, box, glow, mesh, PI, sign, flat, rod, cyl, batch, decal, cloud } from '../../art.js'
+import { firearm } from '../../modules/weapon/rendering/gear.js'
+import { finish } from '../../surfaces.js'
+import { door, sawBench } from '../nightService.js'
 
 // Camera calibration from the four roof corners in the reference footage.
 const angle = 0.83727656,

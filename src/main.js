@@ -4,7 +4,6 @@ import { loadZombies, zombieMenu } from './modules/zombie/settings/menu.js'
 import { stateLabels } from './modules/zombie/settings/testing.js'
 import { loadMovement, movementMenu } from './modules/player/settings/movementMenu.js'
 import { Game } from './game.js'
-import { stop } from './levels/nightService.js'
 import { distance } from './spatial.js'
 import { View, loadAssets } from './render.js'
 import { skinNames } from './characterRegistry.js'
@@ -371,8 +370,8 @@ function distances(p) {
 function hud() {
   const [p, q] = game.players
   const armed = p.weapon || q?.weapon
-  const district =
-    p.x < 14 ? '安全屋' : p.x >= 60 ? '士巴丹拿大道' : p.z < 17 && p.x < 25 ? '滑铁卢巷' : '国王西街'
+  const { stop } = game.map.layout
+  const district = game.map.district(p)
   $('task').textContent = !game.started
     ? armed
       ? '准备好后打开房门'
@@ -406,18 +405,7 @@ function hud() {
   compass.hidden =
     game.rangeTest || !game.started || distance(p, stop) < 2.5 || !(keys.has('Tab') || p.x > 45)
   if (!compass.hidden) {
-    const target =
-      p.x < 14
-        ? { x: 14, z: 4.25 }
-        : p.z < 17.9 && p.x < 25
-          ? { x: 22, z: 19 }
-          : p.x < 42 && p.z > 20.4
-            ? { x: 43.9, z: 21.6 }
-            : p.x < 51 && p.z > 20.35
-              ? { x: 43.9, z: 18.8 }
-              : p.x < 60
-                ? { x: 63, z: 18.9 }
-                : stop
+    const target = game.map.waypoint(p)
     const a = view.screen(p),
       b = view.screen(target)
     compass.style.transform =

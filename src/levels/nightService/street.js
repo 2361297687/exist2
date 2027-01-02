@@ -1,10 +1,11 @@
 import { bikeRack, crossing, warehouse, advertising, garbage } from './streetDetails.js'
-import { car, streetcar } from './vehicles.js'
-import { finish } from './surfaces.js'
+import { car, streetcar } from '../../vehicles.js'
+import { finish, lit, surfaceData } from '../../surfaces.js'
 import * as T from 'three'
-import { group, batch, box, cyl, oval, panel, rod, flat, glow, cloud, sign, decal, PI } from './art.js'
-import { cars, streetRacks, stop, tram, kiosk } from './levels/nightService.js'
-import { firearm } from './modules/weapon/rendering/gear.js'
+import { group, box, cyl, oval, panel, rod, flat, glow, cloud, sign, decal, PI } from '../../art.js'
+import { MapView } from '../../modules/map/rendering/MapView.js'
+import { layout, cars, streetRacks, stop, tram, kiosk } from '../nightService.js'
+import { firearm } from '../../modules/weapon/rendering/gear.js'
 
 const dark = finish('steel', 0x1d1e26),
   metal = finish('steel', 0x494e58)
@@ -106,14 +107,14 @@ function patio(g) {
   }
 }
 export function streets(root, tex, cover) {
-  const props = group(root)
+  const props = new T.Group()
   store(props, tex, 25, 0.1, -PI / 2, 8.3, 'west')
   store(props, tex, 25, 9.03, -PI / 2, 9.54, 'market')
   store(props, tex, 28.26, 13.8, 0, 6.52, 'bottles', '国王街·波特兰中心')
   store(props, tex, 34.26, 13.8, 0, 5.48, 'market')
   store(props, tex, 39.89, 13.8, 0, 5.78, 'pub')
   store(props, tex, 45.01, 13.8, 0, 4.46, 'west')
-  const corner = group(root)
+  const corner = new T.Group()
   warehouse(corner, tex)
   advertising(props, tex, kiosk.x, kiosk.z)
   crossing(props)
@@ -243,20 +244,25 @@ export function streets(root, tex, cover) {
   glow(station, 0, 1.8, 0, 4, 4, 0xffb862, 0.34)
   cover.collect(props)
   cover.collect(corner)
-  batch(props, true)
-  batch(corner, true)
-  const loot = streetRacks.map((r) => {
-    const m = firearm(root, r.name)
+  const solid = new T.MeshBasicMaterial({ vertexColors: true })
+  const view = new MapView(root, {
+    size: layout.chunkSize,
+    style(material) {
+      if (material.transparent || material.map || material.isShaderMaterial) return
+      if (material.isMeshBasicMaterial) return { material: solid }
+      return { material: lit, surface: surfaceData(material, true) }
+    },
+  })
+  view.layer(props)
+  // Keep cutaway and pickup visibility independent from residency.
+  view.layer(corner, { visible: (players) => !players.some((p) => p.x >= 60 && p.z < 13.8) })
+  for (const r of streetRacks) {
+    const rack = new T.Group()
+    const m = firearm(rack, r.name)
     const axe = r.name === 'Fire axe'
     m.position.set(r.x - (axe ? 0.36 : 0.121), r.name === 'LMG' ? 0.872 : 0.831, r.z)
     m.rotation.set(0, axe ? -0.085 : PI / 2 + 0.12, -PI / 2, 'YXZ')
-    return { m, r }
-  })
-  return (players) => {
-    // Cut away the near buildings when the camera follows a turn onto Spadina.
-    corner.visible = !players.some((p) => p.x >= 60 && p.z < 13.8)
-    loot.forEach(({ m, r }) => {
-      m.visible = !players.some((p) => p.weapon === r.name)
-    })
+    view.layer(rack, { batch: false, visible: (players) => !players.some((p) => p.weapon === r.name) })
   }
+  return view
 }

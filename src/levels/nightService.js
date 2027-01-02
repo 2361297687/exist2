@@ -63,9 +63,29 @@ export const walls = [
 export const entry = { x: 8.76, z: 2.56 }
 export const rangeEntry = { x: door.x + 1, z: door.z, angle: Math.PI / 4 }
 
+export const layout = {
+  chunkSize: 7,
+  entry,
+  rangeEntry,
+  door,
+  stop,
+  pickups: racks,
+  barrier: 'safehouse',
+  sameSide: (x, other) => x > 14 === other > 14,
+  district: ({ x, z }) =>
+    x < 14 ? '安全屋' : x >= 60 ? '士巴丹拿大道' : z < 17 && x < 25 ? '滑铁卢巷' : '国王西街',
+  waypoint({ x, z }) {
+    if (x < 14) return { x: 14, z: 4.25 }
+    if (z < 17.9 && x < 25) return { x: 22, z: 19 }
+    if (x < 42 && z > 20.4) return { x: 43.9, z: 21.6 }
+    if (x < 51 && z > 20.35) return { x: 43.9, z: 18.8 }
+    return x < 60 ? { x: 63, z: 18.9 } : stop
+  },
+}
+
 export const level = {
   blocks: walls,
-  barriers: [{ id: 'safehouse', bounds: closed }],
+  barriers: [{ id: layout.barrier, bounds: closed }],
   grid: {
     columns: 154,
     rows: 124,

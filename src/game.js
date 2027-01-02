@@ -5,7 +5,8 @@ import { weapons, shotRange } from './modules/weapon/registry.js'
 import { attackData } from './modules/weapon/core/attack.js'
 import { distance } from './spatial.js'
 import { WorldSystem } from './modules/world/WorldSystem.js'
-import { level, entry, rangeEntry, door, stop, racks } from './levels/nightService.js'
+import { MapSystem } from './modules/map/MapSystem.js'
+import { level, layout } from './levels/nightService.js'
 
 export { weapons, distance, shotRange }
 export {
@@ -24,6 +25,8 @@ export {
 export class Game {
   constructor(random = Math.random, options = {}) {
     const { rangeTest = false, rangeWeapon, fullGame = options.biteOnly === false } = options
+    this.map = new MapSystem(layout)
+    const { entry, rangeEntry, door } = this.map.layout
     this.world = new WorldSystem({ ...level, cover: options.cover, random })
     const services = this.world.services()
     // Map scripts may override the collision probe for both actor systems.
@@ -100,10 +103,10 @@ export class Game {
     this.world.replaceBlocks(value)
   }
   get open() {
-    return !this.world.isActive('safehouse')
+    return !this.world.isActive(this.map.layout.barrier)
   }
   setDoor(open, occupants) {
-    return this.world.setBarrier('safehouse', !open, occupants)
+    return this.world.setBarrier(this.map.layout.barrier, !open, occupants)
   }
   solid(x, z, r) {
     return this.world.solid(x, z, r)
@@ -115,7 +118,7 @@ export class Game {
     for (let k = 0; k < 16; k++) {
       const x = p.x + Math.sin(k) * 1.2,
         z = p.z + Math.cos(k) * 1.2
-      if (!this.open && x > 14 !== p.x > 14) continue
+      if (!this.open && !this.map.layout.sameSide(x, p.x)) continue
       if (this.playerSystem.spawn({ x, z, weapon: this.started ? 'Pistol' : null })) break
     }
   }
@@ -124,13 +127,12 @@ export class Game {
     if (p.hp <= 0 || p.grabbedBy) return
     const down = this.players.find((a) => a.hp <= 0 && distance(a, p) < 1.55)
     if (down) return { ...down, name: '救起同伴', target: down, y: 1 }
+    const { door, stop } = this.map.layout
     if (!this.rangeTest && distance(p, door) < 2.05)
       return { ...door, name: this.open ? '关门' : '开门', y: 2.65 }
     if (this.started && distance(p, stop) < 2.5)
       return { ...stop, name: '登上 310 路电车', board: true, y: 2 }
-    return racks
-      .filter((r) => distance(r, p) < 2.12 && !this.players.some((a) => a.weapon === r.name))
-      .sort((a, b) => distance(p, a) - distance(p, b))[0]
+    return this.map.nearestPickup(p, 2.12, (r) => !this.players.some((a) => a.weapon === r.name))
   }
 
   use(p) {

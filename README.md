@@ -82,6 +82,7 @@ npm run dev
 
 - `npm run bake` 更新玩家及六类丧尸的补充片段和近战碰撞采样。修改前请保存源文件。
 - `npm run check:animations` 检查八份内置 GLB 和近战轨迹。网页和离线版构建均自动执行此检查。
+- `npm run bench:map` 测量一万个模拟区块的双人范围查询和调度开销，不含渲染。
 - `npm run bench:world` 测量安全屋开关门后首次绕行与复用路径的耗时。
 - `npm run bench:weapons` 测量 10 种武器同时攻击两个固定目标的逻辑耗时，不含渲染、AI 和受击物理。
 - `npm run bench:characters` 测量待机目标的模拟开销，结果不能换算成游戏同屏数量。
@@ -210,6 +211,7 @@ npm run dev
 
 - `src/encounters.js` 管理街道、靶场和增援的生成位置。
 - `src/modules/zombie/types/` 下每类丧尸有独立的 GLB、属性、行为和动画配置，统一在 `src/modules/zombie/registry.js` 注册。
+- [地图与区块系统](game.md#map-module) 位于 `src/modules/map/`，管理拾取点查询、街区导航、镜头与双人周边的渲染组加载和释放。共享纹理、全图碰撞、子弹遮挡和寻路继续常驻。
 - [世界管理与关卡接入](game.md#world-module) 说明 `src/modules/world/` 如何独立提供时间、事件、碰撞、活动障碍和寻路。默认关卡数据见 `src/levels/nightService.js`。
 - `src/game.js` 组装各系统，处理交互、任务倒计时和通关条件。
 - `src/modules/player/PlayerSystem.js` 管理主角与同伴，单个玩家由 `PlayerController.js` 控制。两份 GLB 在 `src/modules/player/models/`。
@@ -217,8 +219,8 @@ npm run dev
 - [武器模块与接入示例](game.md#weapon-module) 介绍 `src/modules/weapon/WeaponSystem.js` 的独立运行方式。10 种武器各自配置在 `src/modules/weapon/types/` 下，注册和动画映射见 `src/modules/weapon/registry.js`。
 - `src/modules/combat/ballistics.js` 处理弹道、穿透、分部位伤害和多点受力，`src/cover.js` 按场景网格检测三维遮挡。
 - `src/main.js` 处理键鼠、触控、界面和模拟步长。
-- `src/render.js`、`src/house.js`、`src/street.js` 和 `src/rain.js` 负责镜头、场景和路面着色。
-- `src/streetDetails.js` 和 `src/vehicles.js` 构建建筑细节、街边物件、电车和汽车。
+- `src/render.js`、`src/levels/nightService/house.js`、`src/levels/nightService/street.js` 和 `src/rain.js` 负责镜头、场景和路面着色。
+- `src/levels/nightService/streetDetails.js` 和 `src/vehicles.js` 构建建筑细节、街边物件、电车和汽车。
 - `src/modules/weapon/firearm/reload.js` 驱动装填时间、支撑手、枪械活动部件和机械声。
 - `src/modules/player/movement/motion.js` 和 `src/modules/player/animation/` 计算步态、瞄准及骨骼姿势。
 - `src/modules/player/rendering/PlayerRenderer.js` 负责玩家装备与枪口，`src/modules/zombie/rendering/ZombieRenderer.js` 负责丧尸分级显示、倒地和回收。两者共用 `src/modules/character/rendering/BaseRenderer.js`。

@@ -193,7 +193,7 @@ export function decal(g, map, color, x, y, z, w, d, opacity = 1) {
 
 // Bake rigid parts once, preserving the articulation points on moving characters.
 const solid = new T.MeshBasicMaterial({ vertexColors: true })
-export function batch(root, street = false) {
+export function batch(root) {
   root.updateWorldMatrix(true, true)
   const inv = root.matrixWorld.clone().invert(),
     groups = new Map(),
@@ -208,21 +208,21 @@ export function batch(root, street = false) {
     const colors = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) o.material.color.toArray(colors, i * 3)
     if (key === lit) {
-      const data = surfaceData(o.material, street)
+      const data = surfaceData(o.material, false)
       const props = new Float32Array(count * 3)
       for (let i = 0; i < count; i++) props.set(data, i * 3)
       geo.setAttribute('surface', new T.BufferAttribute(props, 3))
     }
     geo.setAttribute('color', new T.BufferAttribute(colors, 3))
-    // Merge within a few metres so offscreen blocks can still be culled.
-    const e = o.matrixWorld.elements
-    const id = street ? [key.id, Math.floor(e[12] / 7), Math.floor(e[14] / 7)].join() : key.id
-    if (!groups.has(id)) groups.set(id, { key, geometries: [] })
-    groups.get(id).geometries.push(geo)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(geo)
     remove.push(o)
   })
   for (const o of remove) o.removeFromParent()
-  for (const { key, geometries } of groups.values()) mesh(root, mergeGeometries(geometries), key)
+  for (const [key, geometries] of groups) {
+    const geometry = mergeGeometries(geometries)
+    mesh(root, geometry, key)
+  }
   return root
 }
 
