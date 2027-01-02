@@ -3,7 +3,7 @@ import { stateLabels } from './modules/zombie/settings/testing.js'
 import { loadMovement, movementMenu } from './modules/player/settings/movementMenu.js'
 import { Game, weapons, distance, stop } from './game.js'
 import { View, loadAssets } from './render.js'
-import { skinNames } from './characters/configs/characterIds.js'
+import { skinNames } from './characterRegistry.js'
 import { Sound } from './effects.js'
 import { reticle, spreadAngle } from './modules/combat/targeting.js'
 

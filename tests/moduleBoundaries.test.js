@@ -235,3 +235,34 @@ test('player view releases both players on restart and leaves other actors alone
   assert.equal(original.character(first).renderer, null)
   assert.deepEqual([...actors.keys()], [unrelated, next])
 })
+
+test('each renderer depends only on its own role, shared layers and rendering utilities', () => {
+  for (const role of ['player', 'zombie']) {
+    const name = role === 'player' ? 'PlayerRenderer' : 'ZombieRenderer'
+    const files = new Set([`modules/${role}/rendering/${name}.js`])
+    for (const file of files) {
+      assert.ok(
+        file.startsWith('modules/' + role + '/') ||
+          /^modules\/(animation|character|combat|physics)\//.test(file) ||
+          ['art.js', 'surfaces.js', 'spatial.js'].includes(file),
+        name + ' -> ' + file,
+      )
+      if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
+    }
+    assert.ok(files.has('modules/character/rendering/BaseRenderer.js'))
+    assert.ok(files.has('modules/character/skin.js'))
+  }
+})
+
+test('the shared renderer and skin loader can load without role catalogs or the game scene', () => {
+  const files = new Set([
+    'modules/character/rendering/BaseRenderer.js',
+    'modules/character/rendering/shadow.js',
+    'modules/character/assets.js',
+  ])
+  for (const file of files) {
+    assert.ok(file.startsWith('modules/character/'), file)
+    for (const dep of edges(file)) files.add(dep)
+  }
+  assert.ok(!readdirSync(root).includes('characters'))
+})

@@ -9,6 +9,8 @@ for (const field of ['id', 'name', 'attack']) {
   if (new Set(behaviours.map((type) => type[field])).size !== behaviours.length)
     throw new Error('重复的丧尸配置字段 ' + field)
 }
+export const zombieSkins = Object.fromEntries(behaviours.map((b) => [b.id, b.label]))
+export const infectedSkins = behaviours.map((b) => b.id)
 export const attackTypes = Object.fromEntries(behaviours.map((b) => [b.attack, b]))
 export const attacks = Object.fromEntries(behaviours.map((b) => [b.attack, b.spec]))
 export const extraClips = {

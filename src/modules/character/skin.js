@@ -1,16 +1,19 @@
-import { bindHuman } from '../../modules/character/humanoid.js'
+import { bindHuman } from './humanoid.js'
 
-export function mountSkin(actor, id) {
-  const { library, behavior, pivot, entity } = actor
-  const skin = library.get(id) ?? library.get(entity.monster ? 'biter' : 'survivor')
-  Object.assign(actor, bindHuman(pivot, skin))
+export function mountSkin(actor, id, fallback) {
+  const { library, behavior, pivot } = actor
+  // An imported cosmetic may contain no animation skeleton. The actor's
+  // original rig drives every skin, including one selected before first draw.
+  const rig = library.get(behavior) ?? library.get(fallback)
+  const skin = library.get(id) ?? rig
+  Object.assign(actor, bindHuman(pivot, { ...skin, skeleton: rig.skeleton }))
   actor.skin = skin.id
   if (skin.id !== id) actor.setSkin(id).catch(console.error)
-  if (id !== behavior)
+  if (!library.get(behavior) && id !== behavior)
     library
       .load(behavior)
       .then(() => {
-        actor.nextPose = 0
+        if (!actor.disposed) actor.nextPose = 0
       })
       .catch(console.error)
 }

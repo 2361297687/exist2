@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Group, Matrix4, PerspectiveCamera, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { CharacterAssets } from '../src/characters/model/characterAssets.js'
-import { infectedSkins, skinNames, attackClip } from '../src/characters/configs/characterIds.js'
+import { CharacterAssets, skinNames } from '../src/characterRegistry.js'
+import { ZombieView } from '../src/modules/zombie/rendering/ZombieView.js'
+import { makeRenderer, testShadows } from './renderers.js'
+import { infectedSkins, attackClip } from '../src/modules/zombie/registry.js'
 import { validateHuman } from '../src/modules/character/humanoid.js'
 import { Game } from '../src/game.js'
 import { attacks } from '../src/modules/zombie/combat/infected.js'
@@ -13,12 +15,10 @@ import { Crowd } from '../src/modules/zombie/rendering/crowd.js'
 // Load the shipping GLBs. Node only needs stubs for the image and decal surfaces.
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (b) => ({ size: b.size })
-const ctx = new Proxy({}, { get: () => () => ctx })
-globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
-const { CharacterRenderer } = await import('../src/characters/rendering/characterRenderer.js')
-delete globalThis.document
 const files = Object.keys(skinNames).map((id) =>
-  infectedSkins.includes(id) ? `src/modules/zombie/types/${id}/${id}.glb` : `src/modules/player/models/${id}.glb`,
+  infectedSkins.includes(id)
+    ? `src/modules/zombie/types/${id}/${id}.glb`
+    : `src/modules/player/models/${id}.glb`,
 )
 const loader = new GLTFLoader()
 let reads = 0
@@ -30,7 +30,7 @@ const library = new CharacterAssets(Object.fromEntries(files.map((path) => [path
   parseAsync: loader.parseAsync.bind(loader),
 })
 await Promise.all(Object.keys(skinNames).flatMap((id) => [library.load(id), library.load(id)]))
-const make = (a, scene = new Group()) => new CharacterRenderer(scene, a, false, library)
+const make = (a, scene = new Group()) => makeRenderer(scene, a, library)
 test('all GLBs pass the rig contract, deduplicate in-flight loads and share LOD attributes', async () => {
   assert.equal(reads, 8)
   for (const asset of library.loaded.values()) {
@@ -196,4 +196,75 @@ test('forward locomotion switches from walking to running, retaining live weapon
   c.advance(1.22, 0)
   assert.ok(c.barrel().direction.toArray().every(Number.isFinite))
   c.dispose()
+})
+
+test('an imported skin on first draw uses the original role skeleton and keeps role-specific features', async () => {
+  const skin = await library.importSkin(new File([await readFile(files[0])], 'outfit.glb'))
+  assert.equal(library.get(skin).skeleton, undefined)
+  const scene = new Group()
+  const game = new Game()
+  game.join()
+  const partner = game.players[1]
+  game.character(partner).equip('Pistol')
+  const actor = makeRenderer(scene, partner, library, { skin, second: true })
+  const infected = makeRenderer(scene, game.spawn(19, 12, true, 1), library, { skin })
+  for (const renderer of [actor, infected]) {
+    renderer.advance(0.1, 0)
+    assert.equal(renderer.skin, skin)
+    assert.equal(renderer.model.material, library.get(skin).material)
+    assert.equal(renderer.model.skeleton.bones.length, 18)
+  }
+  assert.equal(actor.behavior, 'partner')
+  assert.ok(actor.barrel().direction.length() > 0.99)
+  assert.equal(actor.recycle, undefined)
+  assert.equal(infected.behavior, 'runner')
+  assert.equal(infected.grip, undefined)
+  assert.equal(infected.barrel, undefined)
+  assert.notEqual(actor.model.skeleton, infected.model.skeleton)
+  actor.dispose()
+  infected.dispose()
+  assert.equal(scene.children.length, 0)
+})
+
+test('recycled zombie rejects a late skin and restores its pose and shadows for the next entity', async () => {
+  const game = new Game()
+  const scene = new Group()
+  const view = new ZombieView(scene, (a) => make(a, scene))
+  const a = game.spawn(19, 12, true, 0)
+  const renderer = view.acquire(a)
+  renderer.advance(1, 30)
+  const pending = renderer.setSkin('partner')
+  renderer.shadow.scale.y = 0.1
+  renderer.model.visible = false
+  view.release(renderer)
+  const next = game.spawn(20, 12, true, 0)
+  const reused = view.acquire(next)
+  assert.equal(reused, renderer)
+  assert.equal(await pending, false)
+  assert.equal(reused.skin, next.style.id)
+  assert.equal(reused.shadow.scale.y, 0.86)
+  assert.equal(reused.model.visible, true)
+  reused.advance(1, 0)
+  assert.equal(reused.root.position.x, next.x)
+  assert.equal(reused.model.geometry, library.get(next.style.id).geometry(false))
+  reused.dispose()
+})
+
+test('shared shadow projects with the supplied indoor light and fades on death for each role', () => {
+  const game = new Game()
+  const scene = new Group()
+  const light = { x: 8, z: 1, power: 0.61 }
+  const shadows = testShadows({ localLight: () => light })
+  for (const a of [game.players[0], game.spawn(19, 12, true, 0)]) {
+    const actor = makeRenderer(scene, a, library, { shadows })
+    actor.advance(0, 0)
+    assert.ok(Math.abs(actor.cast.material.opacity - (light.power * 0.72 + 0.13)) < 1e-6)
+    assert.ok(actor.cast.position.toArray().every(Number.isFinite))
+    a.hp = 0
+    a.dead = 0.4
+    a.fall = 0
+    actor.advance(0.4, 0)
+    assert.equal(actor.cast.material.opacity, 0)
+    actor.dispose()
+  }
 })

@@ -1,8 +1,12 @@
 import { PlayerView } from './modules/player/rendering/PlayerView.js'
 import { ZombieView } from './modules/zombie/rendering/ZombieView.js'
-import { CharacterAssets } from './characters/model/characterAssets.js'
+import { CharacterAssets } from './characterRegistry.js'
+import { PlayerRenderer } from './modules/player/rendering/PlayerRenderer.js'
+import { ZombieRenderer } from './modules/zombie/rendering/ZombieRenderer.js'
+import { createShadows } from './modules/character/rendering/shadow.js'
+import { canvasMap, cloud, decal } from './art.js'
+import { lamps } from './surfaces.js'
 import * as T from 'three'
-import { CharacterRenderer } from './characters/rendering/characterRenderer.js'
 import { house, setLens, frameCamera } from './house.js'
 import { streets } from './street.js'
 import { rain, pavement } from './rain.js'
@@ -59,12 +63,21 @@ export class View {
     this.fx = new Effects(scene, ground)
     this.actors = new Map()
     this.library = textures.library
+    const indoor = { x: 8, z: 1, power: 0.61 }
+    const shadows = createShadows({
+      canvasMap,
+      cloud,
+      decal,
+      lamps,
+      localLight: (a) => (a.x < 14 && a.z < 8 ? indoor : null),
+    })
+    const library = this.library
     this.playerView = new PlayerView(
-      (a, second, skin) => new CharacterRenderer(scene, a, second, this.library, skin),
+      (a, second, skin) => new PlayerRenderer(scene, a, { library, shadows, second, skin }),
     )
     this.zombieView = new ZombieView(
       scene,
-      (a, skin) => new CharacterRenderer(scene, a, false, this.library, skin),
+      (a, skin) => new ZombieRenderer(scene, a, { library, shadows, skin }),
     )
     this.crowd = this.zombieView.crowd
     this.focus = new T.Vector3()

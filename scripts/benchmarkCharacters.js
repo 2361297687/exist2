@@ -2,8 +2,8 @@
 import { readFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Game } from '../src/game.js'
-import { CharacterAssets } from '../src/characters/model/characterAssets.js'
-import { infectedSkins } from '../src/characters/configs/characterIds.js'
+import { CharacterAssets } from '../src/characterRegistry.js'
+import { infectedSkins } from '../src/modules/zombie/registry.js'
 
 globalThis.self = globalThis
 globalThis.createImageBitmap = async (blob) => ({ size: blob.size })
