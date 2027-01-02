@@ -85,6 +85,7 @@ function showOverlay(value) {
   document.body.style.cursor = value ? 'auto' : 'none'
 }
 function restart(rangeTest = game.rangeTest, weapon = game.players[0].weapon) {
+  const previousGame = game
   game = new Game(Math.random, {
     rangeTest,
     rangeWeapon: weapon,
@@ -94,6 +95,7 @@ function restart(rangeTest = game.rangeTest, weapon = game.players[0].weapon) {
     library: view.library,
     cover: view.cover,
   })
+  previousGame.dispose()
   view.reset()
   pointer.active = false
   showOverlay(false)

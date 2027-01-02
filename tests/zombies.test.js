@@ -131,8 +131,14 @@ test('separation resolves overlapping bodies and distant entities sleep without 
   const b = g.spawn(a.x, a.z, true, 1, 1, 0)
   g.tick(1 / 90)
   assert.ok(distance(a, b) > 0.001)
-  p.x = 110
+  p.x = 200
   a.hp = 200
+  g.tick(1 / 90)
+  assert.ok(a.alert && !a.dormant)
+  // A remembered target remains active until the pursuit expires.
+  a.expires = a.clock
+  g.tick(1 / 90)
+  assert.ok(!a.alert)
   const old = a.x
   for (let i = 0; i < 30; i++) g.tick(1 / 90)
   assert.ok(a.dormant)

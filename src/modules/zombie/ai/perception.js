@@ -1,3 +1,4 @@
+import { fields } from '../settings/settings.js'
 import { distance, angleTo } from '../../../spatial.js'
 
 export function transition(a, state) {
@@ -16,11 +17,15 @@ export function remember(a, source) {
   a.dormant = false
 }
 export function noise(game, source, radius) {
-  for (const a of game.enemies) {
+  const maxHearing = fields.hearing[3]
+  for (const a of game.entities.query(source, radius * maxHearing, 'zombie')) {
     if (a.hp <= 0 || !a.tuning.chase) continue
     const r = radius * a.tuning.hearing
     const d = distance(a, source)
-    if (d < r && (d < r * 0.56 || !game.obstructed(a, source))) remember(a, source)
+    if (d < r && (d < r * 0.56 || !game.obstructed(a, source))) {
+      game.entities.wake(a)
+      remember(a, source)
+    }
   }
 }
 export function perceive(game, a, alive) {

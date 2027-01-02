@@ -1,3 +1,4 @@
+import { EntitySystem } from '../entity/EntitySystem.js'
 import { distance } from '../../spatial.js'
 import { PoseSampler } from './animation/poseSampler.js'
 import { movementSettings } from './configs/movement.js'
@@ -14,6 +15,7 @@ export class PlayerSystem {
   elapsed = 0
 
   constructor({
+    entities = new EntitySystem(),
     library,
     movement,
     weaponSettings,
@@ -30,6 +32,7 @@ export class PlayerSystem {
     damage,
     emitNoise = () => {},
   } = {}) {
+    this.entities = entities
     this.weapons = new WeaponSystem(this, weaponSettings)
     this.movement = movementSettings(movement)
     this.library = library
@@ -64,9 +67,15 @@ export class PlayerSystem {
     if (this.players.length >= 2 || this.solid(x, z)) return
     const player = person(x, z, angle)
     bindEquipment(player, this.weapons, weapon)
-    player.id = this.players.length + 1
+    player.id = this.players[0]?.id === 1 ? 2 : 1
     this.players.push(player)
     this.controllers.set(player, new PlayerController(this, player))
+    this.entities.register('player', player, (p) => {
+      this.controllers.get(p).skinVersion++
+      this.controllers.delete(p)
+      this.weapons.remove(p)
+      this.players.splice(this.players.indexOf(p), 1)
+    })
     return player
   }
 
@@ -105,6 +114,7 @@ export class PlayerSystem {
     }
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
+    this.entities.sync(a)
     this.character(a).moved(a.x - x, a.z - z, dt)
   }
 }

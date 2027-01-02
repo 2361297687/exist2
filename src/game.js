@@ -1,3 +1,4 @@
+import { EntitySystem } from './modules/entity/EntitySystem.js'
 import { ZombieSystem } from './modules/zombie/ZombieSystem.js'
 import { Encounters } from './encounters.js'
 import { PlayerSystem } from './modules/player/PlayerSystem.js'
@@ -28,7 +29,8 @@ export class Game {
     this.map = new MapSystem(layout)
     const { entry, rangeEntry, door } = this.map.layout
     this.world = new WorldSystem({ ...level, cover: options.cover, random })
-    const services = this.world.services()
+    this.entities = new EntitySystem(options.entities)
+    const services = { ...this.world.services(), entities: this.entities }
     // Map scripts may override the collision probe for both actor systems.
     services.solid = (x, z, radius) => this.solid(x, z, radius)
     this.fullGame = fullGame && !rangeTest
@@ -51,6 +53,11 @@ export class Game {
     this.zombies = new ZombieSystem({
       ...services,
       players: this.players,
+      combatRange: (p) => {
+        const spec = this.playerSystem.weapons.specs[p.weapon]
+        // Account for muzzle offset and a limb extending toward the shooter.
+        return spec?.range ? spec.range + (spec.muzzle ?? 0) + 1 : 0
+      },
       library: options.library,
       config: options.zombies,
       health: options.enemyHealth,
@@ -62,6 +69,9 @@ export class Game {
     if (rangeTest) this.encounters.range(weapon)
   }
 
+  dispose() {
+    this.entities.clear()
+  }
   get players() {
     return this.playerSystem.players
   }

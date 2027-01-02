@@ -211,6 +211,7 @@ npm run dev
 
 - `src/encounters.js` 管理街道、靶场和增援的生成位置。
 - `src/modules/zombie/types/` 下每类丧尸有独立的 GLB、属性、行为和动画配置，统一在 `src/modules/zombie/registry.js` 注册。
+- [实体管理系统](game.md#entity-module) 位于 `src/modules/entity/`，统一管理本局玩家和丧尸的实体编号、动态空间索引、休眠唤醒、模拟分级及清理。运行 `npm run bench:entity` 测量双人场景下的调度与范围查询开销。
 - [地图与区块系统](game.md#map-module) 位于 `src/modules/map/`，管理拾取点查询、街区导航、镜头与双人周边的渲染组加载和释放。共享纹理、全图碰撞、子弹遮挡和寻路继续常驻。
 - [世界管理与关卡接入](game.md#world-module) 说明 `src/modules/world/` 如何独立提供时间、事件、碰撞、活动障碍和寻路。默认关卡数据见 `src/levels/nightService.js`。
 - `src/game.js` 组装各系统，处理交互、任务倒计时和通关条件。

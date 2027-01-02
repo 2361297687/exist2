@@ -10,6 +10,12 @@ export class ZombieManager {
   add(system, a) {
     const controller = new ZombieController(system, a)
     controller.syncPose()
+    system.entities.register('zombie', a, (actor) => {
+      interrupt(actor)
+      controller.renderer = null
+      this.controllers.delete(actor.id)
+      this.actors.splice(this.actors.indexOf(actor), 1)
+    })
     this.controllers.set(a.id, controller)
     this.actors.push(a)
     this.created++
@@ -21,12 +27,7 @@ export class ZombieManager {
   }
   remove(ref) {
     const c = this.get(ref)
-    if (!c) return false
-    interrupt(c.entity)
-    c.renderer = null
-    this.controllers.delete(c.entity.id)
-    this.actors.splice(this.actors.indexOf(c.entity), 1)
-    return true
+    return c ? c.game.entities.remove(c.entity) : false
   }
   expire() {
     for (let i = this.actors.length - 1; i >= 0; i--) {

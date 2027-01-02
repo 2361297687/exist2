@@ -1,3 +1,4 @@
+import { steer } from './crowd.js'
 import { attacks, chase, startAttack, advanceAttack, interrupt } from '../combat/infected.js'
 import { distance, angleTo, ray } from '../../../spatial.js'
 import { advanceDeath, advanceHit } from '../combat/damage.js'
@@ -48,7 +49,12 @@ export function pursue(game, a, alive, dt) {
   a.cool = Math.max(0, a.cool - dt)
   a.kick = Math.max(0, a.kick - dt * 3)
   if (a.action) {
-    if (a.tuning.attack && !game.holdTargets) return attack(game, a, dt)
+    if (
+      a.tuning.attack &&
+      !game.holdTargets &&
+      (alive.includes(a.action.target) || game.players.includes(a.action.target))
+    )
+      return attack(game, a, dt)
     interrupt(a)
     a.interrupted = null
   }
@@ -116,6 +122,6 @@ export function pursue(game, a, alive, dt) {
     a,
     a.crawling ? 'crawl' : a.roar ? 'roar' : a.runBlend > 0.55 ? 'charge' : seen ? 'chase' : 'investigate',
   )
-  if (!a.roar) ({ dx, dz } = game.grid.steer(a, dx, dz, d))
+  if (!a.roar) ({ dx, dz } = steer(game.entities, a, dx, dz, d))
   game.move(a, dt * dx, dt * dz, dt)
 }

@@ -34,7 +34,7 @@ export function createZombie(type, { x, z, facing, variant, alert = false }, ran
   a.home = { x, z }
   a.restUntil = a.clock + 3 + (index % 6)
   a.flank = index % 2 ? 1 : -1
-  a.attackCount = a.pending = a.stateTime = 0
+  a.attackCount = a.stateTime = 0
   a.state = alert ? 'chase' : 'idle'
   a.idleClip = ['Idle', 'IdleSway', 'IdleHang', 'IdleTwitch'][index % 4]
   a.walkClip = ['Walk', 'WalkDrag', 'WalkReach', 'WalkSlack'][(index * 3) % 4]

@@ -23,6 +23,7 @@ function edges(file) {
 
 test('role modules never import each other or the game and shared modules only depend on lower layers', () => {
   const allowed = {
+    entity: [],
     world: [],
     map: [],
     animation: [],
@@ -30,8 +31,8 @@ test('role modules never import each other or the game and shared modules only d
     physics: [],
     character: ['combat', 'physics'],
     weapon: ['animation', 'character', 'combat'],
-    player: ['weapon', 'combat', 'physics', 'character', 'animation'],
-    zombie: ['combat', 'physics', 'character', 'animation'],
+    player: ['entity', 'weapon', 'combat', 'physics', 'character', 'animation'],
+    zombie: ['entity', 'combat', 'physics', 'character', 'animation'],
   }
   for (const [name, others] of Object.entries(allowed)) {
     const dir = 'modules/' + name
@@ -54,7 +55,7 @@ test('player controller and player animation can load without any zombie module'
   const files = new Set(['modules/player/PlayerSystem.js'])
   for (const file of files) {
     assert.ok(
-      file === 'spatial.js' || /^modules\/(player|weapon|animation|character|combat|physics)\//.test(file),
+      file === 'spatial.js' || /^modules\/(player|entity|weapon|animation|character|combat|physics)\//.test(file),
       file,
     )
     if (file.endsWith('.js')) for (const dep of edges(file)) files.add(dep)
@@ -308,4 +309,14 @@ test('map queries and chunk lifetimes require no renderer, actors, level or DOM'
     for (const dep of edges(path)) files.add(dep)
   }
   assert.ok(files.has('modules/map/ChunkIndex.js'))
+})
+
+test('the entity system is pure JS and independent of gameplay, rendering and the DOM', () => {
+  const files = new Set(['modules/entity/EntitySystem.js'])
+  for (const path of files) {
+    assert.match(path, /^modules\/entity\//)
+    const code = readFileSync(resolve(root, path), 'utf8')
+    assert.doesNotMatch(code, /(?:from\s*|import\s*\(?\s*)['"][^.]|\b(?:document|window)\./)
+    for (const dep of edges(path)) files.add(dep)
+  }
 })

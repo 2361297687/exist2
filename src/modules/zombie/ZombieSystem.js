@@ -1,9 +1,10 @@
+import { EntitySystem } from '../entity/EntitySystem.js'
 import { ZombieManager } from './ZombieManager.js'
 import { createZombie } from './ZombieFactory.js'
 import { ZombieSampler } from './animation/sampler.js'
 import { settings, configure } from './settings/settings.js'
 import { spawnTests, clearTests } from './settings/testing.js'
-import { CrowdGrid, simulate } from './ai/crowd.js'
+import { simulate } from './ai/crowd.js'
 import { noise } from './ai/perception.js'
 import { behaviours } from './registry.js'
 import { ray } from '../../spatial.js'
@@ -12,10 +13,11 @@ import { ray } from '../../spatial.js'
 // With no host the system simulates on an empty plane without a renderer.
 export class ZombieSystem {
   manager = new ZombieManager()
-  grid = new CrowdGrid()
   elapsed = 0
   holdTargets = false
   constructor({
+    entities = new EntitySystem(),
+    combatRange,
     players = [],
     events = [],
     random = Math.random,
@@ -27,6 +29,8 @@ export class ZombieSystem {
     config,
     health,
   } = {}) {
+    this.entities = entities
+    this.combatRange = combatRange
     this.players = players
     this.events = events
     this.random = random
@@ -78,11 +82,14 @@ export class ZombieSystem {
   }
   pursue(a, alive, dt) {
     this.character(a)?.updateInfected(alive, dt)
+    // Ragdoll physics moves the pelvis independently of ordinary movement.
+    if (a.ragdoll) this.entities.sync(a)
   }
   move(a, dx, dz, dt) {
     const { x, z } = a
     if (!this.solid(x + dx, z)) a.x += dx
     if (!this.solid(a.x, z + dz)) a.z += dz
+    this.entities.sync(a)
     this.character(a).moved(a.x - x, a.z - z, dt)
   }
   emitNoise(source, radius) {
@@ -93,6 +100,7 @@ export class ZombieSystem {
     if (!c) return false
     if (!source || ![source.x, source.z, amount].every(Number.isFinite) || amount < 0)
       throw new TypeError('无效的受击参数')
+    this.entities.wake(c.entity)
     c.takeDamage(amount, source, angle, offset, depth, contact, share, attack)
     return true
   }
